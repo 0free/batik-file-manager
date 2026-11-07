@@ -73,17 +73,29 @@ Item {
     // The arrow keys belong to the tree as long as it is shown. A field
     // that has the focus keeps them, the cursor is moved with them.
     Keys.onPressed: (event) => {
-        // Do not intercept keys while a text field or editor has focus.
-        if (area.Window.activeFocusItem && area.Window.activeFocusItem !== area)
-            return;
-
         var key = event.key;
         var text = event.text;
+
+        // Escape always clears the type-ahead buffer, then the selection,
+        // even when a child item has focus. This guarantees a Ctrl+A
+        // selection can always be dismissed with Escape.
+        if (key === Qt.Key_Escape) {
+            if (typeBuffer.length > 0)
+                typeBuffer = "";
+            else
+                Fs.clearSelection();
+            event.accepted = true;
+            return;
+        }
+
+        // Do not intercept other keys while a text field or editor has focus.
+        if (area.Window.activeFocusItem && area.Window.activeFocusItem !== area)
+            return;
 
         // Printable character: extend the type-ahead buffer.
         if (text.length === 1 && key !== Qt.Key_Backspace && key !== Qt.Key_Tab
                 && key !== Qt.Key_Return && key !== Qt.Key_Enter
-                && key !== Qt.Key_Escape && key !== Qt.Key_Space
+                && key !== Qt.Key_Space
                 && !(event.modifiers & Qt.ControlModifier)
                 && !(event.modifiers & Qt.AltModifier)
                 && !(event.modifiers & Qt.MetaModifier)) {
@@ -102,18 +114,6 @@ Item {
                 event.accepted = true;
             else if (typeBuffer.length === 0)
                 event.accepted = true;
-            return;
-        }
-
-        // Escape: clear the type-ahead buffer, then the selection.
-        if (key === Qt.Key_Escape) {
-            if (typeBuffer.length > 0) {
-                typeBuffer = "";
-                event.accepted = true;
-                return;
-            }
-            Fs.clearSelection();
-            event.accepted = true;
             return;
         }
 
