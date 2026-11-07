@@ -141,7 +141,8 @@ Item {
     }
 
     function thumbnailKey(entry) {
-        return entry.path + "\u001f" + entry.size + "\u001f" + entry.mtime;
+        return entry.path + "\u001f" + entry.size + "\u001f" + entry.mtime
+            + "\u001f" + Config.thumbnailSize;
     }
 
     function fileUrl(path) {
@@ -152,8 +153,10 @@ Item {
     function thumbnailPath(entry) {
         if (!entry || !thumbnailCache || !Config.showThumbnails || !canThumbnail(entry))
             return "";
-        // Read thumbnailVersion so bindings re-evaluate when the cache changes.
+        // Read thumbnailVersion and thumbnailSize so bindings re-evaluate
+        // when the cache or the thumbnail size changes.
         var _ = thumbnailVersion;
+        var __ = Config.thumbnailSize;
         return thumbnailCache[thumbnailKey(entry)] || "";
     }
 
@@ -356,6 +359,20 @@ Item {
                     if (Config.showThumbnails && thumbnailEnabled) {
                         imageLoadFailed = false;
                         mode.requestThumbnail(modelData);
+                    }
+                }
+                function onThumbnailSizeChanged() {
+                    // The thumbnail size changed: invalidate the cache so
+                    // thumbnails are regenerated at the new size.
+                    thumbnailCache = {};
+                    thumbnailPending = {};
+                    thumbnailFailed = {};
+                    thumbnailVersion++;
+                    // Re-request thumbnails for all visible entries that can
+                    // have one.
+                    for (var i = 0; i < Fs.visible.length; i++) {
+                        if (mode.canThumbnail(Fs.visible[i]))
+                            mode.requestThumbnail(Fs.visible[i]);
                     }
                 }
             }
