@@ -364,7 +364,12 @@ Item {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // Drag & drop: carry the selected entries so they can be
                 // dropped onto a folder row to move (or Ctrl+copy) them.
-                Drag.active: pressed && Fs.selected.length > 0
+                // Drag is left-button only so right-click always fires
+                // onClicked and opens the context menu.
+                property int pressButton: Qt.NoButton
+                onPressed: pressButton = mouse.button
+                onReleased: pressButton = Qt.NoButton
+                Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
                 Drag.mimeData: {
                     "text/plain": Fs.selected.join("\n"),
                     "application/x-batik-files": Fs.selected
