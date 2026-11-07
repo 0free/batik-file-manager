@@ -12,7 +12,7 @@ FloatingWindow {
     implicitHeight: 800
     minimumSize: Qt.size(720, 460)
     color: Theme.bg
-    title: "batik"
+    title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
 
