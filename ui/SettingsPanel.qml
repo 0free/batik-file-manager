@@ -366,6 +366,15 @@ Rectangle {
 
             AppSlider {
                 width: body.width
+                label: I18n.t("settings.thumbnailSize")
+                from: 128
+                to: 1024
+                value: Config.thumbnailSize
+                onMoved: (v) => Config.thumbnailSize = v
+            }
+
+            AppSlider {
+                width: body.width
                 label: I18n.t("settings.toolbarIconSize")
                 from: 16
                 to: 48

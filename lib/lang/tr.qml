@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Izgara görünümü yazı boyutu",
         "settings.detailsFontSize": "Detay görünümü yazı boyutu",
         "settings.iconSize": "Simge boyutu",
+        "settings.thumbnailSize": "Küçük resim boyutu",
         "settings.toolbarIconSize": "Araç çubuğu simge boyutu",
         "settings.spacing": "Aralık",
         "settings.titleBarHeight": "Başlık çubuğu yüksekliği",

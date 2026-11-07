@@ -15,6 +15,8 @@ QtObject {
     property int detailsFontSize: 13
     property int iconSize: 22
     property int toolbarIconSize: 32
+    // Thumbnail size in pixels for video/PDF previews.
+    property int thumbnailSize: 256
     property int spacing: 10
     property int toolbarSize: 42
     property int rowHeight: 32
@@ -642,6 +644,7 @@ QtObject {
             "detailsFontSize": detailsFontSize,
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
+            "thumbnailSize": thumbnailSize,
             "spacing": spacing,
             "toolbarSize": toolbarSize,
             "rowHeight": rowHeight,
@@ -720,6 +723,7 @@ QtObject {
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
         toolbarIconSize = Math.min(48, Math.max(16, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
+        thumbnailSize = Math.min(1024, Math.max(128, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
         spacing = data["spacing"] !== undefined ? data["spacing"] : spacing;
         toolbarSize = Math.max(32, data["toolbarSize"] !== undefined ? data["toolbarSize"] : toolbarSize);
         rowHeight = Math.max(30, data["rowHeight"] !== undefined ? data["rowHeight"] : rowHeight);

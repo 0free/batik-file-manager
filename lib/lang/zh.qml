@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "网格视图字体大小",
         "settings.detailsFontSize": "详情视图字体大小",
         "settings.iconSize": "图标大小",
+        "settings.thumbnailSize": "缩略图大小",
         "settings.toolbarIconSize": "工具栏图标大小",
         "settings.spacing": "间距",
         "settings.titleBarHeight": "标题栏高度",

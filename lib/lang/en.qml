@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Grid view font size",
         "settings.detailsFontSize": "Details view font size",
         "settings.iconSize": "Icon size",
+        "settings.thumbnailSize": "Thumbnail size",
         "settings.toolbarIconSize": "Toolbar icon size",
         "settings.spacing": "Spacing",
         "settings.titleBarHeight": "Title bar height",

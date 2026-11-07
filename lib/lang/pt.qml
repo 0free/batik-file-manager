@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Tamanho da fonte vista em grade",
         "settings.detailsFontSize": "Tamanho da fonte vista de detalhes",
         "settings.iconSize": "Tamanho do ícone",
+        "settings.thumbnailSize": "Tamanho da miniatura",
         "settings.toolbarIconSize": "Tamanho do ícone da barra de ferramentas",
         "settings.spacing": "Espaçamento",
         "settings.titleBarHeight": "Altura da barra de título",

@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "حجم خط الشبكة",
         "settings.detailsFontSize": "حجم خط عرض التفاصيل",
         "settings.iconSize": "حجم الأيقونة",
+        "settings.thumbnailSize": "حجم الصورة المصغرة",
         "settings.toolbarIconSize": "حجم أيقونة شريط الأدوات",
         "settings.spacing": "المسافات",
         "settings.titleBarHeight": "ارتفاع شريط العنوان",

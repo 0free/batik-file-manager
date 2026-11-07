@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Размер шрифта вида сетки",
         "settings.detailsFontSize": "Размер шрифта вида сведений",
         "settings.iconSize": "Размер значка",
+        "settings.thumbnailSize": "Размер эскиза",
         "settings.toolbarIconSize": "Размер значка панели инструментов",
         "settings.spacing": "Интервал",
         "settings.titleBarHeight": "Высота строки заголовка",

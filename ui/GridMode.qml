@@ -101,13 +101,13 @@ Item {
 
     // ------------------------------------------------------- thumbnails
     // Thumbnail cache: file path -> thumbnail path.
-    property var thumbnailCache: {}
+    property var thumbnailCache: null
     // Paths currently being fetched, to avoid duplicate requests.
-    property var thumbnailPending: {}
+    property var thumbnailPending: null
     // Files that cannot be thumbnailed, with the failure timestamp so they
     // can be retried after a cooldown (e.g. when ffmpegthumbnailer is
     // installed later or a transient error clears).
-    property var thumbnailFailed: {}
+    property var thumbnailFailed: null
     // Bumped whenever the cache changes so thumbnailSrc bindings re-evaluate.
     property int thumbnailVersion: 0
     // Cache under the user's XDG cache directory, not a predictable shared
@@ -120,6 +120,9 @@ Item {
     }
 
     Component.onCompleted: {
+        thumbnailCache = {};
+        thumbnailPending = {};
+        thumbnailFailed = {};
         Helper.exec(["mkdir", thumbnailDir], function () {});
     }
 
@@ -169,7 +172,7 @@ Item {
         thumbnailPending[key] = true;
         var base = entry.name.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-48);
         var out = thumbnailDir + "/" + pathHash(key) + "-" + base + ".png";
-        Helper.exec(["thumbnail", entry.path, out, "256"], function (res) {
+        Helper.exec(["thumbnail", entry.path, out, Config.thumbnailSize.toString()], function (res) {
             delete thumbnailPending[key];
             if (res && res.ok && res.thumb) {
                 thumbnailCache[key] = res.thumb;

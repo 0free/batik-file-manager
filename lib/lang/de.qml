@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Schriftgröße Rasteransicht",
         "settings.detailsFontSize": "Schriftgröße Detailansicht",
         "settings.iconSize": "Symbolgröße",
+        "settings.thumbnailSize": "Vorschaubildgröße",
         "settings.toolbarIconSize": "Symbolgröße Symbolleiste",
         "settings.spacing": "Abstand",
         "settings.titleBarHeight": "Höhe der Titelleiste",

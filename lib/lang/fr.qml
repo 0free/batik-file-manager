@@ -76,6 +76,7 @@ QtObject {
         "settings.gridFontSize": "Taille de police vue en grille",
         "settings.detailsFontSize": "Taille de police vue détaillée",
         "settings.iconSize": "Taille d'icône",
+        "settings.thumbnailSize": "Taille des vignettes",
         "settings.toolbarIconSize": "Taille d'icône de la barre d'outils",
         "settings.spacing": "Espacement",
         "settings.titleBarHeight": "Hauteur de la barre de titre",
