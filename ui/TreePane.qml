@@ -204,10 +204,54 @@ Item {
         return -1;
     }
 
-    // Build the nodes that are shown.
+    // The parent directory of a path (null at the root).
+    function parentOfPath(p) {
+        if (!p || p === "/")
+            return null;
+        var parts = p.split("/");
+        parts.pop();
+        var parent = parts.join("/");
+        return parent.length === 0 ? "/" : parent;
+    }
+
+    // Build the nodes that are shown: only ONE parent directory - the parent of
+    // the current folder - expanded to show its children (the current folder and
+    // its siblings). To see the grandparent, the user navigates into the parent
+    // first, which then shows its own parent.
     function buildNodes() {
         var out = [];
-        addChain(out, pathChain(Fs.path), 0);
+        var parent = parentOfPath(Fs.path);
+        if (parent) {
+            out.push({
+                "path": parent,
+                "name": parent === "/" ? "/" : parent.split("/").pop(),
+                "depth": 0,
+                "open": true
+            });
+            // Make sure the parent's subfolders are known.
+            if (folders[parent] === undefined)
+                load(parent);
+            var children = childrenOf(parent);
+            for (var i = 0; i < children.length; i++) {
+                out.push({
+                    "path": children[i].path,
+                    "name": children[i].name,
+                    "depth": 1,
+                    "open": isOpen(children[i].path)
+                });
+            }
+        } else {
+            // At the root: show root's own children at depth 0.
+            var children = childrenOf(Fs.path);
+            for (var i = 0; i < children.length; i++) {
+                out.push({
+                    "path": children[i].path,
+                    "name": children[i].name,
+                    "depth": 0,
+                    "open": false
+                });
+            }
+        }
         return out;
     }
 
@@ -313,7 +357,8 @@ Item {
     }
 
     Component.onCompleted: {
-        rebuild(true);
+        mode.forceOpenAncestors();
+        mode.rebuild(true);
     }
 
     // The tree ----------------------------------------------------------------
