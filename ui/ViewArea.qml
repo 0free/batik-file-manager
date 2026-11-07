@@ -21,6 +21,17 @@ Item {
         onTriggered: area.typeBuffer = ""
     }
 
+    // Background click: clicking on empty space (not on any file or folder)
+    // clears the selection so that a Ctrl+A selection can be dismissed.
+    MouseArea {
+        id: backgroundClick
+        anchors.fill: parent
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.LeftButton)
+                Fs.clearSelection()
+        }
+    }
+
     // The keys of the tree, the tree on the left and the files on the right.
     function handleTreeKey(key) {
         if (!treeShown)
