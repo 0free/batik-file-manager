@@ -90,7 +90,7 @@ Item {
     // a file of the disk, but if it is not, the texts are taken as soon as
     // it has been loaded.
     function loadFile(code, primary) {
-        var component = Qt.createComponent("lang/" + code + ".qml");
+        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml"));
         if (component.status === Component.Ready) {
             applyFile(component, primary);
             component.destroy();
