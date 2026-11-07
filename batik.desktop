@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Batik
+GenericName=file manager
+Comment=browse and manage files
+Exec=/home/linux/file-manager/start.sh
+Path=/home/linux/file-manager
+Icon=folder
+Terminal=false
+Categories=System;FileTools;FileManager;
+StartupNotify=true
+StartupWMClass=batik
+Keywords=files;folder;browser;manager;

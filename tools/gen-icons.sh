@@ -1,0 +1,104 @@
+#!/bin/sh
+# Generates the SVG icon set shipped with batik. Run from the project root:
+#   sh tools/gen-icons.sh
+#
+#   icons/ui/   neutral grey chrome icons (transparent background)
+#   icons/uiw/  white chrome icons, for use on accent filled surfaces
+#   icons/type/ coloured file type icons
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+UI="$ROOT/icons/ui"
+UIW="$ROOT/icons/uiw"
+TYPE="$ROOT/icons/type"
+rm -rf "$ROOT/icons"
+mkdir -p "$UI" "$UIW" "$TYPE"
+
+# UI icons: 24x24, stroked.
+ui() {
+	cat >"$UI/$1.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9aa4b2" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+$2
+</svg>
+EOF
+	sed 's/#9aa4b2/#ffffff/g' "$UI/$1.svg" >"$UIW/$1.svg"
+}
+
+# File icons: 24x24, filled shapes carrying their own colour.
+ficon() {
+	cat >"$TYPE/$1.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+$2
+</svg>
+EOF
+}
+
+ui back '<path d="M15 5 8 12l7 7"/>'
+ui forward '<path d="M9 5l7 7-7 7"/>'
+ui up '<path d="M5 15l7-7 7 7"/>'
+ui down '<path d="M5 9l7 7 7-7"/>'
+ui refresh '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/>'
+ui home '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h4v-6h4v6h4V10"/>'
+ui search '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>'
+ui settings '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
+ui list '<path d="M4 6h16M4 12h16M4 18h16"/>'
+ui details '<path d="M4 6h16M4 12h16M4 18h16"/><path d="M4 9h6M4 15h9M4 21h4" opacity=".55"/>'
+ui grid '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'
+ui compact '<path d="M4 7h16M4 11h16M4 15h16M4 19h16"/>'
+ui sort '<path d="M7 4v16M7 20l-3-3M7 20l3-3"/><path d="M14 7h6M14 12h5M14 17h4"/>'
+ui foldernew '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>'
+ui fileplus '<path d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v5h5"/><path d="M12 11v6M9 14h6"/>'
+ui trash '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/><path d="M10 11v6M14 11v6"/>'
+ui pencil '<path d="M4 20h4L20 8l-4-4L4 16z"/><path d="M14 6l4 4"/>'
+ui move '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M10 13h6m-2-2 2 2-2 2"/>'
+ui copy '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'
+ui external '<path d="M14 4h6v6"/><path d="M20 4l-8 8"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'
+ui close '<path d="M6 6l12 12M18 6L6 18"/>'
+ui check '<path d="M4 12.5l5 5L20 6.5"/>'
+ui plus '<path d="M12 5v14M5 12h14"/>'
+ui minus '<path d="M5 12h14"/>'
+ui chevdown '<path d="M6 9l6 6 6-6"/>'
+ui chevright '<path d="M9 6l6 6-6 6"/>'
+ui dots '<circle cx="6" cy="12" r="1.4" fill="#9aa4b2" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="#9aa4b2" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="#9aa4b2" stroke="none"/>'
+ui filter '<path d="M4 5h16l-6 7v6l-4 2v-8z"/>'
+ui drive '<rect x="3" y="6" width="18" height="5" rx="2"/><rect x="3" y="13" width="18" height="5" rx="2"/><path d="M7 8.5h.01M7 15.5h.01"/>'
+ui clock '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'
+ui info '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>'
+ui warning '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>'
+ui star '<path d="M12 4l2.4 5 5.6.7-4 3.9 1 5.4-5-2.7-5 2.7 1-5.4-4-3.9 5.6-.7z"/>'
+ui lock '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
+ui image '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M4 17l5-5 4 4 3-2 4 4"/>'
+ui window '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>'
+ui monitor '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M9 21h6M12 17v4"/>'
+ui tag '<path d="M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/>'
+ui download '<path d="M12 4v10"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/>'
+ui upload '<path d="M12 20V10"/><path d="M8 13l4-4 4 4"/><path d="M4 5h16"/>'
+ui sidebar '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'
+ui tree '<path d="M12 6.5V10M12 10H6.5v3.5M12 10h5.5v3.5"/><circle cx="12" cy="4.5" r="2"/><circle cx="6" cy="15.5" r="2"/><circle cx="18" cy="15.5" r="2"/>'
+ui file '<path d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v5h5"/>'
+ui sun '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>'
+ui moon '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>'
+
+# ---------------------------------------------------------------- file icons
+
+ficon folder '<path fill="#e3b341" d="M3 6a2 2 0 0 1 2-2h4.2l2 2.4H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path fill="#f2cc60" d="M3 10h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+ficon folderopen '<path fill="#e3b341" d="M3 6a2 2 0 0 1 2-2h4.2l2 2.4H19a2 2 0 0 1 2 2v1H3z"/><path fill="#f2cc60" d="M3 10.5h18l-2.4 7.1a2 2 0 0 1-1.9 1.4H5a2 2 0 0 1-2-2z"/>'
+ficon file '<path fill="#8b98a9" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#c9d1d9" d="M13 3l5 5h-5z"/>'
+ficon image '<path fill="#3fb950" d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path fill="#0f1f14" d="M3 17l5-6 4 5 3-3 6 6v2H3z"/><circle cx="8" cy="8.5" r="2" fill="#0f1f14"/>'
+ficon video '<path fill="#f85149" d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path fill="#2b0d0c" d="M10 8.5l6 3.5-6 3.5z"/>'
+ficon audio '<path fill="#d2a8ff" d="M20 3v11.2a3.4 3.4 0 1 1-2-3.1V6.6l-7 1.6v8.6a3.4 3.4 0 1 1-2-3.1V6.4z"/>'
+ficon pdf '<path fill="#ff7b72" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#2b0d0c" d="M13 3l5 5h-5z"/><path fill="#fff" d="M7.5 11h2.2c1.4 0 2.3.8 2.3 2s-.9 2-2.3 2H9v2H7.5zm1.5 1.2v1.6h.6c.6 0 .9-.3.9-.8s-.3-.8-.9-.8z"/>'
+ficon document '<path fill="#58a6ff" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#0b2545" d="M13 3l5 5h-5z"/><path fill="#0b2545" d="M8 12h8v1.6H8zm0 3.2h8v1.6H8zm0 3.2h5v1.6H8z"/>'
+ficon spreadsheet '<path fill="#3fb950" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#0f1f14" d="M13 3l5 5h-5z"/><path fill="#0f1f14" d="M8 11h8v1.4H8zm0 3.2h8v1.4H8zm0 3.2h8v1.4H8zM11 10.2h1.4v9h-1.4z"/>'
+ficon presentation '<path fill="#ff9f40" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#4a2600" d="M13 3l5 5h-5z"/><path fill="#4a2600" d="M8 16l3-4 2.5 2.5L16 11v5z"/>'
+ficon archive '<path fill="#f0883e" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#3d1a00" d="M13 3l5 5h-5z"/><rect x="7" y="10.5" width="10" height="6" rx="1" fill="#3d1a00"/><path fill="#f0b17a" d="M11 10.5h2v6h-2z"/>'
+ficon code '<path fill="#39c5cf" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#06333a" d="M13 3l5 5h-5z"/><path fill="none" stroke="#06333a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M10.4 12.6L8 15l2.4 2.4M13.6 12.6L16 15l-2.4 2.4"/>'
+ficon config '<path fill="#8b949e" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#24292f" d="M13 3l5 5h-5z"/><path fill="none" stroke="#24292f" stroke-width="1.5" stroke-linecap="round" d="M8 11h8M8 15h8"/><circle cx="11" cy="11" r="1.7" fill="#f0f6fc"/><circle cx="14" cy="15" r="1.7" fill="#f0f6fc"/>'
+ficon disk '<path fill="#a371f7" d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"/><path fill="#2b1a47" d="M2 12h20v2H2z"/><circle cx="17.5" cy="13" r="1" fill="#f0f6fc"/>'
+ficon link '<path fill="#79c0ff" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#0b2545" d="M13 3l5 5h-5z"/><path fill="none" stroke="#0b2545" stroke-width="1.6" stroke-linecap="round" d="M9 15l6-6M9.5 10.5l1.8-1.8M12.7 15.3l1.8-1.8"/>'
+ficon font '<path fill="#e3b341" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#3d1a00" d="M13 3l5 5h-5z"/><path fill="none" stroke="#3d1a00" stroke-width="1.8" stroke-linecap="round" d="M9 18l3-8 3 8M10.2 15.5h3.6"/>'
+ficon app '<path fill="#8b98a9" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#c9d1d9" d="M13 3l5 5h-5z"/><circle cx="12" cy="14" r="3.4" fill="#24292f"/>'
+ficon hidden '<path fill="#6e7681" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#c9d1d9" d="M13 3l5 5h-5z"/>'
+
+echo "icons/ui:   $(ls "$UI" | wc -l)"
+echo "icons/uiw:  $(ls "$UIW" | wc -l)"
+echo "icons/type: $(ls "$TYPE" | wc -l)"

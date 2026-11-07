@@ -1,0 +1,730 @@
+import QtQuick
+import "../lib"
+
+// Modal dialogs: rename, new folder, delete, move, copy and about.
+Item {
+    id: dialogs
+
+    property string type: ""
+    property var target: null
+    property string inputValue: ""
+    property string compressName: ""
+    property string compressFormat: "tar.gz"
+    property string compressLocation: ""
+    property string compressSource: ""
+    property string extractSource: ""
+    property string overwriteOperation: ""
+    property var overwritePaths: []
+    property string overwriteDestination: ""
+    property var overwriteConflicts: []
+    // Paths queued for permanent deletion after the user confirms.
+    property var deletePaths: []
+    // The name that was refused, it is shown under the field.
+    property string nameError: ""
+    // The application that was picked in the "open with" chooser and the
+    // paths it is asked to open.
+    property var openWithApp: null
+    property var openWithPaths: []
+
+    readonly property bool active: type.length > 0
+
+    visible: opacity > 0
+    opacity: active ? 1 : 0
+    Behavior on opacity {
+        NumberAnimation {
+            duration: 130
+        }
+    }
+
+    onActiveChanged: {
+        if (active) {
+            focusTimer.restart();
+        }
+    }
+
+            Timer {
+                id: focusTimer
+                interval: 120
+                onTriggered: {
+                    if (dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to") {
+                        pathInput.setValue(dialogs.inputValue);
+                        pathInput.focusInput();
+                    } else if (dialogs.type === "rename" || dialogs.type === "newfolder") {
+                        nameInput.setValue(dialogs.inputValue);
+                        nameInput.focusInput();
+                    }
+                }
+            }
+
+    // Progress dialog -----------------------------------------------------------------
+    Rectangle {
+        id: progressCard
+        z: 2
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 64, 420)
+        height: progressBody.implicitHeight + 40
+        radius: Theme.radiusLarge
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+        visible: Fs.progressActive
+
+        Column {
+            id: progressBody
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 20
+            spacing: Theme.spacing
+
+            Text {
+                text: Fs.progressOperation
+                color: Theme.text
+                font.pixelSize: Theme.fontSize + 3
+                font.bold: true
+                horizontalAlignment: I18n.alignment
+            }
+
+            Text {
+                width: parent.width
+                text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                horizontalAlignment: I18n.alignment
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 8
+                radius: 4
+                color: Theme.borderSoft
+
+                Rectangle {
+                    width: parent.width * (Fs.progressTotal > 0 ? Fs.progressCurrent / Fs.progressTotal : 0)
+                    height: 8
+                    radius: 4
+                    color: Theme.accent
+                }
+            }
+        }
+    }
+
+    // Scrim -----------------------------------------------------------------
+    Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+        opacity: 0.45
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        onClicked: dialogs.close()
+    }
+
+    // Card ------------------------------------------------------------------
+    Rectangle {
+        id: card
+        anchors.centerIn: parent
+        width: Math.min(dialogs.width - 32, Math.max(420, actionButtons.implicitWidth + 40))
+        height: cardBody.implicitHeight + 40
+        radius: Theme.radiusLarge
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+
+        Column {
+            id: cardBody
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 20
+            spacing: Theme.spacing
+
+            Text {
+                text: dialogs.title()
+                color: Theme.text
+                font.pixelSize: Theme.fontSize + 3
+                font.bold: true
+                horizontalAlignment: I18n.alignment
+            }
+
+            Text {
+                width: parent.width
+                visible: dialogs.message().length > 0
+                text: dialogs.message()
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                wrapMode: Text.Wrap
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppInput {
+                id: nameInput
+                width: parent.width
+                height: 32
+                visible: dialogs.type === "rename" || dialogs.type === "newfolder"
+                placeholder: dialogs.placeholder()
+                onAccepted: dialogs.accept()
+            }
+
+            PathInput {
+                id: pathInput
+                width: parent.width
+                height: 32
+                visible: dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to"
+                placeholder: dialogs.placeholder()
+                basePath: Fs.path
+                directoriesOnly: true
+                onEdited: (value) => dialogs.inputValue = value
+                onAccepted: dialogs.accept()
+            }
+
+            Text {
+                width: parent.width
+                visible: dialogs.nameError.length > 0
+                text: dialogs.nameError
+                color: Theme.danger
+                font.pixelSize: Theme.fontSizeSmall
+                wrapMode: Text.Wrap
+                horizontalAlignment: I18n.alignment
+            }
+
+            // The application chooser of "open with".
+            Item {
+                width: parent.width
+                height: 260
+                visible: dialogs.type === "openwith"
+
+                ListView {
+                    id: appList
+                    anchors.fill: parent
+                    clip: true
+                    model: System.applications
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: appList.width
+                        height: 30
+                        radius: Theme.radiusSmall
+                        color: dialogs.openWithApp === modelData.exec ? Theme.surfaceHover : "transparent"
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name
+                            color: dialogs.openWithApp === modelData.exec ? Theme.accent : Theme.text
+                            font.pixelSize: Theme.fontSize
+                            elide: Text.ElideRight
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: dialogs.openWithApp = modelData.exec
+                            onDoubleClicked: {
+                                dialogs.openWithApp = modelData.exec;
+                                dialogs.accept();
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: System.applications.length === 0
+                    text: I18n.t("openWith.noApps")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+            }
+
+            // Compress dialog: archive name, format and location.
+            Column {
+                width: parent.width
+                visible: dialogs.type === "compress"
+                spacing: Theme.spacingSmall
+
+                Text {
+                    text: I18n.t("dialog.archiveName")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                AppInput {
+                    id: compressNameInput
+                    width: parent.width
+                    height: 32
+                    placeholder: I18n.t("dialog.archiveNamePlaceholder")
+                    text: dialogs.compressName
+                    onTextChanged: dialogs.compressName = text
+                    onAccepted: dialogs.acceptCompress()
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: Theme.spacingSmall
+
+                    Text {
+                        width: 70
+                        text: I18n.t("dialog.format")
+                        color: Theme.textFaint
+                        font.pixelSize: Theme.fontSizeSmall
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    AppSelect {
+                        id: compressFormatSelect
+                        width: parent.width - 70
+                        model: [
+                            { "label": I18n.t("format.zip"), "value": "zip" },
+                            { "label": I18n.t("format.tar"), "value": "tar" },
+                            { "label": I18n.t("format.tarGz"), "value": "tar.gz" },
+                            { "label": I18n.t("format.tarBz2"), "value": "tar.bz2" },
+                            { "label": I18n.t("format.tarXz"), "value": "tar.xz" },
+                            { "label": I18n.t("format.sevenZip"), "value": "7z" }
+                        ]
+                        currentValue: dialogs.compressFormat
+                        onActivated: (v) => {
+                            dialogs.compressFormat = v;
+                            var ext = v === "zip" ? ".zip"
+                                : v === "tar" ? ".tar"
+                                : v === "tar.gz" ? ".tar.gz"
+                                : v === "tar.bz2" ? ".tar.bz2"
+                                : v === "tar.xz" ? ".tar.xz"
+                                : v === "7z" ? ".7z" : ".tar.gz";
+                            var name = compressNameInput.text.trim();
+                            // Strip any known archive extension before adding the new one.
+                            var known = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".tar", ".7z"];
+                            for (var i = 0; i < known.length; i++) {
+                                var k = known[i];
+                                if (name.length > k.length && name.slice(-k.length) === k) {
+                                    name = name.slice(0, -k.length);
+                                    break;
+                                }
+                            }
+                            compressName = name + ext;
+                            compressNameInput.text = compressName;
+                        }
+                    }
+                }
+
+                Text {
+                    text: I18n.t("dialog.location")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                PathInput {
+                    id: compressPathInput
+                    width: parent.width
+                    height: 32
+                    placeholder: Fs.path
+                    basePath: Fs.path
+                    directoriesOnly: true
+                    text: dialogs.compressLocation
+                    onTextChanged: dialogs.compressLocation = text
+                    onAccepted: dialogs.acceptCompress()
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to"
+                text: I18n.t("dialog.destination")
+                color: Theme.textFaint
+                font.pixelSize: Theme.fontSizeSmall
+                horizontalAlignment: I18n.alignment
+            }
+
+            // Buttons ---------------------------------------------------------
+            Row {
+                id: actionButtons
+                anchors.left: I18n.rtl ? parent.left : undefined
+                anchors.right: I18n.rtl ? undefined : parent.right
+                spacing: 8
+                LayoutMirroring.enabled: I18n.rtl
+
+                Rectangle {
+                    visible: dialogs.type !== "about"
+                    width: Math.max(88, cancelLabel.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: cancelMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.border
+
+                    Text {
+                        id: cancelLabel
+                        anchors.centerIn: parent
+                        text: I18n.t("common.cancel")
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: cancelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dialogs.close()
+                    }
+                }
+
+                Rectangle {
+                    visible: dialogs.type === "delete"
+                    width: Math.max(120, trashLabel.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: trashMouse.containsMouse ? Theme.danger : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.danger
+
+                    Text {
+                        id: trashLabel
+                        anchors.centerIn: parent
+                        text: I18n.t("dialog.trash")
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: trashMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            Fs.trashEntries(Fs.selected);
+                            dialogs.close();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: dialogs.type === "delete" || dialogs.type === "confirmDelete"
+                    width: Math.max(130, permanentDeleteLabel.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: deleteMouse.containsMouse ? Theme.danger : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.danger
+
+                    Text {
+                        id: permanentDeleteLabel
+                        anchors.centerIn: parent
+                        text: dialogs.type === "confirmDelete"
+                            ? I18n.t("dialog.confirmDeleteLabel")
+                            : I18n.t("dialog.deletePermanently")
+                        color: "#ffffff"
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: deleteMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (dialogs.type === "confirmDelete") {
+                                Fs.deleteEntries(dialogs.deletePaths);
+                                dialogs.close();
+                            } else {
+                                dialogs.deletePaths = Fs.selected;
+                                dialogs.type = "confirmDelete";
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: dialogs.type !== "delete" && dialogs.type !== "confirmDelete"
+                    width: Math.max(96, confirmLabelText.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: okMouse.containsMouse ? Theme.accent : Theme.accent
+
+                    Text {
+                        id: confirmLabelText
+                        anchors.centerIn: parent
+                        text: dialogs.confirmLabel()
+                        color: Theme.accentText
+                        font.pixelSize: Theme.fontSize
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        id: okMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dialogs.accept()
+                    }
+                }
+            }
+        }
+    }
+
+    function title() {
+        switch (type) {
+        case "overwrite":
+            return I18n.t("dialog.overwriteTitle");
+        case "rename":
+            return I18n.t("dialog.rename");
+        case "newfolder":
+            return I18n.t("dialog.newFolder");
+        case "delete":
+            return I18n.t("dialog.delete");
+        case "confirmDelete":
+            return I18n.t("dialog.confirmDelete");
+        case "move":
+            return I18n.t("dialog.move");
+        case "copy":
+            return I18n.t("dialog.copy");
+        case "openwith":
+            return I18n.t("menu.openWith");
+        case "about":
+            return "batik";
+        case "compress":
+            return I18n.t("dialog.compress");
+        case "extract-to":
+            return I18n.t("dialog.extractTo");
+        }
+        return "";
+    }
+
+    function message() {
+        switch (type) {
+        case "overwrite":
+            return I18n.t("dialog.overwriteMessage", overwriteConflicts.join("\n"));
+        case "rename":
+            return target ? I18n.t("dialog.renameMessage", target.name) : "";
+        case "newfolder":
+            return I18n.t("dialog.newFolderMessage", Fs.path);
+        case "delete":
+            return I18n.t("dialog.deleteMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+        case "confirmDelete":
+            return I18n.t("dialog.confirmDeleteMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+        case "move":
+            return I18n.t("dialog.moveMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+        case "copy":
+            return I18n.t("dialog.copyMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+        case "openwith":
+            return target ? target.name : "";
+        case "about":
+            return I18n.t("dialog.aboutMessage");
+        case "compress":
+            return I18n.t("dialog.compressMessage");
+        case "extract-to":
+            return I18n.t("dialog.extractToMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+        }
+        return "";
+    }
+
+    function placeholder() {
+        switch (type) {
+        case "rename":
+            return target ? target.name : "";
+        case "newfolder":
+            return I18n.t("dialog.folderName");
+        case "move":
+        case "copy":
+        case "extract-to":
+            return Fs.path;
+        }
+        return "";
+    }
+
+    function confirmLabel() {
+        switch (type) {
+        case "overwrite":
+            return I18n.t("dialog.replace");
+        case "rename":
+            return I18n.t("dialog.rename");
+        case "newfolder":
+            return I18n.t("common.create");
+        case "move":
+            return I18n.t("dialog.move");
+        case "copy":
+            return I18n.t("dialog.copy");
+        case "about":
+            return I18n.t("common.close");
+        case "compress":
+            return I18n.t("dialog.compress");
+        case "extract-to":
+            return I18n.t("dialog.extractTo");
+        }
+        return "OK";
+    }
+
+    // A name is a name, it does not hold a path.
+    function validName(value) {
+        if (value.length === 0)
+            return false;
+        if (value === "." || value === "..")
+            return false;
+        return value.indexOf("/") === -1;
+    }
+
+    function accept() {
+        var value = type === "move" || type === "copy" || type === "extract-to" ? pathInput.text : nameInput.text;
+        var ok = true;
+        switch (type) {
+        case "rename":
+            if (!target) {
+                ok = false;
+                break;
+            }
+            if (!validName(value)) {
+                nameError = I18n.t("dialog.badName");
+                ok = false;
+                break;
+            }
+            Fs.rename(target, value);
+            break;
+        case "newfolder":
+            if (!validName(value)) {
+                nameError = I18n.t("dialog.badName");
+                ok = false;
+                break;
+            }
+            Fs.createFolder(value);
+            break;
+        case "move":
+            if (value.length > 0)
+                Fs.moveEntries(Fs.selected, value);
+            break;
+        case "copy":
+            if (value.length > 0)
+                Fs.copyEntries(Fs.selected, value);
+            break;
+        case "overwrite":
+            if (overwriteOperation === "move")
+                Fs.moveEntries(overwritePaths, overwriteDestination, true);
+            else
+                Fs.copyEntries(overwritePaths, overwriteDestination, true);
+            break;
+        case "openwith":
+            if (openWithApp)
+                Fs.openWith(openWithApp, openWithPaths);
+            else
+                ok = false;
+            break;
+        case "compress":
+            dialogs.acceptCompress();
+            ok = false;
+            break;
+        case "extract-to":
+            if (value.length > 0)
+                Helper.exec(["extract-to", extractSource, value], function (res) {
+                    if (res && res.ok) {
+                        toast.show(I18n.t("menu.extracted"));
+                        Fs.refresh();
+                    } else {
+                        toast.show(I18n.t("menu.extractFailed"));
+                    }
+                });
+            ok = false;
+            break;
+        }
+        // A name that was refused keeps the dialog open, the text of the
+        // user is not lost.
+        if (ok)
+            close();
+    }
+
+    function close() {
+        type = "";
+        target = null;
+        nameError = "";
+        compressName = "";
+        compressFormat = "tar.gz";
+        compressLocation = "";
+        compressSource = "";
+    }
+
+    function showOverwrite(operation, paths, destination, conflicts) {
+        overwriteOperation = operation;
+        overwritePaths = paths;
+        overwriteDestination = destination;
+        overwriteConflicts = conflicts;
+        type = "overwrite";
+    }
+
+    function showOpenWith(entry) {
+        openWithPaths = Fs.selected.length > 0 ? Fs.selected : [entry.path];
+        openWithApp = null;
+        target = entry;
+        type = "openwith";
+        System.loadApplications();
+    }
+
+    function acceptCompress() {
+        var name = compressNameInput.text.trim();
+        if (name.length === 0) {
+            nameError = I18n.t("dialog.badName");
+            return;
+        }
+        if (name.indexOf("/") !== -1) {
+            nameError = I18n.t("dialog.badName");
+            return;
+        }
+        var loc = compressLocation.length > 0 ? compressLocation : Fs.path;
+        var targetPath = Fs.joinPath(loc, name);
+        // Strip any known archive extension before adding the new one.
+        var known = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".tar", ".7z"];
+        for (var i = 0; i < known.length; i++) {
+            var k = known[i];
+            if (targetPath.length > k.length && targetPath.slice(-k.length) === k) {
+                targetPath = targetPath.slice(0, targetPath.length - k.length);
+                break;
+            }
+        }
+        // Add extension if missing.
+        var ext = compressFormat;
+        if (ext === "tar.gz") ext = ".tar.gz";
+        else if (ext === "tar.bz2") ext = ".tar.bz2";
+        else if (ext === "tar.xz") ext = ".tar.xz";
+        else if (ext === "7z") ext = ".7z";
+        else if (ext === "tar") ext = ".tar";
+        else ext = ".zip";
+        if (!targetPath.endsWith(ext))
+            targetPath = targetPath + ext;
+        var srcPath = compressSource.length > 0 ? compressSource : Fs.path;
+        if (srcPath.length === 0) {
+            nameError = I18n.t("dialog.badName");
+            return;
+        }
+        Fs.progressOperation = I18n.t("progress.compressing");
+        Fs.progressCurrent = 0;
+        Fs.progressTotal = 1;
+        Fs.progressActive = true;
+        Helper.exec(["compress", srcPath, compressFormat, targetPath], function (res) {
+            Fs.progressActive = false;
+            if (res && res.ok) {
+                toast.show(I18n.t("menu.compressed"));
+                Fs.refresh();
+            } else {
+                toast.show(I18n.t("menu.compressFailed") + ": " + (res && res.error ? res.error : "unknown error"));
+            }
+            close();
+        });
+    }
+
+    function showCompress(entry) {
+        target = entry;
+        compressSource = entry ? entry.path : "";
+        var base = entry ? entry.name : "archive";
+        if (base.indexOf(".") !== -1)
+            base = base.slice(0, base.lastIndexOf("."));
+        compressName = base + ".tar.gz";
+        compressFormat = "tar.gz";
+        compressLocation = Fs.path;
+        nameError = "";
+        type = "compress";
+    }
+}

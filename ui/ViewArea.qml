@@ -1,0 +1,294 @@
+import QtQuick
+import "../lib"
+
+// Hosts the tree of the folders and the four view modes, only the active
+// view is visible.
+Item {
+    id: area
+
+    signal contextMenuRequested(var entry, var point)
+
+    // Type-ahead buffer: typing characters jumps to matching file/folder names.
+    property string typeBuffer: ""
+
+    // The tree is shown on the left of the views.
+    readonly property bool treeShown: Config.showTree
+
+    Timer {
+        id: typeClearTimer
+        interval: 1200
+        repeat: false
+        onTriggered: area.typeBuffer = ""
+    }
+
+    // The keys of the tree, the tree on the left and the files on the right.
+    function handleTreeKey(key) {
+        if (!treeShown)
+            return false;
+        return treePane.handleKey(key);
+    }
+
+    // Type ahead: jump to the first visible entry whose name starts with the
+    // typed buffer (case-insensitive), select it and scroll it into view.
+    function typeAhead(text) {
+        var visible = Fs.visible;
+        var lower = text.toLowerCase();
+        for (var i = 0; i < visible.length; i++) {
+            var name = Format.fileName(visible[i]);
+            if (name.toLowerCase().indexOf(lower) === 0) {
+                Fs.selectOnly(visible[i].path);
+                var mode = area.activeView();
+                if (mode && typeof mode.scrollToIndex === "function")
+                    mode.scrollToIndex(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The active view mode, it exposes scrollToIndex(index).
+    function activeView() {
+        if (Config.viewMode === "list")
+            return listMode;
+        if (Config.viewMode === "details")
+            return detailsMode;
+        if (Config.viewMode === "grid")
+            return gridMode;
+        if (Config.viewMode === "compact")
+            return compactMode;
+        return null;
+    }
+
+    // The arrow keys belong to the tree as long as it is shown. A field
+    // that has the focus keeps them, the cursor is moved with them.
+    Keys.onPressed: (event) => {
+        // Do not intercept keys while a text field or editor has focus.
+        if (area.Window.activeFocusItem && area.Window.activeFocusItem !== area)
+            return;
+
+        var key = event.key;
+        var text = event.text;
+
+        // Printable character: extend the type-ahead buffer.
+        if (text.length === 1 && key !== Qt.Key_Backspace && key !== Qt.Key_Tab
+                && key !== Qt.Key_Return && key !== Qt.Key_Enter
+                && key !== Qt.Key_Escape && key !== Qt.Key_Space
+                && !(event.modifiers & Qt.ControlModifier)
+                && !(event.modifiers & Qt.AltModifier)
+                && !(event.modifiers & Qt.MetaModifier)) {
+            typeBuffer += text;
+            typeClearTimer.restart();
+            if (typeAhead(typeBuffer))
+                event.accepted = true;
+            return;
+        }
+
+        // Backspace: remove the last character from the buffer.
+        if (key === Qt.Key_Backspace) {
+            typeBuffer = typeBuffer.slice(0, -1);
+            typeClearTimer.restart();
+            if (typeBuffer.length > 0 && typeAhead(typeBuffer))
+                event.accepted = true;
+            else if (typeBuffer.length === 0)
+                event.accepted = true;
+            return;
+        }
+
+        // Escape: clear the type-ahead buffer.
+        if (key === Qt.Key_Escape) {
+            if (typeBuffer.length > 0) {
+                typeBuffer = "";
+                event.accepted = true;
+                return;
+            }
+        }
+
+        // Enter / Space: open the selected entry.
+        if ((key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space)
+                && !(event.modifiers & Qt.ControlModifier)
+                && !(event.modifiers & Qt.AltModifier)
+                && !(event.modifiers & Qt.MetaModifier)
+                && !(event.modifiers & Qt.ShiftModifier)) {
+            var entry = Fs.selectedEntries()[0];
+            if (entry) {
+                Fs.openEntry(entry);
+                event.accepted = true;
+                return;
+            }
+        }
+
+        // Tab moves focus between tree and views.
+        if (key === Qt.Key_Tab && area.treeShown
+                && !(event.modifiers & Qt.ControlModifier)
+                && !(event.modifiers & Qt.AltModifier)
+                && !(event.modifiers & Qt.ShiftModifier)) {
+            treePane.focusPane = treePane.focusPane === "tree" ? "files" : "tree";
+            event.accepted = true;
+            return;
+        }
+
+        // Arrow and page keys belong to the tree while it has focus.
+        if (key !== Qt.Key_Left && key !== Qt.Key_Right
+                && key !== Qt.Key_Up && key !== Qt.Key_Down
+                && key !== Qt.Key_PageUp && key !== Qt.Key_PageDown
+                && key !== Qt.Key_Home && key !== Qt.Key_End)
+            return;
+        if (area.treeShown && treePane.focusPane === "tree") {
+            if (area.handleTreeKey(key)) {
+                event.accepted = true;
+                return;
+            }
+            // Arrow keys do not leave the tree pane.
+            event.accepted = true;
+            return;
+        }
+        // The file view has to receive the keys even when the tree is hidden.
+        var view = area.activeView();
+        if (view && typeof view.handleKey === "function" && view.handleKey(key))
+            event.accepted = true;
+    }
+
+    // The tree ----------------------------------------------------------------
+    TreePane {
+        id: treePane
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        x: I18n.rtl ? parent.width - Config.treeViewWidth : 0
+        width: Config.showTree ? Config.treeViewWidth : 0
+        visible: Config.showTree
+        onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onFocusPaneChanged: area.forceActiveFocus()
+    }
+
+    // Zoom with Ctrl + mouse wheel.
+    WheelHandler {
+        acceptedModifiers: Qt.ControlModifier
+        onWheel: (event) => {
+            var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
+            if (delta === 0) {
+                event.accepted = true;
+                return;
+            }
+            var view = area.activeView();
+            if (view === gridMode) {
+                var scale = Config.gridScale + (delta > 0 ? 0.1 : -0.1);
+                Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
+            } else {
+                var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
+                Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
+            }
+            event.accepted = true;
+        }
+    }
+
+    // The views ---------------------------------------------------------------
+    ListMode {
+        id: listMode
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: Config.viewMode === "list"
+        onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onInteracted: {
+            treePane.focusPane = "files";
+            area.forceActiveFocus();
+        }
+    }
+
+    DetailsMode {
+        id: detailsMode
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: Config.viewMode === "details"
+        onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onInteracted: {
+            treePane.focusPane = "files";
+            area.forceActiveFocus();
+        }
+    }
+
+    GridMode {
+        id: gridMode
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: Config.viewMode === "grid"
+        onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onInteracted: {
+            treePane.focusPane = "files";
+            area.forceActiveFocus();
+        }
+    }
+
+    CompactMode {
+        id: compactMode
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: Config.viewMode === "compact"
+        onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onInteracted: {
+            treePane.focusPane = "files";
+            area.forceActiveFocus();
+        }
+    }
+
+    // Empty folder state -------------------------------------------------------
+    Rectangle {
+        id: emptyState
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: Fs.path.length > 0 && !Fs.loading && Fs.shownCount === 0
+        z: 40
+        color: "transparent"
+
+        Column {
+            anchors.centerIn: parent
+            spacing: Theme.spacing
+
+            Image {
+                width: 48
+                height: 48
+                source: Icons.type("folder")
+                opacity: 0.55
+                fillMode: Image.PreserveAspectFit
+            }
+
+            Text {
+                text: Fs.searchText.length > 0
+                    ? I18n.t("status.noMatches")
+                    : I18n.t("status.emptyFolder")
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Text {
+                visible: Fs.searchText.length > 0
+                text: I18n.t("status.tryAnotherSearch")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+    }
+
+}

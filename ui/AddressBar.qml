@@ -1,0 +1,439 @@
+import QtQuick
+import "../lib"
+
+    // Path bar: clickable breadcrumb segments plus a search field and an
+    // editable location bar.
+    Item {
+        id: bar
+
+        property string locationText: Fs.path
+        property bool locationEditing: false
+
+        // Auto-complete suggestions for typed paths.
+        property var locationSuggestions: []
+
+        function focusSearch() {
+            search.focusInput();
+        }
+
+        function beginLocationEdit() {
+            locationText = Fs.path;
+            locationSuggestions = [];
+            locationEditing = true;
+            Qt.callLater(function () { locationInput.focusInput(); });
+        }
+
+        function cancelLocationEdit() {
+            locationEditing = false;
+            locationSuggestions = [];
+        }
+
+        function acceptLocationEdit() {
+            var path = String(locationText || "").trim();
+            if (path.length > 0)
+                Fs.navigate(path);
+            cancelLocationEdit();
+        }
+
+        // Populate auto-complete suggestions from the visible entries that
+        // match the typed text.
+        function updateLocationSuggestions(text) {
+            if (!text || text.length === 0) {
+                locationSuggestions = [];
+                return;
+            }
+            var matches = [];
+            var lower = text.toLowerCase();
+            for (var i = 0; i < Fs.visible.length; i++) {
+                var entry = Fs.visible[i];
+                if (entry.dir && (entry.name.toLowerCase().indexOf(lower) === 0
+                    || entry.path.toLowerCase().indexOf(lower) === 0))
+                    matches.push(entry.path);
+            }
+            // Add common absolute paths.
+            ["/home", "/", "/tmp", "/root", "/etc", "/var", "/usr"].forEach(function (p) {
+                if (p.toLowerCase().indexOf(lower) === 0 && matches.indexOf(p) === -1)
+                    matches.push(p);
+            });
+            locationSuggestions = matches.slice(0, 8);
+        }
+
+        // The layer the panel and the catcher float in.
+        readonly property var overlay: bar.Window && bar.Window.contentItem ? bar.Window.contentItem : null
+
+        implicitHeight: 36
+
+    readonly property var segments: {
+        var parts = [];
+        var p = Fs.path;
+        if (!p)
+            return parts;
+        parts.push({ "label": "/", "path": "/", "dir": true });
+        var segs = p.split("/");
+        var acc = "";
+        for (var i = 0; i < segs.length; i++) {
+            if (segs[i] === "")
+                continue;
+            acc = acc + "/" + segs[i];
+            parts.push({ "label": segs[i], "path": acc, "dir": true });
+        }
+        return parts;
+    }
+
+    FontMetrics {
+        id: metrics
+        font.family: "Noto Sans"
+        font.pixelSize: Theme.fontSize
+    }
+
+    // Breadcrumbs ----------------------------------------------------------
+    ListView {
+        id: crumbs
+        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : parent.left
+        anchors.right: I18n.rtl ? parent.right : (customChip.visible ? customChip.left : search.left)
+        anchors.leftMargin: I18n.rtl ? 12 : 0
+        anchors.rightMargin: I18n.rtl ? 0 : 12
+        anchors.verticalCenter: parent.verticalCenter
+        height: 30
+        orientation: ListView.Horizontal
+        spacing: 0
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: bar.segments
+        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+        visible: !bar.locationEditing
+        onCountChanged: {
+            if (count > 0)
+                positionViewAtIndex(count - 1, ListView.Contain);
+        }
+
+        delegate: Item {
+            required property int index
+            required property var modelData
+            readonly property bool last: modelData.path === Fs.path
+            readonly property int textStartInset: 8
+            readonly property int buttonWidth: Math.max(40,
+                metrics.advanceWidth(modelData.label) + textStartInset + 8)
+            width: buttonWidth + (index > 0 ? 14 : 0)
+            height: crumbs.height
+
+            Icon {
+                id: sepIcon
+                visible: index > 0
+                anchors.left: I18n.rtl ? undefined : parent.left
+                anchors.right: I18n.rtl ? parent.right : undefined
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 14
+                iconSize: 14
+                source: Icons.file("chevright")
+                mirrored: I18n.rtl
+                opacity: 0.55
+            }
+
+            Text {
+                id: crumbText
+                anchors.left: I18n.rtl ? parent.left : (sepIcon.visible ? sepIcon.right : parent.left)
+                anchors.leftMargin: I18n.rtl ? 8 : parent.textStartInset
+                anchors.right: I18n.rtl ? (sepIcon.visible ? sepIcon.left : parent.right) : parent.right
+                anchors.rightMargin: I18n.rtl ? parent.textStartInset : 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: modelData.label
+                color: crumbMouse.containsMouse ? Theme.accent : (parent.last ? Theme.text : Theme.textDim)
+                font.pixelSize: Theme.fontSize
+                font.bold: parent.last
+                elide: Text.ElideNone
+                horizontalAlignment: I18n.alignment
+            }
+
+            MouseArea {
+                id: crumbMouse
+                anchors.fill: crumbText
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: (mouse) => {
+                    if (mouse.button === Qt.RightButton) {
+                        bar.beginLocationEdit();
+                        return;
+                    }
+                    Fs.navigate(modelData.path);
+                }
+                onDoubleClicked: bar.beginLocationEdit()
+            }
+        }
+    }
+
+    // Escape cancels location editing.
+    Keys.onEscapePressed: bar.cancelLocationEdit()
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        hoverEnabled: false
+        visible: !bar.locationEditing
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+                bar.beginLocationEdit();
+        }
+    }
+
+    // Editable location bar --------------------------------------------------
+    AppInput {
+        id: locationInput
+        x: I18n.rtl ? 68 : 6
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(0, bar.width - 80)
+        height: 30
+        placeholder: I18n.t("address.pathPlaceholder")
+        text: bar.locationText
+        showClear: false
+        visible: bar.locationEditing
+        onEdited: (value) => {
+            bar.locationText = value;
+            bar.updateLocationSuggestions(value);
+        }
+        onAccepted: bar.acceptLocationEdit()
+        Keys.onEscapePressed: bar.cancelLocationEdit()
+    }
+
+    // Clicking away (focus loss) cancels location editing and hides the
+    // suggestion popup.
+    Connections {
+        target: locationInput.input
+        function onFocusChanged(focus) {
+            if (!focus && bar.locationEditing)
+                bar.cancelLocationEdit();
+        }
+    }
+
+    AppButton {
+        x: I18n.rtl ? 4 : bar.width - 64
+        anchors.verticalCenter: parent.verticalCenter
+        width: 28
+        height: 28
+        buttonSize: 24
+        icon: "close"
+        tooltip: I18n.t("common.cancel")
+        visible: bar.locationEditing
+        onClicked: bar.cancelLocationEdit()
+    }
+
+    AppButton {
+        x: I18n.rtl ? 36 : bar.width - 32
+        anchors.verticalCenter: parent.verticalCenter
+        width: 28
+        height: 28
+        buttonSize: 24
+        icon: "check"
+        tooltip: I18n.t("common.ok")
+        visible: bar.locationEditing
+        onClicked: bar.acceptLocationEdit()
+    }
+    // Keep the location text in sync with the current path when not editing.
+    Connections {
+        target: Fs
+        function onLocationChanged() {
+            if (!bar.locationEditing)
+                bar.locationText = Fs.path;
+            Qt.callLater(function () {
+                if (crumbs.count > 0)
+                    crumbs.positionViewAtIndex(crumbs.count - 1, ListView.Contain);
+            });
+        }
+    }
+
+    // Auto-complete popup ----------------------------------------------------
+    Rectangle {
+        id: locationSuggestionsPopup
+        parent: bar.overlay ? bar.overlay : bar
+        visible: bar.locationEditing && bar.locationSuggestions.length > 0
+        width: locationInput.width
+        z: 750
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+        height: Math.min(150, bar.locationSuggestions.length * 26 + 4)
+
+        function place() {
+            if (!parent || parent === bar || !visible)
+                return;
+            var point = locationInput.mapToItem(parent, 0, 0);
+            var below = point.y + locationInput.height + 3;
+            var above = point.y - height - 3;
+            x = Math.max(4, Math.min(parent.width - width - 4, point.x));
+            y = below + height <= parent.height - 4 || above < 4
+                ? Math.max(4, Math.min(parent.height - height - 4, below))
+                : above;
+        }
+
+        onVisibleChanged: Qt.callLater(place)
+        onWidthChanged: Qt.callLater(place)
+        onHeightChanged: Qt.callLater(place)
+
+        Connections {
+            target: locationInput
+            function onXChanged() { Qt.callLater(locationSuggestionsPopup.place); }
+            function onYChanged() { Qt.callLater(locationSuggestionsPopup.place); }
+            function onWidthChanged() { Qt.callLater(locationSuggestionsPopup.place); }
+        }
+
+        ListView {
+            id: locationSuggestionsList
+            anchors.fill: parent
+            model: bar.locationSuggestions
+            clip: true
+            currentIndex: -1
+            // Keyboard navigation for the suggestion list: Up/Down move the
+            // highlight, Enter accepts, Escape closes the popup.
+            Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_Up) {
+                    if (currentIndex > 0)
+                        currentIndex--;
+                    else if (currentIndex === 0)
+                        currentIndex = model.count - 1;
+                    event.accepted = true;
+                    return;
+                }
+                if (event.key === Qt.Key_Down) {
+                    if (currentIndex < model.count - 1)
+                        currentIndex++;
+                    else if (currentIndex === -1 || currentIndex === model.count - 1)
+                        currentIndex = 0;
+                    event.accepted = true;
+                    return;
+                }
+                if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
+                    if (currentIndex >= 0 && currentIndex < model.count) {
+                        Fs.navigate(model.get(currentIndex));
+                        bar.cancelLocationEdit();
+                    }
+                    event.accepted = true;
+                    return;
+                }
+                if (event.key === Qt.Key_Escape) {
+                    bar.cancelLocationEdit();
+                    event.accepted = true;
+                    return;
+                }
+            }
+            delegate: Rectangle {
+                width: parent.width
+                height: 26
+                color: ListView.isCurrentItem ? Theme.accent : "transparent"
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData
+                    color: ListView.isCurrentItem ? Theme.accentText : Theme.text
+                    font.pixelSize: Theme.fontSize
+                    elide: Text.ElideLeft
+                    horizontalAlignment: I18n.alignment
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        Fs.navigate(modelData);
+                        bar.cancelLocationEdit();
+                    }
+                }
+            }
+        }
+    }
+
+    // Search ---------------------------------------------------------------
+    AppInput {
+        id: search
+        anchors.right: I18n.rtl ? undefined : parent.right
+        anchors.left: I18n.rtl ? parent.left : undefined
+        anchors.rightMargin: 6
+        anchors.leftMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(100, Math.min(280, bar.width * 0.35))
+        height: 30
+        placeholder: I18n.t("search.placeholder")
+        visible: !bar.locationEditing
+        onEdited: (value) => {
+            Fs.searchText = value;
+        }
+        Keys.onPressed: (event) => {
+            if (event.key !== Qt.Key_Escape)
+                return;
+            if (Fs.searchText.length > 0) {
+                search.setValue("");
+                Fs.searchText = "";
+                event.accepted = true;
+            }
+        }
+    }
+
+    Connections {
+        target: Fs
+        function onSearchTextChanged() {
+            // The field also has to follow searches that are restored from a
+            // tab and searches that navigation mode clears.
+            if (search.text !== Fs.searchText)
+                search.setValue(Fs.searchText);
+        }
+    }
+
+    Rectangle {
+        id: customChip
+        readonly property string summary: Config.customDateFilterStatus()
+        visible: summary.length > 0 && !bar.locationEditing
+        anchors.right: I18n.rtl ? undefined : search.left
+        anchors.left: I18n.rtl ? search.right : undefined
+        anchors.rightMargin: I18n.rtl ? 0 : 6
+        anchors.leftMargin: I18n.rtl ? 6 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(150, customSummary.implicitWidth + 26)
+        height: 26
+        radius: Theme.radiusSmall
+        color: Theme.accentSoft
+
+        Text {
+            id: customSummary
+            anchors.left: I18n.rtl ? clearCustom.right : parent.left
+            anchors.right: I18n.rtl ? parent.right : clearCustom.left
+            anchors.leftMargin: I18n.rtl ? 7 : 7
+            anchors.rightMargin: I18n.rtl ? 7 : 4
+            anchors.verticalCenter: parent.verticalCenter
+            text: customChip.summary
+            color: Theme.text
+            font.pixelSize: Theme.fontSizeSmall
+            elide: Text.ElideRight
+            horizontalAlignment: I18n.alignment
+        }
+
+        Icon {
+            id: clearCustom
+            anchors.right: I18n.rtl ? undefined : parent.right
+            anchors.left: I18n.rtl ? parent.left : undefined
+            anchors.rightMargin: 4
+            anchors.leftMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            iconSize: 12
+            source: Icons.file("close")
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    Config.clearCustomDateFiltersForView();
+                    Fs.applyFilter();
+                }
+            }
+        }
+    }
+
+
+
+    }

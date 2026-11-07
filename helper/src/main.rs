@@ -1,0 +1,2404 @@
+// batik-helper: filesystem backend for the batik file manager.
+//
+// Every invocation prints exactly one line of JSON on stdout.
+//   success: {"ok":true, ...}
+//   failure: {"ok":false,"error":"..."}
+//
+// Uses only the Rust standard library. Media metadata is read from file
+// headers; no external decoding library is linked in.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+mod media;
+mod theme;
+
+// ---------------------------------------------------------------- json utils
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn jstr(s: &str) -> String {
+    format!("\"{}\"", json_escape(s))
+}
+
+fn jbool(b: bool) -> String {
+    if b {
+        "true".into()
+    } else {
+        "false".into()
+    }
+}
+
+/// Minimal JSON value writer used for config persistence.
+#[derive(Clone)]
+enum J {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<J>),
+    Obj(Vec<(String, J)>),
+}
+
+impl J {
+    fn render(&self) -> String {
+        match self {
+            J::Null => "null".into(),
+            J::Bool(b) => jbool(*b),
+            J::Num(n) => {
+                if !n.is_finite() {
+                    // inf/NaN are not valid JSON, never emit them.
+                    "null".into()
+                } else if n.fract() == 0.0 && n.abs() < 9.0e15 {
+                    format!("{}", *n as i64)
+                } else {
+                    format!("{}", n)
+                }
+            }
+            J::Str(s) => jstr(s),
+            J::Arr(items) => {
+                let body: Vec<String> = items.iter().map(|i| i.render()).collect();
+                format!("[{}]", body.join(","))
+            }
+            J::Obj(fields) => {
+                let body: Vec<String> = fields
+                    .iter()
+                    .map(|(k, v)| format!("{}:{}", jstr(k), v.render()))
+                    .collect();
+                format!("{{{}}}", body.join(","))
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------- json reader
+
+/// Very small JSON parser, sufficient for the config file we own.
+/// The recursion depth is capped so that a crafted config file with
+/// thousands of nested brackets cannot overflow the stack.
+fn json_parse(src: &str) -> Option<J> {
+    let b: Vec<char> = src.chars().collect();
+    let mut i = 0usize;
+    let v = parse_value(&b, &mut i, 0)?;
+    skip_ws(&b, &mut i);
+    (i == b.len()).then_some(v)
+}
+
+fn parse_hex4(b: &[char], i: &mut usize) -> Option<u16> {
+    if *i + 4 > b.len() {
+        return None;
+    }
+    let value = b[*i..*i + 4].iter().collect::<String>();
+    *i += 4;
+    u16::from_str_radix(&value, 16).ok()
+}
+
+fn skip_ws(b: &[char], i: &mut usize) {
+    while *i < b.len() && b[*i].is_whitespace() {
+        *i += 1;
+    }
+}
+
+/// Maximum nesting depth for [...] and {...}.
+const JSON_MAX_DEPTH: usize = 64;
+
+fn parse_value(b: &[char], i: &mut usize, depth: usize) -> Option<J> {
+    if depth > JSON_MAX_DEPTH {
+        return None;
+    }
+    skip_ws(b, i);
+    if *i >= b.len() {
+        return None;
+    }
+    match b[*i] {
+        '{' => {
+            *i += 1;
+            let mut fields = Vec::new();
+            skip_ws(b, i);
+            if *i < b.len() && b[*i] == '}' {
+                *i += 1;
+                return Some(J::Obj(fields));
+            }
+            loop {
+                skip_ws(b, i);
+                let key = match parse_value(b, i, depth + 1)? {
+                    J::Str(s) => s,
+                    _ => return None,
+                };
+                skip_ws(b, i);
+                if *i >= b.len() || b[*i] != ':' {
+                    return None;
+                }
+                *i += 1;
+                let val = parse_value(b, i, depth + 1)?;
+                fields.push((key, val));
+                skip_ws(b, i);
+                if *i >= b.len() {
+                    return None;
+                }
+                match b[*i] {
+                    ',' => {
+                        *i += 1;
+                    }
+                    '}' => {
+                        *i += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+            Some(J::Obj(fields))
+        }
+        '[' => {
+            *i += 1;
+            let mut items = Vec::new();
+            skip_ws(b, i);
+            if *i < b.len() && b[*i] == ']' {
+                *i += 1;
+                return Some(J::Arr(items));
+            }
+            loop {
+                let val = parse_value(b, i, depth + 1)?;
+                items.push(val);
+                skip_ws(b, i);
+                if *i >= b.len() {
+                    return None;
+                }
+                match b[*i] {
+                    ',' => {
+                        *i += 1;
+                    }
+                    ']' => {
+                        *i += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+            Some(J::Arr(items))
+        }
+        '"' => {
+            *i += 1;
+            let mut s = String::new();
+            while *i < b.len() {
+                let c = b[*i];
+                *i += 1;
+                match c {
+                    '"' => return Some(J::Str(s)),
+                    '\\' => {
+                        if *i >= b.len() {
+                            return None;
+                        }
+                        let e = b[*i];
+                        *i += 1;
+                        match e {
+                            'n' => s.push('\n'),
+                            't' => s.push('\t'),
+                            'r' => s.push('\r'),
+                            'b' => s.push('\u{08}'),
+                            'f' => s.push('\u{0c}'),
+                            'u' => {
+                                let first = parse_hex4(b, i)?;
+                                let scalar = if (0xd800..=0xdbff).contains(&first) {
+                                    if *i + 2 > b.len() || b[*i] != '\\' || b[*i + 1] != 'u' {
+                                        return None;
+                                    }
+                                    *i += 2;
+                                    let second = parse_hex4(b, i)?;
+                                    if !(0xdc00..=0xdfff).contains(&second) {
+                                        return None;
+                                    }
+                                    0x10000
+                                        + (((first as u32 - 0xd800) << 10)
+                                            | (second as u32 - 0xdc00))
+                                } else if (0xdc00..=0xdfff).contains(&first) {
+                                    return None;
+                                } else {
+                                    first as u32
+                                };
+                                s.push(char::from_u32(scalar)?);
+                            }
+                            '"' | '\\' | '/' => s.push(e),
+                            _ => return None,
+                        }
+                    }
+                    c => s.push(c),
+                }
+            }
+            None
+        }
+        't' => {
+            if b[*i..].starts_with(&['t', 'r', 'u', 'e']) {
+                *i += 4;
+                Some(J::Bool(true))
+            } else {
+                None
+            }
+        }
+        'f' => {
+            if b[*i..].starts_with(&['f', 'a', 'l', 's', 'e']) {
+                *i += 5;
+                Some(J::Bool(false))
+            } else {
+                None
+            }
+        }
+        'n' => {
+            if b[*i..].starts_with(&['n', 'u', 'l', 'l']) {
+                *i += 4;
+                Some(J::Null)
+            } else {
+                None
+            }
+        }
+        _ => {
+            let start = *i;
+            while *i < b.len()
+                && (b[*i].is_ascii_digit()
+                    || b[*i] == '-'
+                    || b[*i] == '+'
+                    || b[*i] == '.'
+                    || b[*i] == 'e'
+                    || b[*i] == 'E')
+            {
+                *i += 1;
+            }
+            let text: String = b[start..*i].iter().collect();
+            text.parse::<f64>().ok().map(J::Num)
+        }
+    }
+}
+
+fn jget<'a>(v: &'a J, key: &str) -> Option<&'a J> {
+    if let J::Obj(fields) = v {
+        fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    } else {
+        None
+    }
+}
+
+// ------------------------------------------------------------------- entries
+
+struct Entry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    is_link: bool,
+    link_target: String,
+    size: u64,
+    mtime: i64,
+    ctime: i64,
+    mode: u32,
+    ext: String,
+    hidden: bool,
+    category: String,
+    broken_link: bool,
+    width: u32,
+    height: u32,
+    bitrate: u64,
+    duration: u64,
+}
+
+impl Entry {
+    fn to_json(&self) -> String {
+        format!(
+            "{{\"name\":{},\"path\":{},\"dir\":{},\"link\":{},\"target\":{},\"size\":{},\
+             \"mtime\":{},\"ctime\":{},\"mode\":{},\"ext\":{},\"hidden\":{},\"cat\":{},\"broken\":{},\
+             \"width\":{},\"height\":{},\"bitrate\":{},\"duration\":{}}}",
+            jstr(&self.name),
+            jstr(&self.path),
+            jbool(self.is_dir),
+            jbool(self.is_link),
+            jstr(&self.link_target),
+            self.size,
+            self.mtime,
+            self.ctime,
+            jstr(&perm_string(self.mode)),
+            jstr(&self.ext),
+            jbool(self.hidden),
+            jstr(&self.category),
+            jbool(self.broken_link),
+            self.width,
+            self.height,
+            self.bitrate,
+            self.duration,
+        )
+    }
+}
+
+fn perm_string(mode: u32) -> String {
+    let mut s = String::with_capacity(9);
+    s.push(if mode & 0o400 != 0 { 'r' } else { '-' });
+    s.push(if mode & 0o200 != 0 { 'w' } else { '-' });
+    s.push(if mode & 0o100 != 0 { 'x' } else { '-' });
+    s.push(if mode & 0o040 != 0 { 'r' } else { '-' });
+    s.push(if mode & 0o020 != 0 { 'w' } else { '-' });
+    s.push(if mode & 0o010 != 0 { 'x' } else { '-' });
+    s.push(if mode & 0o004 != 0 { 'r' } else { '-' });
+    s.push(if mode & 0o002 != 0 { 'w' } else { '-' });
+    s.push(if mode & 0o001 != 0 { 'x' } else { '-' });
+    s
+}
+
+fn extension_of(name: &str) -> String {
+    let p = Path::new(name);
+    match p.extension() {
+        Some(e) => e.to_string_lossy().to_lowercase(),
+        None => String::new(),
+    }
+}
+
+/// Broad file categories used for colouring, icons and filtering.
+fn categorize(name: &str, ext: &str, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "folder".into();
+    }
+    match ext {
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "svg" | "tif" | "tiff" | "avif"
+        | "heic" | "heif" | "ico" | "jxl" | "raw" | "cr2" | "cr3" | "nef" | "arw" | "dng"
+        | "orf" | "rw2" | "psd" | "xcf" => "image",
+        "mp4" | "mkv" | "avi" | "mov" | "wmv" | "flv" | "webm" | "m4v" | "mpg" | "mpeg" | "3gp"
+        | "ogv" | "m2ts" | "mts" | "vob" | "rm" | "rmvb" | "divx" | "asf" | "mxf" => "video",
+        "mp3" | "flac" | "wav" | "ogg" | "oga" | "m4a" | "aac" | "opus" | "wma" | "aiff"
+        | "aif" | "ape" | "mka" | "mid" | "midi" | "amr" | "alac" => "audio",
+        "pdf" => "pdf",
+        "doc" | "docx" | "docm" | "odt" | "rtf" | "txt" | "md" | "markdown" | "tex" | "pages"
+        | "wpd" | "abw" | "log" | "me" | "1st" => "document",
+        "xls" | "xlsx" | "xlsm" | "ods" | "csv" | "tsv" | "numbers" => "spreadsheet",
+        "ppt" | "pptx" | "pptm" | "odp" | "key" => "presentation",
+        "epub" | "mobi" | "azw" | "azw3" | "djvu" | "fb2" | "cbz" | "cbr" => "ebook",
+        "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "zst" | "lz4" | "cab"
+        | "deb" | "rpm" | "apk" | "pkg" | "jar" | "war" | "dmg" | "img" | "squashfs" => "archive",
+        "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "py" | "rb" | "rs" | "go" | "java" | "c"
+        | "h" | "cpp" | "hpp" | "cc" | "cs" | "php" | "pl" | "lua" | "kt" | "kts" | "swift"
+        | "m" | "mm" | "scala" | "clj" | "ex" | "exs" | "erl" | "hs" | "dart" | "vue"
+        | "svelte" | "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" | "asm" | "s" => "code",
+        "html" | "htm" | "xhtml" | "css" | "scss" | "sass" | "less" | "json" | "yaml" | "yml"
+        | "toml" | "ini" | "cfg" | "conf" | "xml" | "sql" | "env" | "properties" | "po"
+        | "proto" | "gradle" | "make" | "mk" | "cmake" => "config",
+        "ttf" | "otf" | "woff" | "woff2" | "eot" | "fon" | "pfb" => "font",
+        "exe" | "msi" | "appimage" | "app" | "bin" | "run" => "app",
+        "iso" => "disk",
+        _ => {
+            if name.starts_with('.') {
+                "hidden".into()
+            } else {
+                "file".into()
+            }
+        }
+    }
+}
+
+fn make_entry(path: &Path) -> std::io::Result<Entry> {
+    let lmeta = fs::symlink_metadata(path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+
+    let is_link = lmeta.file_type().is_symlink();
+    let mut is_dir = lmeta.is_dir();
+    // FIFOs, sockets and devices must never be opened by the media probe,
+    // reading them can block forever.
+    let mut special = lmeta.file_type().is_fifo()
+        || lmeta.file_type().is_socket()
+        || lmeta.file_type().is_char_device()
+        || lmeta.file_type().is_block_device();
+    let mut broken_link = false;
+    let mut link_target = String::new();
+    let mut size = lmeta.len();
+    let mut mtime = lmeta
+        .modified()
+        .ok()
+        .and_then(system_time_secs)
+        .unwrap_or(0);
+    // Creation time. The birth time of the file when the file system keeps
+    // it, the change time of the inode otherwise.
+    let ctime = birth_time(path).unwrap_or_else(|| lmeta.ctime());
+    let mut mode = lmeta.mode();
+
+    if is_link {
+        link_target = fs::read_link(path)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        match fs::metadata(path) {
+            Ok(meta) => {
+                is_dir = meta.is_dir();
+                special = meta.file_type().is_fifo()
+                    || meta.file_type().is_socket()
+                    || meta.file_type().is_char_device()
+                    || meta.file_type().is_block_device();
+                size = meta.len();
+                mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(system_time_secs)
+                    .unwrap_or(mtime);
+                mode = meta.mode();
+            }
+            Err(_) => broken_link = true,
+        }
+    }
+
+    let ext = extension_of(&name);
+    let category = categorize(&name, &ext, is_dir).to_string();
+    let hidden = name.starts_with('.');
+    // The size of the picture and the bitrate of the media files.
+    let info = if is_dir || special {
+        media::MediaInfo::default()
+    } else {
+        media::probe(path, &ext, size).unwrap_or_default()
+    };
+
+    Ok(Entry {
+        name,
+        path: path.to_string_lossy().to_string(),
+        is_dir,
+        is_link,
+        link_target,
+        size,
+        mtime,
+        ctime,
+        mode,
+        ext,
+        hidden,
+        category,
+        broken_link,
+        width: info.width,
+        height: info.height,
+        bitrate: info.bitrate,
+        duration: info.duration,
+    })
+}
+
+fn system_time_secs(t: SystemTime) -> Option<i64> {
+    let d = t.duration_since(UNIX_EPOCH).ok()?;
+    Some(d.as_secs() as i64)
+}
+
+// --------------------------------------------------------------- birth time
+// The creation time of a file is not part of the usual file system metadata.
+// The statx system call reports it on the file systems that keep it, so it is
+// asked for directly. Symlinks are followed, the birth time of the target is
+// used for them.
+
+#[repr(C)]
+struct StatxTimestamp {
+    tv_sec: i64,
+    tv_nsec: u32,
+    reserved: i32,
+}
+
+#[repr(C)]
+struct Statx {
+    stx_mask: u32,
+    stx_blksize: u32,
+    stx_attributes: u64,
+    stx_nlink: u32,
+    stx_uid: u32,
+    stx_gid: u32,
+    stx_mode: u16,
+    spare0: [u16; 1],
+    stx_ino: u64,
+    stx_size: u64,
+    stx_blocks: u64,
+    stx_attributes_mask: u64,
+    stx_atime: StatxTimestamp,
+    stx_btime: StatxTimestamp,
+    stx_ctime: StatxTimestamp,
+    stx_mtime: StatxTimestamp,
+    stx_rdev_major: u32,
+    stx_rdev_minor: u32,
+    stx_dev_major: u32,
+    stx_dev_minor: u32,
+    stx_mnt_id: u64,
+    stx_dio_mem_align: u32,
+    stx_dio_offset_align: u32,
+    spare3: [u64; 14],
+}
+
+extern "C" {
+    fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
+}
+
+const AT_FDCWD: std::ffi::c_long = -100;
+const AT_STATX_SYNC_AS_STAT: std::ffi::c_long = 0;
+const STATX_BTIME: u32 = 0x0000_0800;
+
+// The number of the statx system call, it is not the same everywhere.
+#[cfg(target_arch = "x86_64")]
+const SYS_STATX: std::ffi::c_long = 332;
+#[cfg(target_arch = "aarch64")]
+const SYS_STATX: std::ffi::c_long = 383;
+#[cfg(target_arch = "arm")]
+const SYS_STATX: std::ffi::c_long = 397;
+#[cfg(target_arch = "riscv64")]
+const SYS_STATX: std::ffi::c_long = 291;
+#[cfg(target_arch = "x86")]
+const SYS_STATX: std::ffi::c_long = 383;
+#[cfg(target_arch = "s390x")]
+const SYS_STATX: std::ffi::c_long = 379;
+#[cfg(target_arch = "powerpc64")]
+const SYS_STATX: std::ffi::c_long = 383;
+#[cfg(not(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    target_arch = "arm",
+    target_arch = "riscv64",
+    target_arch = "x86",
+    target_arch = "s390x",
+    target_arch = "powerpc64"
+)))]
+const SYS_STATX: std::ffi::c_long = -1;
+
+// The birth time of a path in unix seconds, None when the file system does
+// not report one.
+fn birth_time(path: &Path) -> Option<i64> {
+    if SYS_STATX < 0 {
+        return None;
+    }
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut buf: Statx = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        syscall(
+            SYS_STATX,
+            AT_FDCWD,
+            c.as_ptr(),
+            AT_STATX_SYNC_AS_STAT,
+            STATX_BTIME as std::ffi::c_long,
+            &mut buf as *mut Statx,
+        )
+    };
+    if rc != 0 || (buf.stx_mask & STATX_BTIME) == 0 {
+        return None;
+    }
+    Some(buf.stx_btime.tv_sec)
+}
+
+// ------------------------------------------------------------- fs operations
+
+fn cmd_list(dir: &str) -> Result<String, String> {
+    let path = PathBuf::from(dir);
+    let md = fs::metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", path.display()));
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    let rd = fs::read_dir(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    for item in rd {
+        let item = match item {
+            Ok(i) => i,
+            Err(_) => continue,
+        };
+        if let Ok(entry) = make_entry(&item.path()) {
+            entries.push(entry);
+        }
+    }
+    let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"dir\":{},\"count\":{},\"entries\":[{}]}}",
+        jstr(&path.to_string_lossy()),
+        entries.len(),
+        body.join(",")
+    ))
+}
+
+/// List a directory recursively, returning entries under the given directory.
+/// Each subdirectory is descended into, so the result contains every file and
+/// folder nested at any depth. Used for recursive search. `limit` bounds the
+/// number of collected entries so a huge tree cannot exhaust memory or hang
+/// the UI; the walk stops as soon as the limit is reached.
+fn cmd_list_recursive(dir: &str, limit: usize) -> Result<String, String> {
+    let root = PathBuf::from(dir);
+    let md = fs::metadata(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", root.display()));
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    collect_recursive(&root, &mut entries, 0, limit)?;
+    let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"dir\":{},\"count\":{},\"entries\":[{}]}}",
+        jstr(&root.to_string_lossy()),
+        entries.len(),
+        body.join(",")
+    ))
+}
+
+/// Walk a directory tree and push every entry into `entries`.
+/// Symlinks are not followed to prevent infinite recursion through
+/// circular symlinks (e.g. a symlink pointing to an ancestor directory).
+/// The walk stops as soon as `entries.len()` reaches `limit`.
+fn collect_recursive(dir: &Path, entries: &mut Vec<Entry>, depth: u32, limit: usize) -> Result<(), String> {
+    if depth > 256 || entries.len() >= limit {
+        return Ok(());
+    }
+    let rd = fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    for item in rd {
+        if entries.len() >= limit {
+            return Ok(());
+        }
+        let item = match item {
+            Ok(i) => i,
+            Err(_) => continue,
+        };
+        let path = item.path();
+        // Inspect the directory entry itself. `metadata()` follows symlinks,
+        // which made a link to a directory look like a real directory and
+        // allowed recursive search to walk symlink cycles.
+        let is_real_dir = item
+            .file_type()
+            .map(|ft| ft.is_dir() && !ft.is_symlink())
+            .unwrap_or(false);
+        if let Ok(entry) = make_entry(&path) {
+            entries.push(entry);
+        }
+        if is_real_dir && entries.len() < limit {
+            if let Err(_) = collect_recursive(&path, entries, depth + 1, limit) {
+                // Skip directories we cannot read.
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cmd_stat(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    let entry = make_entry(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(format!("{{\"ok\":true,\"entry\":{}}}", entry.to_json()))
+}
+
+fn cmd_mkdir(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    fs::create_dir_all(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{}}}",
+        jstr(&path.to_string_lossy())
+    ))
+}
+
+fn cmd_newfile(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    if fs::symlink_metadata(&path).is_ok() {
+        return Err(format!("{} already exists", path.display()));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{}}}",
+        jstr(&path.to_string_lossy())
+    ))
+}
+
+fn cmd_rename(src: &str, dst: &str) -> Result<String, String> {
+    let from = PathBuf::from(src);
+    let to = PathBuf::from(dst);
+    if !from.exists() {
+        return Err(format!("{} does not exist", from.display()));
+    }
+    if to.exists() {
+        return Err(format!("{} already exists", to.display()));
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    fs::rename(&from, &to).map_err(|e| format!("{}: {}", from.display(), e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"from\":{},\"to\":{}}}",
+        jstr(&from.to_string_lossy()),
+        jstr(&to.to_string_lossy())
+    ))
+}
+
+fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+        std::os::unix::fs::symlink(target, to).map_err(|e| format!("{}: {}", to.display(), e))?;
+        return Ok(());
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(to).map_err(|e| format!("{}: {}", to.display(), e))?;
+        let rd = fs::read_dir(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+        for item in rd {
+            let item = item.map_err(|e| format!("{}: {}", from.display(), e))?;
+            copy_recursive(&item.path(), &to.join(item.file_name()))?;
+        }
+        let perms = meta.permissions().mode() & 0o7777;
+        let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
+        Ok(())
+    } else {
+        fs::copy(from, to).map_err(|e| format!("{}: {}", from.display(), e))?;
+        Ok(())
+    }
+}
+
+fn entry_exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn remove_entry(path: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path).map_err(|e| format!("{}: {}", path.display(), e))
+    } else {
+        fs::remove_file(path).map_err(|e| format!("{}: {}", path.display(), e))
+    }
+}
+
+fn canonical_candidate(path: &Path) -> Result<PathBuf, String> {
+    if let Ok(path) = fs::canonicalize(path) {
+        return Ok(path);
+    }
+    let mut missing = Vec::new();
+    let mut ancestor = path;
+    while !ancestor.exists() {
+        let name = ancestor
+            .file_name()
+            .ok_or_else(|| format!("cannot resolve {}", path.display()))?;
+        missing.push(name.to_os_string());
+        ancestor = ancestor
+            .parent()
+            .ok_or_else(|| format!("cannot resolve {}", path.display()))?;
+    }
+    let mut resolved =
+        fs::canonicalize(ancestor).map_err(|e| format!("{}: {}", ancestor.display(), e))?;
+    for component in missing.iter().rev() {
+        resolved.push(component);
+    }
+    Ok(resolved)
+}
+
+fn ensure_not_inside_source(from: &Path, target: &Path) -> Result<(), String> {
+    let source_meta =
+        fs::symlink_metadata(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+    if !source_meta.is_dir() || source_meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let source = fs::canonicalize(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+    let target = canonical_candidate(target)?;
+    if target.starts_with(&source) {
+        return Err(format!(
+            "cannot transfer a directory into itself or one of its subdirectories: {}",
+            target.display()
+        ));
+    }
+    Ok(())
+}
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", target.display()))?
+        .to_string_lossy();
+    for _ in 0..100 {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".{}.batik-{}-{}-{}",
+            name,
+            label,
+            std::process::id(),
+            sequence
+        ));
+        if !entry_exists(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(format!(
+        "could not create a temporary path beside {}",
+        target.display()
+    ))
+}
+
+fn install_staged(
+    staged: &Path,
+    target: &Path,
+    overwrite: bool,
+) -> Result<Option<PathBuf>, String> {
+    let backup = if entry_exists(target) {
+        if !overwrite {
+            return Err(format!("{} already exists", target.display()));
+        }
+        let backup = sibling_temp(target, "backup")?;
+        fs::rename(target, &backup).map_err(|e| format!("{}: {}", target.display(), e))?;
+        Some(backup)
+    } else {
+        None
+    };
+    if let Err(error) = fs::rename(staged, target) {
+        if let Some(backup_path) = backup.as_ref() {
+            let _ = fs::rename(backup_path, target);
+        }
+        return Err(format!("{}: {}", target.display(), error));
+    }
+    Ok(backup)
+}
+
+fn copy_to_target(from: &Path, target: &Path, overwrite: bool) -> Result<Option<PathBuf>, String> {
+    ensure_not_inside_source(from, target)?;
+    if entry_exists(target) && !overwrite {
+        return Err(format!("{} already exists", target.display()));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    let staged = sibling_temp(target, "copy")?;
+    if let Err(error) = copy_recursive(from, &staged) {
+        if entry_exists(&staged) {
+            let _ = remove_entry(&staged);
+        }
+        return Err(error);
+    }
+    match install_staged(&staged, target, overwrite) {
+        Ok(backup) => Ok(backup),
+        Err(error) => {
+            if entry_exists(&staged) {
+                let _ = remove_entry(&staged);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// The file a transfer ends up in. The destination is a directory, the file
+/// keeps its name, a destination that is a file is the target itself.
+fn transfer_target(src: &str, dst: &str) -> Result<(PathBuf, PathBuf), String> {
+    let from = PathBuf::from(src);
+    let to = PathBuf::from(dst);
+    if !entry_exists(&from) {
+        return Err(format!("{} does not exist", from.display()));
+    }
+    let target = match fs::metadata(&to) {
+        Ok(meta) if meta.is_dir() => to.join(from.file_name().unwrap_or_default()),
+        Ok(_) => to.clone(),
+        Err(_) => {
+            // A destination that is not there is not a directory, every file
+            // would end up in the same place and overwrite the one before.
+            return Err(format!(
+                "{} does not exist, it has to be a directory",
+                to.display()
+            ));
+        }
+    };
+    Ok((from, target))
+}
+
+fn cmd_transfer_check(sources: &[String], dst: &str) -> Result<String, String> {
+    let mut conflicts = Vec::new();
+    let mut targets = Vec::new();
+    for source in sources {
+        let (from, target) = transfer_target(source, dst)?;
+        if from != target {
+            ensure_not_inside_source(&from, &target)?;
+        }
+        targets.push(jstr(&target.to_string_lossy()));
+        if entry_exists(&target) {
+            conflicts.push(jstr(&target.to_string_lossy()));
+        }
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"conflicts\":[{}],\"targets\":[{}]}}",
+        conflicts.join(","),
+        targets.join(",")
+    ))
+}
+
+fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+    let (from, target) = transfer_target(src, dst)?;
+    if from == target {
+        return Err(format!("cannot copy {} onto itself", from.display()));
+    }
+    ensure_not_inside_source(&from, &target)?;
+    if entry_exists(&target) && !overwrite {
+        return Err(format!("{} already exists", target.display()));
+    }
+    let backup = copy_to_target(&from, &target, overwrite)?;
+    if let Some(backup) = backup {
+        remove_entry(&backup)?;
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"from\":{},\"to\":{}}}",
+        jstr(&from.to_string_lossy()),
+        jstr(&target.to_string_lossy())
+    ))
+}
+
+fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+    let (from, target) = transfer_target(src, dst)?;
+    if from == target {
+        return Ok(format!(
+            "{{\"ok\":true,\"from\":{},\"to\":{}}}",
+            jstr(&from.to_string_lossy()),
+            jstr(&target.to_string_lossy())
+        ));
+    }
+    ensure_not_inside_source(&from, &target)?;
+    if entry_exists(&target) && !overwrite {
+        return Err(format!("{} already exists", target.display()));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    if !overwrite && !entry_exists(&target) {
+        match fs::rename(&from, &target) {
+            Ok(()) => {}
+            Err(error) if error.raw_os_error() == Some(18) => {
+                copy_to_target(&from, &target, false)?;
+                remove_entry(&from).map_err(|remove_error| {
+                    format!(
+                        "copied to {} but could not remove source: {}",
+                        target.display(),
+                        remove_error
+                    )
+                })?;
+            }
+            Err(error) => return Err(format!("{}: {}", from.display(), error)),
+        }
+    } else {
+        let backup = copy_to_target(&from, &target, true)?;
+        if let Err(remove_error) = remove_entry(&from) {
+            let _ = remove_entry(&target);
+            if let Some(backup) = backup.as_ref() {
+                let _ = fs::rename(backup, &target);
+            }
+            return Err(format!(
+                "could not remove moved source {}: {}",
+                from.display(),
+                remove_error
+            ));
+        }
+        if let Some(backup) = backup {
+            remove_entry(&backup)?;
+        }
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"from\":{},\"to\":{}}}",
+        jstr(&from.to_string_lossy()),
+        jstr(&target.to_string_lossy())
+    ))
+}
+
+fn is_special_path(target: &str) -> bool {
+    let path = PathBuf::from(target);
+    // Never delete filesystem roots or the home directory.
+    if target == "/" || target.is_empty() {
+        return true;
+    }
+    let home = env::var("HOME").unwrap_or_else(|_| "/".to_string());
+    if !home.is_empty() && home != "/" {
+        if let Ok(c) = fs::canonicalize(&path) {
+            if c == PathBuf::from(&home) {
+                return true;
+            }
+        }
+        if target == home || format!("{}/", home) == format!("{}/", target.trim_end_matches('/')) {
+            return true;
+        }
+    }
+    // A path whose only components are "." and ".." points at a root.
+    if target.split('/').all(|p| p.is_empty() || p == "." || p == "..") {
+        return true;
+    }
+    false
+}
+
+fn cmd_delete(target: &str) -> Result<String, String> {
+    // Never delete filesystem roots or the home directory.
+    if is_special_path(target) {
+        return Err(format!("refusing to delete {}", target));
+    }
+    let path = PathBuf::from(target);
+    let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if meta.is_dir() {
+        fs::remove_dir_all(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    } else {
+        fs::remove_file(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{}}}",
+        jstr(&path.to_string_lossy())
+    ))
+}
+
+fn url_encode_path(path: &str) -> String {
+    let mut out = String::new();
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(b as char)
+            }
+            other => out.push_str(&format!("%{:02X}", other)),
+        }
+    }
+    out
+}
+
+fn trash_root() -> PathBuf {
+    let data = env::var("XDG_DATA_HOME").unwrap_or_else(|_| {
+        format!(
+            "{}/.local/share",
+            env::var("HOME").unwrap_or_else(|_| "/".to_string())
+        )
+    });
+    PathBuf::from(data).join("Trash")
+}
+
+fn cmd_trash(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    if !entry_exists(&path) {
+        return Err(format!("{} does not exist", path.display()));
+    }
+    let root = trash_root();
+    let files = root.join("files");
+    let info = root.join("info");
+    fs::create_dir_all(&files).map_err(|e| format!("{}: {}", files.display(), e))?;
+    fs::create_dir_all(&info).map_err(|e| format!("{}: {}", info.display(), e))?;
+
+    let base = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".into());
+    let mut unique = base.clone();
+    let mut counter = 1;
+    while entry_exists(&files.join(&unique)) {
+        unique = format!("{}.{}", base, counter);
+        counter += 1;
+    }
+    let dest = files.join(&unique);
+    let info_file = info.join(format!("{}.trashinfo", unique));
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let deletion = local_time_string(stamp).unwrap_or_else(|| {
+        let (y, mo, d, h, mi, s) = civil_from_epoch(stamp);
+        format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", y, mo, d, h, mi, s)
+    });
+
+    // The freedesktop trash spec stores the original location in Path=. Always
+    // URL-encode it (the encoder leaves '/', alnum and -_.~ intact) so paths
+    // with spaces, quotes or non-ASCII characters round-trip correctly.
+    let original = url_encode_path(&path.to_string_lossy().to_string());
+    let info_body = format!(
+        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        original, deletion
+    );
+
+    let moved = match fs::rename(&path, &dest) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            // Cross-device: copy then remove the source.
+            let result = (|| -> Result<(), String> {
+                copy_recursive(&path, &dest)?;
+                if path.is_dir() {
+                    fs::remove_dir_all(&path).map_err(|e| format!("copied to trash but could not remove source: {}", e))?;
+                } else {
+                    fs::remove_file(&path).map_err(|e| format!("copied to trash but could not remove source: {}", e))?;
+                }
+                Ok(())
+            })();
+            result
+        }
+    };
+    if let Err(err) = moved {
+        // Clean up any partially copied destination so a retry does not clobber
+        // an existing trashed item with the same generated name.
+        let _ = fs::remove_file(&dest);
+        let _ = fs::remove_dir_all(&dest);
+        return Err(err);
+    }
+
+    // Write the .trashinfo only after the item has reached the trash, so a
+    // crash or failure never leaves an orphaned info entry behind.
+    fs::write(&info_file, info_body).map_err(|e| format!("{}: {}", info_file.display(), e))?;
+
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"trashed\":{}}}",
+        jstr(&path.to_string_lossy()),
+        jstr(&dest.to_string_lossy())
+    ))
+}
+
+/// Compress a path to an archive. Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z.
+fn cmd_compress(path: &str, format: &str, dest: &str) -> Result<String, String> {
+    let src = PathBuf::from(path);
+    if !entry_exists(&src) {
+        return Err(format!("{} does not exist", path));
+    }
+    let out = PathBuf::from(dest);
+    let parent = out.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+
+    let valid = matches!(format, "zip" | "tar" | "tar.gz" | "tgz" | "tar.bz2" | "tbz2" | "tar.xz" | "txz" | "7z");
+    if !valid {
+        return Err(format!("unsupported format: {}", format));
+    }
+
+    let status = match format {
+        "zip" => {
+            let mut child = Command::new("zip")
+                .arg("-r")
+                .arg(&out)
+                .arg(&src)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("zip not available: {}", e))?;
+            child.wait().map_err(|e| format!("zip failed: {}", e))?
+        }
+        "tar" | "tar.gz" | "tgz" | "tar.bz2" | "tbz2" | "tar.xz" | "txz" => {
+            let mut args = vec!["-cf".to_string(), out.to_string_lossy().to_string()];
+            if format.ends_with(".gz") || format == "tgz" {
+                args[0] = "-czf".to_string();
+            } else if format.ends_with(".bz2") || format == "tbz2" {
+                args[0] = "-cjf".to_string();
+            } else if format.ends_with(".xz") || format == "txz" {
+                args[0] = "-cJf".to_string();
+            }
+            args.push("--".to_string());
+            args.push(src.to_string_lossy().to_string());
+            let mut child = Command::new("tar")
+                .args(&args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("tar not available: {}", e))?;
+            child.wait().map_err(|e| format!("tar failed: {}", e))?
+        }
+        "7z" => {
+            let mut child = Command::new("7z")
+                .arg("a")
+                .arg(&out)
+                .arg(&src)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("7z not available: {}", e))?;
+            child.wait().map_err(|e| format!("7z failed: {}", e))?
+        }
+        _ => unreachable!(),
+    };
+    if !status.success() {
+        return Err(format!("compress failed with exit code {:?}", status.code()));
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"archive\":{}}}",
+        jstr(path),
+        jstr(&out.to_string_lossy())
+    ))
+}
+
+/// Extract an archive "here" (into its parent directory).
+fn cmd_extract_here(path: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(format!("{} does not exist", path));
+    }
+    let dest = archive.parent().unwrap_or_else(|| Path::new("."));
+    cmd_extract_to_inner(path, dest.to_string_lossy().as_ref())
+}
+
+/// Extract an archive to a destination directory.
+fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(format!("{} does not exist", path));
+    }
+    cmd_extract_to_inner(path, dest)
+}
+
+fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let ext = archive
+        .extension()
+        .map(|e| e.to_string_lossy().to_string())
+        .unwrap_or_default()
+        .to_lowercase();
+    if !matches!(ext.as_str(), "zip" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz") {
+        return Err(format!("unsupported archive format: {}", ext));
+    }
+    let mut name = archive
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "extracted".into());
+    if matches!(ext.as_str(), "gz" | "bz2" | "xz") {
+        if let Some(stripped) = name.strip_suffix(".tar") {
+            name = stripped.to_string();
+        }
+    }
+    let dest_dir = PathBuf::from(dest).join(&name);
+
+    // Refuse archives containing absolute paths or ".." components before
+    // letting an external extractor write anything to disk.
+    let listing = if ext == "zip" {
+        Command::new("unzip")
+            .arg("-Z1")
+            .arg(&archive)
+            .output()
+            .map_err(|e| format!("unzip not available: {}", e))?
+    } else {
+        Command::new("tar")
+            .arg("-tf")
+            .arg(&archive)
+            .output()
+            .map_err(|e| format!("tar not available: {}", e))?
+    };
+    if !listing.status.success() {
+        return Err(format!("cannot list archive entries: {}", String::from_utf8_lossy(&listing.stderr).trim()));
+    }
+    for line in String::from_utf8_lossy(&listing.stdout).lines() {
+        let entry = line.trim_start_matches("./");
+        if entry.starts_with('/') || line.split('/').any(|part| part == "..") {
+            return Err(format!("archive contains an unsafe path: {}", line));
+        }
+    }
+
+    fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {}", dest_dir.display(), e))?;
+
+    let status = if ext == "zip" {
+        let mut child = Command::new("unzip")
+            .arg("-o")
+            .arg(&archive)
+            .arg("-d")
+            .arg(&dest_dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("unzip not available: {}", e))?;
+        child.wait().map_err(|e| format!("unzip failed: {}", e))?
+    } else {
+        let mut args = vec![
+            "-xf".to_string(),
+            archive.to_string_lossy().to_string(),
+        ];
+        if ext == "gz" || ext == "tgz" {
+            args[0] = "-xzf".to_string();
+        } else if ext == "bz2" || ext == "tbz2" {
+            args[0] = "-xjf".to_string();
+        } else if ext == "xz" || ext == "txz" {
+            args[0] = "-xJf".to_string();
+        }
+        args.push("-C".to_string());
+        args.push(dest_dir.to_string_lossy().to_string());
+        args.push("--".to_string());
+        let mut child = Command::new("tar")
+            .args(&args)
+            .arg("--no-same-owner")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("tar not available: {}", e))?;
+        child.wait().map_err(|e| format!("tar failed: {}", e))?
+    };
+    if !status.success() {
+        let _ = fs::remove_dir_all(&dest_dir);
+        return Err(format!("extract failed with exit code {:?}", status.code()));
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{}}}",
+        jstr(path),
+        jstr(&dest_dir.to_string_lossy())
+    ))
+}
+
+/// The local time of a moment as "YYYY-MM-DDTHH:MM:SS".
+fn local_time_string(epoch: i64) -> Option<String> {
+    let output = Command::new("date")
+        .arg("-d")
+        .arg(format!("@{}", epoch))
+        .arg("+%Y-%m-%dT%H:%M:%S")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// Days-from-civil algorithm (Howard Hinnant), used for trashinfo timestamps.
+fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, mi, s) = (
+        (rem / 3600) as u32,
+        ((rem % 3600) / 60) as u32,
+        (rem % 60) as u32,
+    );
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m, d, h, mi, s)
+}
+
+fn cmd_open(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    if !path.exists() {
+        return Err(format!("{} does not exist", path.display()));
+    }
+    Command::new("xdg-open")
+        .arg(&path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("xdg-open: {}", e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"opened\":{}}}",
+        jstr(&path.to_string_lossy())
+    ))
+}
+
+/// Open a file in the user's editor ($EDITOR / $VISUAL, otherwise the desktop
+/// handler is used for anything that is not plain text).
+fn cmd_edit(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target);
+    if !path.exists() {
+        return Err(format!("{} does not exist", path.display()));
+    }
+    let editor = env::var("EDITOR")
+        .or_else(|_| env::var("VISUAL"))
+        .unwrap_or_else(|_| "nano".to_string());
+    let mut parts = editor.split_whitespace();
+    let program = parts.next().unwrap_or("nano");
+    let mut command = Command::new(program);
+    for arg in parts {
+        command.arg(arg);
+    }
+    command.arg(&path);
+    // Redirect stdio so a terminal editor can't corrupt the helper's JSON
+    // output when run from a GUI environment without a real terminal.
+    command.stdout(std::process::Stdio::null());
+    command.stderr(std::process::Stdio::null());
+    match command.spawn() {
+        Ok(_) => {}
+        Err(_) => {
+            // Terminal editor not available: fall back to the desktop
+            // handler so the file can still be opened from a GUI file manager.
+            Command::new("xdg-open")
+                .arg(&path)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("{}: {}", program, e))?;
+        }
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"editing\":{},\"editor\":{}}}",
+        jstr(&path.to_string_lossy()),
+        jstr(&editor)
+    ))
+}
+
+/// The applications of the desktop: the .desktop files of the XDG data
+/// directories, sorted by name. Entries that are hidden or that have neither
+/// a name nor a command are skipped.
+fn cmd_apps() -> Result<String, String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    dirs.push(xdg_dir("XDG_DATA_HOME", ".local/share").join("applications"));
+    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
+    if data_dirs.trim().is_empty() {
+        dirs.push(PathBuf::from("/usr/local/share/applications"));
+        dirs.push(PathBuf::from("/usr/share/applications"));
+    } else {
+        for dir in data_dirs.split(':') {
+            if dir.is_empty() {
+                continue;
+            }
+            dirs.push(PathBuf::from(dir).join("applications"));
+        }
+    }
+    let mut apps: Vec<(String, String)> = Vec::new();
+    let mut seen: BTreeMap<String, ()> = BTreeMap::new();
+    for dir in &dirs {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path
+                .extension()
+                .map(|ext| ext != "desktop")
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let (name, exec) = match parse_desktop(&path) {
+                Some(pair) => pair,
+                None => continue,
+            };
+            if seen.insert(name.to_lowercase(), ()).is_some() {
+                continue;
+            }
+            apps.push((name, exec));
+        }
+    }
+    apps.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    let items: Vec<String> = apps
+        .iter()
+        .map(|(name, exec)| format!("{{\"name\":{},\"exec\":{}}}", jstr(name), jstr(exec)))
+        .collect();
+    Ok(format!("{{\"ok\":true,\"apps\":[{}]}}", items.join(",")))
+}
+
+/// Name and command of the desktop entry of a .desktop file, None when the
+/// entry is hidden, has no name or has no command.
+fn parse_desktop(path: &Path) -> Option<(String, String)> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut name = String::new();
+    let mut exec = String::new();
+    let mut hidden = false;
+    let mut in_entry = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[Desktop Entry]" {
+            in_entry = true;
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            if in_entry {
+                break;
+            }
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if let Some(value) = trimmed.strip_prefix("Name=") {
+            if name.is_empty() {
+                name = value.trim().to_string();
+            }
+        } else if let Some(value) = trimmed.strip_prefix("Exec=") {
+            if exec.is_empty() {
+                exec = value.trim().to_string();
+            }
+        } else if let Some(value) = trimmed.strip_prefix("NoDisplay=") {
+            if value.trim() == "true" {
+                hidden = true;
+            }
+        } else if let Some(value) = trimmed.strip_prefix("Hidden=") {
+            if value.trim() == "true" {
+                hidden = true;
+            }
+        }
+    }
+    if hidden || name.is_empty() || exec.is_empty() {
+        return None;
+    }
+    Some((name, exec))
+}
+
+/// Open paths with an application of the user's choice. The command is the
+/// Exec line of a .desktop file. Field codes (%f %F %u %U %%) are expanded
+/// into explicit arguments and the process is spawned directly — the string
+/// is never handed to `sh -c`, so a malicious Exec line cannot inject shell
+/// commands.
+fn cmd_openwith(template: &str, paths: &[String]) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("openwith requires a path".into());
+    }
+    for path in paths {
+        if !Path::new(path).exists() {
+            return Err(format!("{} does not exist", path));
+        }
+    }
+
+    // Tokenize the Exec template, respecting single and double quotes, and
+    // expand field codes into separate argv entries. Whitespace outside of
+    // quotes separates arguments; nothing is ever interpreted by a shell.
+    let mut argv: Vec<String> = Vec::new();
+    let mut cur: String = String::new();
+    let mut chars = template.chars().peekable();
+    let mut in_sq = false;
+    let mut in_dq = false;
+
+    let flush = |cur: &mut String, argv: &mut Vec<String>| {
+        if !cur.is_empty() {
+            argv.push(std::mem::take(cur));
+        }
+    };
+
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !in_dq => {
+                in_sq = !in_sq;
+                if !in_sq {
+                    cur.push('\'');
+                }
+            }
+            '"' if !in_sq => {
+                in_dq = !in_dq;
+                if !in_dq {
+                    cur.push('"');
+                }
+            }
+            '\\' if in_dq => {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            ' ' | '\t' if !in_sq && !in_dq => {
+                flush(&mut cur, &mut argv);
+            }
+            '%' if !in_sq && !in_dq => {
+                // A field code terminates the current literal token so the
+                // expanded path(s) become their own argument(s).
+                flush(&mut cur, &mut argv);
+                if let Some(&code) = chars.peek() {
+                    chars.next();
+                    match code {
+                        'f' | 'u' => {
+                            if let Some(p) = paths.first() {
+                                argv.push(p.clone());
+                            }
+                        }
+                        'F' | 'U' => {
+                            for p in paths {
+                                argv.push(p.clone());
+                            }
+                        }
+                        '%' => cur.push('%'),
+                        // %n %N %i %k %c are not path-related; ignore them.
+                        _ => {}
+                    }
+                }
+            }
+            _ => cur.push(c),
+        }
+    }
+    flush(&mut cur, &mut argv);
+
+    if argv.is_empty() {
+        return Err("openwith command is empty".into());
+    }
+
+    let prog = argv.remove(0);
+    let mut cmd = Command::new(prog.as_str());
+    for arg in argv {
+        cmd.arg(arg);
+    }
+    cmd.stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {}", prog, e))?;
+
+    Ok(format!(
+        "{{\"ok\":true,\"command\":{}}}",
+        jstr(&template)
+    ))
+}
+
+// ------------------------------------------------------------------- config
+
+fn config_path() -> PathBuf {
+    let cfg = env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| {
+        format!(
+            "{}/.config",
+            env::var("HOME").unwrap_or_else(|_| "/".to_string())
+        )
+    });
+    PathBuf::from(cfg).join("batik").join("settings.json")
+}
+
+fn read_config() -> J {
+    let path = config_path();
+    match fs::read_to_string(&path) {
+        Ok(text) => json_parse(&text).unwrap_or(J::Obj(Vec::new())),
+        Err(_) => J::Obj(Vec::new()),
+    }
+}
+
+fn write_config(value: &J) -> Result<(), String> {
+    let path = config_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    file.write_all(value.render().as_bytes())
+        .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    file.sync_all().ok();
+    drop(file);
+    fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(())
+}
+
+/// The keys a settings file of an older version of the helper holds. Such a
+/// file keeps the settings directly instead of a "settings" entry.
+const LEGACY_SETTING_KEYS: &[&str] = &[
+    "fontSize",
+    "compactFontSize",
+    "gridFontSize",
+    "listFontSize",
+    "iconSize",
+    "spacing",
+    "toolbarSize",
+    "rowHeight",
+    "radius",
+    "statusBarHeight",
+    "statusBarFontSize",
+    "theme",
+    "accentName",
+    "defaultViewMode",
+    "defaultShowTree",
+    "defaultSortKey",
+    "defaultSortOrder",
+    "folderSettings",
+    "openTabs",
+    "activeTabIndex",
+    "startupTabs",
+    "foldersFirst",
+    "showHidden",
+    "showExtensions",
+    "showSidebar",
+    "showStatusBar",
+    "previewImages",
+    "flowColumns",
+    "filter",
+    "filters",
+    "categories",
+    "detailColumns",
+    "detailColumnsByType",
+    "dateFiltersByType",
+    "activeDateFilters",
+    "dateFilterScope",
+    "toolbarOrder",
+    "toolbarHidden",
+    "lastPath",
+    "language",
+    "viewScale",
+    "scrollDirection",
+];
+
+/// The settings of a file that was written before the settings were wrapped
+/// into their own entry.
+fn legacy_settings(cfg: &J) -> Option<J> {
+    let fields = match cfg {
+        J::Obj(fields) => fields,
+        _ => return None,
+    };
+    if !fields
+        .iter()
+        .any(|(key, _)| LEGACY_SETTING_KEYS.contains(&key.as_str()))
+    {
+        return None;
+    }
+    let clean: Vec<(String, J)> = fields
+        .iter()
+        .filter(|(key, _)| LEGACY_SETTING_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect();
+    Some(J::Obj(clean))
+}
+
+fn cmd_config_get(key: Option<&str>) -> Result<String, String> {
+    let cfg = read_config();
+    match key {
+        None => Ok(format!("{{\"ok\":true,\"config\":{}}}", cfg.render())),
+        Some(k) => {
+            let value = match jget(&cfg, k).cloned() {
+                Some(J::Null) | None => {
+                    // A file of an older version keeps the settings directly.
+                    if k == "settings" {
+                        legacy_settings(&cfg).unwrap_or(J::Null)
+                    } else {
+                        J::Null
+                    }
+                }
+                Some(value) => value,
+            };
+            Ok(format!("{{\"ok\":true,\"value\":{}}}", value.render()))
+        }
+    }
+}
+
+fn cmd_config_set(key: &str, raw: &str) -> Result<String, String> {
+    let value = json_parse(raw).ok_or_else(|| format!("invalid json value: {}", raw))?;
+    let cfg = read_config();
+    let mut fields = match cfg {
+        J::Obj(f) => f,
+        _ => Vec::new(),
+    };
+    if key == "settings" {
+        // The settings are written as a whole, the entries of a file that
+        // was written by an older version are dropped.
+        fields = Vec::new();
+    } else {
+        fields.retain(|(k, _)| k != key);
+    }
+    fields.push((key.to_string(), value));
+    let new_cfg = J::Obj(fields);
+    write_config(&new_cfg)?;
+    Ok(format!("{{\"ok\":true,\"config\":{}}}", new_cfg.render()))
+}
+
+// ------------------------------------------------------- places and volumes
+
+fn home_dir() -> PathBuf {
+    PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+fn xdg_dir(env_key: &str, fallback: &str) -> PathBuf {
+    if let Ok(v) = env::var(env_key) {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    home_dir().join(fallback)
+}
+
+fn cmd_places() -> Result<String, String> {
+    let home = home_dir();
+    let mut places: Vec<String> = Vec::new();
+    let mut push = |label: &str, path: PathBuf, icon: &str| {
+        let exists = path.is_dir();
+        if !exists {
+            return;
+        }
+        places.push(format!(
+            "{{\"label\":{},\"path\":{},\"icon\":{}}}",
+            jstr(label),
+            jstr(&path.to_string_lossy()),
+            jstr(icon)
+        ));
+    };
+    push("Home", home.clone(), "home");
+    push("Desktop", xdg_dir("XDG_DESKTOP_DIR", "Desktop"), "desktop");
+    push(
+        "Documents",
+        xdg_dir("XDG_DOCUMENTS_DIR", "Documents"),
+        "document",
+    );
+    push(
+        "Downloads",
+        xdg_dir("XDG_DOWNLOADS_DIR", "Downloads"),
+        "download",
+    );
+    push("Music", xdg_dir("XDG_MUSIC_DIR", "Music"), "audio");
+    push("Pictures", xdg_dir("XDG_PICTURES_DIR", "Pictures"), "image");
+    push("Videos", xdg_dir("XDG_VIDEOS_DIR", "Videos"), "video");
+    push("Trash", trash_root().join("files"), "trash");
+    Ok(format!("{{\"ok\":true,\"places\":[{}]}}", places.join(",")))
+}
+
+// The layout of struct statvfs of glibc. It has to be exactly the size of
+// the structure of the system: a structure that is too small is written
+// past and breaks the program.
+#[repr(C)]
+struct StatVfs {
+    f_bsize: u64,
+    f_frsize: u64,
+    f_blocks: u64,
+    f_bfree: u64,
+    f_bavail: u64,
+    f_files: u64,
+    f_ffree: u64,
+    f_favail: u64,
+    f_fsid: u64,
+    f_flag: u64,
+    f_namemax: u64,
+    f_type: u32,
+    f_spare: [i32; 5],
+}
+
+#[cfg(target_pointer_width = "64")]
+extern "C" {
+    fn statvfs(path: *const std::ffi::c_char, buf: *mut StatVfs) -> i32;
+}
+
+// The counters of statvfs are 32 bit wide on a 32 bit system, statvfs64
+// has the counters of the structure above.
+#[cfg(not(target_pointer_width = "64"))]
+extern "C" {
+    fn statvfs64(path: *const std::ffi::c_char, buf: *mut StatVfs) -> i32;
+}
+
+fn disk_info(path: &Path) -> Option<(u64, u64)> {
+    let c = std::ffi::CString::new(path.to_string_lossy().as_bytes()).ok()?;
+    let mut st = StatVfs {
+        f_bsize: 0,
+        f_frsize: 0,
+        f_blocks: 0,
+        f_bfree: 0,
+        f_bavail: 0,
+        f_files: 0,
+        f_ffree: 0,
+        f_favail: 0,
+        f_fsid: 0,
+        f_flag: 0,
+        f_namemax: 0,
+        f_type: 0,
+        f_spare: [0; 5],
+    };
+    #[cfg(target_pointer_width = "64")]
+    let rc = unsafe { statvfs(c.as_ptr(), &mut st) };
+    #[cfg(not(target_pointer_width = "64"))]
+    let rc = unsafe { statvfs64(c.as_ptr(), &mut st) };
+    if rc != 0 {
+        return None;
+    }
+    let total = st.f_blocks.saturating_mul(st.f_frsize);
+    let free = st.f_bavail.saturating_mul(st.f_frsize);
+    Some((total, free))
+}
+
+fn cmd_disk(path: &str) -> Result<String, String> {
+    let target = Path::new(path);
+    let (total, free) =
+        disk_info(target).ok_or_else(|| format!("could not read filesystem space for {}", path))?;
+    Ok(format!(
+        "{{\"ok\":true,\"total\":{},\"free\":{}}}",
+        total, free
+    ))
+}
+
+/// The mount table writes a space as \040, a tab as \011 and a backslash
+/// as \134.
+fn unescape_mount(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 4 <= bytes.len() {
+            let octal = &text[i + 1..i + 4];
+            if octal.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+                if let Ok(value) = u8::from_str_radix(octal, 8) {
+                    out.push(value);
+                    i += 4;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn cmd_mounts() -> Result<String, String> {
+    let mut mounts: Vec<String> = Vec::new();
+    let mut seen: BTreeMap<String, ()> = BTreeMap::new();
+    if let Ok(text) = fs::read_to_string("/proc/mounts") {
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() < 3 {
+                continue;
+            }
+            let device = unescape_mount(parts[0]);
+            let mount = unescape_mount(parts[1]);
+            let fstype = parts[2];
+            // Only drop clearly virtual / kernel filesystems; real block
+            // device mounts (including /, /tmp, /run when they are real
+            // partitions) are shown so every mounted disk appears.
+            if fstype == "squashfs"
+                || fstype == "autofs"
+                || fstype == "tmpfs"
+                || fstype == "cgroup2"
+                || fstype == "efivarfs"
+                || fstype == "debugfs"
+                || fstype == "tracefs"
+                || fstype == "configfs"
+                || fstype == "fusectl"
+                || fstype == "bpf"
+                || fstype == "securityfs"
+                || fstype == "pstore"
+                || fstype == "mqueue"
+                || fstype == "hugetlbfs"
+                || fstype == "binfmt_misc"
+            {
+                continue;
+            }
+            if seen.insert(mount.clone(), ()).is_some() {
+                continue;
+            }
+            // Prefer the filesystem volume label over the device name
+            // (e.g. "MyData" instead of "sda1").
+            let label = fs_label(&device)
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| mount.rsplit('/').next().unwrap_or(&mount).to_string());
+            let (total, free) = disk_info(Path::new(&mount)).unwrap_or((0, 0));
+            mounts.push(format!(
+                "{{\"label\":{},\"path\":{},\"device\":{},\"total\":{},\"free\":{}}}",
+                jstr(&label),
+                jstr(&mount),
+                jstr(&device),
+                total,
+                free
+            ));
+        }
+    }
+    Ok(format!("{{\"ok\":true,\"mounts\":[{}]}}", mounts.join(",")))
+}
+
+/// Read the filesystem volume label from sysfs for a block device.
+/// Returns the label if found, otherwise None.
+fn fs_label(device: &str) -> Option<String> {
+    if !device.starts_with("/dev/") {
+        return None;
+    }
+    let devname = &device[5..];
+    let uevent = format!("/sys/class/block/{}/uevent", devname);
+    let text = fs::read_to_string(&uevent).ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("ID_FS_LABEL=") {
+            if !rest.is_empty() {
+                return Some(rest.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn cmd_home() -> Result<String, String> {
+    Ok(format!(
+        "{{\"ok\":true,\"home\":{}}}",
+        jstr(&home_dir().to_string_lossy())
+    ))
+}
+
+// -------------------------------------------------------- thumbnails
+
+/// Generate a thumbnail for a file: ffmpegthumbnailer for videos,
+/// pdftoppm for PDFs. Returns {"ok":true,"thumb":"<path>"} on success.
+fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
+    if args.len() < 2 {
+        return Err("thumbnail requires <file> <output>".into());
+    }
+    let file = Path::new(args[0].as_str());
+    let output = Path::new(args[1].as_str());
+    let size = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(256);
+
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+
+    let success = if matches!(ext.as_str(),
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v")
+    {
+        // ffmpegthumbnailer writes directly to the output path.
+        Command::new("ffmpegthumbnailer")
+            .arg("-i").arg(file)
+            .arg("-o").arg(output)
+            .arg("-s").arg(size.to_string())
+            .arg("-q").arg("10")
+            .arg("-c").arg("png")
+            .status()
+            .map_err(|e| format!("ffmpegthumbnailer error: {}", e))?
+            .success()
+    } else if ext == "pdf" {
+        // pdftoppm writes to <prefix>-1.png; move it to the output path.
+        let parent = output.parent().unwrap_or(Path::new("."));
+        let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+        let prefix = parent.join(format!("{}_thumb", stem));
+        let status = Command::new("pdftoppm")
+            .arg("-f").arg("1")
+            .arg("-l").arg("1")
+            .arg("-r").arg("72")
+            .arg("-png").arg(file)
+            .arg(&prefix)
+            .status()
+            .map_err(|e| format!("pdftoppm error: {}", e))?;
+        let generated_name = format!("{}-1.png", prefix.to_string_lossy());
+        let generated = Path::new(&generated_name);
+        if generated.exists() {
+            fs::rename(generated, output)
+                .map_err(|e| format!("failed to move thumbnail: {}", e))?;
+        }
+        status.success()
+    } else {
+        return Err(format!("thumbnail not supported for .{}", ext));
+    };
+
+    if success {
+        Ok(format!(
+            "{{\"ok\":true,\"thumb\":{}}}",
+            jstr(&output.to_string_lossy())
+        ))
+    } else {
+        Err(format!("thumbnail generation failed for {}", file.display()))
+    }
+}
+
+// ------------------------------------------------------------------ theming
+
+/// The theme of the desktop: the colour scheme, the accent colour and the
+/// name of the icon theme.
+fn cmd_system() -> Result<String, String> {
+    let scheme = theme::color_scheme().unwrap_or_default();
+    let accent = theme::accent_color().unwrap_or_default();
+    let icons = theme::icon_theme();
+    Ok(format!(
+        "{{\"ok\":true,\"colorScheme\":{},\"accent\":{},\"iconTheme\":{}}}",
+        jstr(&scheme),
+        jstr(&accent),
+        jstr(&icons)
+    ))
+}
+
+/// Copy text to the system clipboard using wl-copy or xclip.
+fn cmd_clipboard(text: &str) -> Result<String, String> {
+    if let Ok(mut child) = std::process::Command::new("wl-copy")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let status = child.wait();
+        if status.map(|s| s.success()).unwrap_or(false) {
+            return Ok("{\"ok\":true}".into());
+        }
+    }
+    if let Ok(mut child) = std::process::Command::new("xclip")
+        .arg("-selection")
+        .arg("clipboard")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let status = child.wait();
+        if status.map(|s| s.success()).unwrap_or(false) {
+            return Ok("{\"ok\":true}".into());
+        }
+    }
+    Err("clipboard tool not available".into())
+}
+
+/// Look up icons of the icon theme of the desktop. The first argument may
+/// be "dark" or "light", it tells which of the two themes of the desktop is
+/// used, the icons of a theme are drawn for one colour scheme. Every name
+/// that is not part of the theme is reported with an empty path.
+fn cmd_icons(args: &[String]) -> Result<String, String> {
+    let mut dark = true;
+    let mut names: Vec<String> = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        if index == 0 && (arg == "dark" || arg == "light") {
+            dark = arg == "dark";
+            continue;
+        }
+        names.push(arg.clone());
+    }
+    let icons = theme::icon_theme();
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for name in &names {
+        let path = theme::lookup_icon(name, &icons, dark)
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        entries.push((name.clone(), path));
+    }
+    let body: Vec<String> = entries
+        .iter()
+        .map(|(name, path)| format!("{}:{}", jstr(name), jstr(path)))
+        .collect();
+    Ok(format!(
+        "{{\"ok\":true,\"theme\":{},\"dark\":{},\"icons\":{{{}}}}}",
+        jstr(&icons),
+        dark,
+        body.join(",")
+    ))
+}
+
+// --------------------------------------------------------------------- main
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        println!("{{\"ok\":false,\"error\":\"no command given\"}}");
+        std::process::exit(2);
+    }
+    let cmd = args[1].as_str();
+    let rest = &args[2..];
+
+    let result: Result<String, String> = match cmd {
+        "list" => {
+            if rest.is_empty() {
+                Err("list requires a directory".into())
+            } else {
+                cmd_list(&rest[0])
+            }
+        }
+        "list-recursive" => {
+            if rest.is_empty() {
+                Err("list-recursive requires a directory".into())
+            } else {
+                let limit = rest.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(5000);
+                cmd_list_recursive(&rest[0], limit)
+            }
+        }
+        "stat" => {
+            if rest.is_empty() {
+                Err("stat requires a path".into())
+            } else {
+                cmd_stat(&rest[0])
+            }
+        }
+        "disk" => {
+            if rest.is_empty() {
+                Err("disk requires a path".into())
+            } else {
+                cmd_disk(&rest[0])
+            }
+        }
+        "mkdir" => {
+            if rest.is_empty() {
+                Err("mkdir requires a path".into())
+            } else {
+                cmd_mkdir(&rest[0])
+            }
+        }
+        "newfile" => {
+            if rest.is_empty() {
+                Err("newfile requires a path".into())
+            } else {
+                cmd_newfile(&rest[0])
+            }
+        }
+        "rename" => {
+            if rest.len() < 2 {
+                Err("rename requires <src> <dst>".into())
+            } else {
+                cmd_rename(&rest[0], &rest[1])
+            }
+        }
+        "transfer-check" => {
+            if rest.len() < 2 {
+                Err("transfer-check requires <dst> <src>...".into())
+            } else {
+                cmd_transfer_check(&rest[1..], &rest[0])
+            }
+        }
+        "copy" => {
+            if rest.len() < 2 {
+                Err("copy requires <src> <dst>".into())
+            } else {
+                cmd_copy(
+                    &rest[0],
+                    &rest[1],
+                    rest.get(2).map(|s| s == "--overwrite").unwrap_or(false),
+                )
+            }
+        }
+        "move" => {
+            if rest.len() < 2 {
+                Err("move requires <src> <dst>".into())
+            } else {
+                cmd_move(
+                    &rest[0],
+                    &rest[1],
+                    rest.get(2).map(|s| s == "--overwrite").unwrap_or(false),
+                )
+            }
+        }
+        "delete" => {
+            if rest.is_empty() {
+                Err("delete requires a path".into())
+            } else {
+                cmd_delete(&rest[0])
+            }
+        }
+        "trash" => {
+            if rest.is_empty() {
+                Err("trash requires a path".into())
+            } else {
+                cmd_trash(&rest[0])
+            }
+        }
+        "open" => {
+            if rest.is_empty() {
+                Err("open requires a path".into())
+            } else {
+                cmd_open(&rest[0])
+            }
+        }
+        "edit" => {
+            if rest.is_empty() {
+                Err("edit requires a path".into())
+            } else {
+                cmd_edit(&rest[0])
+            }
+        }
+        "openwith" => {
+            if rest.len() < 2 {
+                Err("openwith requires <command> <path>".into())
+            } else {
+                cmd_openwith(&rest[0], &rest[1..])
+            }
+        }
+        "apps" => cmd_apps(),
+        "config" => match rest.first().map(|s| s.as_str()) {
+            Some("get") => cmd_config_get(rest.get(1).map(|s| s.as_str())),
+            Some("set") => {
+                if rest.len() < 3 {
+                    Err("config set requires <key> <json>".into())
+                } else {
+                    cmd_config_set(&rest[1], &rest[2])
+                }
+            }
+            _ => Err("config requires get|set".into()),
+        },
+        "places" => cmd_places(),
+        "mounts" => cmd_mounts(),
+        "thumbnail" => {
+            if rest.len() < 2 {
+                Err("thumbnail requires <file> <output> [size]".into())
+            } else {
+                cmd_thumbnail(rest)
+            }
+        }
+        "home" => cmd_home(),
+        "system" => cmd_system(),
+        "icons" => cmd_icons(rest),
+        "clipboard" => {
+            if rest.is_empty() {
+                Err("clipboard requires <text>".into())
+            } else {
+                cmd_clipboard(&rest[0])
+            }
+        }
+        "compress" => {
+            if rest.len() < 3 {
+                Err("compress requires <path> <format> <dest>".into())
+            } else {
+                cmd_compress(&rest[0], &rest[1], &rest[2])
+            }
+        }
+        "extract-here" => {
+            if rest.is_empty() {
+                Err("extract-here requires <path>".into())
+            } else {
+                cmd_extract_here(&rest[0])
+            }
+        }
+        "extract-to" => {
+            if rest.len() < 2 {
+                Err("extract-to requires <path> <dest>".into())
+            } else {
+                cmd_extract_to(&rest[0], &rest[1])
+            }
+        }
+        "image-hash" | "find-similar" => {
+            Err("image similarity search is no longer supported".into())
+        }
+        "version" => Ok("{\"ok\":true,\"version\":\"1.0.0\"}".into()),
+        other => Err(format!("unknown command: {}", other)),
+    };
+
+    match result {
+        Ok(body) => println!("{}", body),
+        Err(err) => {
+            println!("{{\"ok\":false,\"error\":{}}}", jstr(&err));
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_statvfs_structure_has_the_size_of_the_system() {
+        // The structure of glibc is 112 bytes on a 64 bit system. A smaller
+        // one is written past by the system and breaks the program.
+        assert_eq!(std::mem::size_of::<StatVfs>(), 112);
+    }
+
+    #[test]
+    fn the_mount_table_is_unescaped() {
+        assert_eq!(unescape_mount("/mnt/my\\040disk"), "/mnt/my disk");
+        assert_eq!(unescape_mount("/mnt/plain"), "/mnt/plain");
+        assert_eq!(unescape_mount("/mnt/tab\\011here"), "/mnt/tab\there");
+        assert_eq!(unescape_mount("/mnt/\\134"), "/mnt/\\");
+    }
+
+    #[test]
+    fn json_parser_rejects_trailing_data() {
+        assert!(json_parse("{\"ok\":true} trailing").is_none());
+        assert!(json_parse("{\"ok\":true}  ").is_some());
+    }
+
+    #[test]
+    fn json_parser_decodes_surrogate_pairs() {
+        assert!(matches!(json_parse("\"\\uD83D\\uDE00\""), Some(J::Str(value)) if value == "😀"));
+        assert!(json_parse("\"\\uD83D\"").is_none());
+        assert!(json_parse("\"\\uDE00\"").is_none());
+    }
+
+    #[test]
+    fn directory_transfer_rejects_descendant_target() {
+        let root = env::temp_dir().join(format!("batik-audit-{}", std::process::id()));
+        let source = root.join("source");
+        let child = source.join("nested");
+        fs::create_dir_all(&child).unwrap();
+        let result = ensure_not_inside_source(&source, &child.join("copy"));
+        assert!(result.is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exclusive_file_create_does_not_follow_dangling_symlink() {
+        let root = env::temp_dir().join(format!("batik-link-audit-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("outside");
+        let link = root.join("new-file");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&link)
+            .is_err());
+        assert!(!target.exists());
+        fs::remove_file(link).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -1,0 +1,15 @@
+# Build output
+helper/target/
+helper/.build.lock
+
+# Local launcher state
+bin/batik-helper
+
+# Vendored QuickShell checkout
+.vendor/
+
+# Logs and editor files
+*.log
+firebase-debug.log
+*~
+.DS_Store

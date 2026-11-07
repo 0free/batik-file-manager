@@ -1,0 +1,244 @@
+# batik
+
+A file manager for Wayland written entirely in **QuickShell QML**, with a tiny
+**zero-dependency Rust** helper for filesystem access. No Python, no
+TypeScript, no npm, no node_modules — the whole app is QML plus one static
+binary.
+
+## Features
+
+* **Four views**
+  * *List* – one row per entry. The columns are filled from top to bottom and
+    continue in the next column; every column is as wide as the longest name
+    it holds.
+  * *Details* – rich rows with name, path, size, type, modified time and
+    permissions. The columns can be switched on and off and re-ordered in the
+    settings.
+  * *Grid* – large tiles with optional image previews.
+  * *Compact* – dense single line entries, also flowing into several columns.
+* **Scroll direction** – the list, grid and compact views either arrange their
+  columns next to each other (horizontal) or one below the other (vertical,
+  like a newspaper). The mouse wheel scrolls to the side when the columns
+  stand next to each other, and the compact view fills the width with columns
+  when they stand below each other.
+* **Full file names** – names are never trimmed. The columns of the list and
+  compact view grow to hold the longest name, the details view scrolls
+  horizontally and grid tiles widen or wrap the name.
+* **Zoom** – `Ctrl` + mouse wheel zooms the file view.
+* **Toolbar buttons** – every button can be dragged to reorder, toggled on and
+  off, or hidden/shown from the settings panel. The strip can sit above the
+  location bar, upright beside the side panel, or gather in a box under one
+  button.
+* **Settings panel** – dark/light theme, nine accent colours, font size (10+),
+  icon size (28–48), spacing, title bar height (32+), row height (30+), corner
+  radius (0+), default view, default sorting, filters, sidebar and status bar.
+  Everything is stored in `~/.config/batik/settings.json`.
+* **Tabs in the title bar** – the tabs of the open folders stand in the title
+  bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
+  switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.
+* **Buttons of the strip** – the icon strip of the title bar can also stand
+  upright beside the places or gather in a box under one button; the setting
+  *Buttons of the strip* in the settings panel switches between *In the title
+  bar*, *Beside the places* and *In one button*.
+* **Keyboard shortcuts** – every action has a keyboard shortcut. Shortcuts can
+  be customised in a dedicated shortcuts panel (open it from the toolbar or
+  the settings panel). A shortcut must use at least one modifier key
+  (Ctrl / Alt / Shift / Super) together with a key; F1–F12 and Escape may
+  stand alone. Shortcuts are captured by clicking a row and pressing the key.
+* **Editable location bar** – right-click the address bar (or double-click the
+  current folder segment) to type a custom path. Auto-complete suggests
+  directories and common paths as you type.
+* **Type-to-select** – while the file views have focus, typing characters
+  jumps to the first visible entry whose name starts with the typed text
+  (case-insensitive), selects it and scrolls it into view.
+* **Hidden files** – show or hide dot files, and when shown, place them at
+  the top or bottom of the list.
+* **Show extensions** – show or hide file extensions in file names.
+* **Folders first** – folders are listed before files.
+* **Image previews** – show thumbnails in grid view.
+* **Status bar** – show or hide the item count at the bottom of the view.
+* **The theme of the desktop** – the light or the dark mode of the desktop can
+  be followed instead of a fixed one, the accent colour of the desktop can be
+  used instead of one of the nine colours, and the icon theme of the desktop
+  can replace the icons of batik. The helper reads the configuration files of
+  the desktop (Plasma, GNOME, GTK) and looks the icons up in the icon theme
+  of the freedesktop icon theme specification, the icons of batik are the
+  fallback.
+* **File operations** – rename, delete (permanent or to the XDG trash), move,
+  copy, new folder, new file, open with the desktop handler.
+* **Sorting** by name, size, modification time, type or extension, ascending
+  or descending, with folders optionally kept on top. Sorting by type is the
+  default.
+* **Per folder view settings** – the view mode, the tree of the folders and
+  the sort order are remembered for every folder that differs from the
+  default; folders that match the default are not stored at all.
+* **Tabs** – open several folders at once, drag tabs to arrange them, and keep
+  each tab's folder and search query independently. Startup folders can be
+  configured in Settings to open on the next launch only or on every launch.
+* **Editable file types** – the sidebar filters are file types you own. Press
+  the pencil next to *File types* to rename a type, change its icon, add or
+  remove file extensions, or add and delete whole types. The types in the
+  sidebar are switches: several of them can be on at the same time, so the
+  files of more than one type are shown together. *All files* turns every
+  type off again.
+* **Date filter** – show only the files by the date they were created or by the
+  date they were modified. Both dates can be used at the same time, each one
+  with its own period of time: the last hour, the last 3, 12 or 24 hours,
+  today, yesterday, the last 7, 30 or 90 days, this or last month, this or
+  last year, or a custom range of dates that lies between two days, after one
+  day or before one day. The filter is a panel next to the search field, the
+  periods are listed in the sidebar where the active one can be picked.
+* **Time periods editor** – add and edit time periods (last N minutes, hours,
+  days, weeks or months) from the toolbar.
+* **Tree of the folders** – a tree of the folders stands on the left of the
+  views. The first button of the view switcher in the title bar turns it on
+  and off, the setting *Default tree* decides what a folder that was never
+  opened looks like. The tree holds the path to the folder that is shown and
+  the folders below it, they are read when they are opened. The left and
+  right arrow keys open and close the folders and move between the tree and
+  the files, the up and down arrow keys move through the tree. The view that
+  is picked – list, details, grid or compact – is always shown on the right.
+* **Details view with the columns of the file type** – the columns of the
+  details view follow the file types that are picked in the sidebar: pictures
+  bring the size of the picture, videos the bitrate and the length, audio the
+  bitrate, and every type the date the file was created. With several types
+  on, the columns of all of them are shown. The size of the picture, the
+  bitrate and the length are read from the header of the file.
+* **Grid view with resizable tiles** – `Ctrl` + mouse wheel makes the tiles
+  of the grid bigger or smaller.
+* **Interface languages** – the whole interface can be switched between
+  English, Arabic, German, Spanish, French, Italian, Portuguese, Russian,
+  Turkish and Chinese (Settings → Language). Arabic is a right to left
+  language: the text of the interface follows the writing direction while
+  file names always stay aligned with the layout, never pushed to the other
+  side by their own script.
+* **Navigation** with breadcrumbs, back/forward/up history, sidebar places,
+  mounted devices with free space, and a status bar. The mark and the name
+  of the app stand at the beginning of the status bar.
+
+## Requirements
+
+* [QuickShell](https://quickshell.org) (0.3 or newer) – `sudo pacman -S quickshell`
+* Qt 6 with `qt6-declarative`, `qt6-controls` and `qt6-svg`
+* Rust (only to rebuild the helper): `sudo pacman -S rust`
+
+If quickshell is not installed system-wide, a copy is vendored in
+`.vendor/` and `start.sh` picks it up automatically.
+
+## Running
+
+```sh
+sh ~/file-manager/start.sh
+```
+
+The first run builds the helper if `bin/batik-helper` is missing:
+
+```sh
+cd ~/file-manager/helper && cargo build --release
+```
+
+A desktop entry is provided in `batik.desktop`; copy it to
+`~/.local/share/applications/` and adjust the path if you move the app.
+
+## Layout
+
+```
+file-manager/
+├── shell.qml            root object of the QuickShell configuration
+├── start.sh             launcher (builds the helper on demand)
+├── batik.desktop       desktop entry
+├── bin/batik-helper     compiled helper (zero dependencies)
+├── helper/              Rust sources for the helper
+│   ├── src/main.rs      commands, file list, settings
+│   ├── src/media.rs     size of pictures, bitrate and length of media files
+│   └── src/theme.rs     colour scheme, accent colour and icon theme
+├── lib/                 QML singletons
+│   ├── Theme.qml        palette and metrics
+│   ├── Config.qml       user preferences + persistence
+│   ├── Helper.qml       process bridge to batik-helper
+│   ├── Fs.qml           directory state, filtering, sorting, file operations
+│   ├── Icons.qml        icon lookup
+│   ├── System.qml       the theme of the desktop: colours and icons
+│   ├── I18n.qml         interface languages and translations
+│   ├── Measure.qml      text measurement for the views
+│   └── Format.qml       size/date formatting
+├── ui/                  windows and components
+│   ├── MainWindow.qml   the application window
+│   ├── TitleBar.qml     title bar, tabs, window controls, button strip
+│   ├── AddressBar.qml   breadcrumbs, editable location bar and search
+│   ├── Toolbar.qml      reorderable button strip of the title bar
+│   ├── Sidebar.qml      places, file types, devices
+│   ├── StatusBar.qml    the mark of the app, item counts and current path
+│   ├── ViewArea.qml     the tree of the folders and the four views
+│   ├── TreePane.qml     the tree of the folders
+│   ├── ListMode.qml     DetailsMode.qml  GridMode.qml  CompactMode.qml
+│   ├── SettingsPanel.qml
+│   ├── ShortcutSettingsPanel.qml   keyboard shortcut management
+│   ├── CategoryEditor.qml  editor for the sidebar file types
+│   ├── PeriodEditor.qml    the date filter panel
+│   ├── PeriodEditorWindow.qml  stand-alone time periods editor
+│   ├── DateFilterRow.qml   one date of a period, with its period of time
+│   ├── Dialogs.qml      rename / delete / move / copy / about
+│   └── App*.qml         small reusable controls (button, slider, switch, …)
+├── icons/               SVG icon set (ui, uiw, type)
+└── tools/gen-icons.sh   regenerates the icon set
+```
+
+## The helper binary
+
+QML cannot list directories, so batik talks to `bin/batik-helper`, a small
+Rust program that uses nothing but the standard library. It prints one line of
+JSON per invocation:
+
+```sh
+batik-helper list ~/Pictures
+batik-helper stat ~/Pictures/a.png
+batik-helper mkdir ~/Pictures/new
+batik-helper newfile ~/Pictures/notes.txt
+batik-helper rename <src> <dst>
+batik-helper copy <src> <dst>
+batik-helper move <src> <dst>
+batik-helper edit <path>         # $EDITOR, falls back to xdg-open
+batik-helper trash <path>        # XDG trash specification
+batik-helper delete <path>       # permanent
+batik-helper compress <path> <format> <dest>
+batik-helper extract-here <path>
+batik-helper extract-to <path> <dest>
+batik-helper thumbnail <path> <out> [size]
+batik-helper open <path>         # xdg-open
+batik-helper places              # standard directories that exist
+batik-helper mounts              # mounted volumes with free space
+batik-helper system              # colour scheme, accent colour and icon theme
+batik-helper icons <name>...     # the icons of the icon theme of the desktop
+batik-helper config get settings
+batik-helper config set settings '{"fontSize":14}'
+```
+
+`copy` and `move` take a directory as their destination, the files keep their
+name in it. A destination that is not there is refused, it would put every
+file of a selection in the same place.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+Left` / `Alt+Right` / `Alt+Up` | back, forward, parent folder |
+| `Left` / `Right` | tree: open and close folders, move between tree and files |
+| `Up` / `Down` | tree: move through the tree |
+| `Ctrl+1` … `Ctrl+4` | list, details, grid, compact view |
+| `Ctrl+N` | new folder |
+| `Ctrl+T` / `Ctrl+W` | new tab / close current tab |
+| `Ctrl+F` | focus search |
+| `F5` | refresh |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste |
+| `Ctrl+Shift+C` / `Ctrl+Shift+X` | copy to… / move to… |
+| `Ctrl+A` | select all |
+| `Ctrl+Shift+H` | toggle hidden files |
+| `Ctrl+,` | settings |
+| `Ctrl+Q` | quit |
+| `F2` | rename selection |
+| `Delete` | delete selection (trash or permanently) |
+| `Escape` | close dialog / clear selection |
+
+All shortcuts are customisable in the shortcuts panel — open it from the
+toolbar (shortcuts icon) or from Settings → Keyboard shortcuts.

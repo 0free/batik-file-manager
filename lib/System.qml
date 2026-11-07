@@ -1,0 +1,223 @@
+import QtQuick
+
+pragma Singleton
+
+// The theme of the desktop: the colour scheme, the accent colour and the
+// icon theme. The helper reads the configuration files of the desktop and
+// looks the icons up, the platform knows the colour scheme as well and is
+// asked first.
+QtObject {
+    id: system
+
+    // What the helper found.
+    property string detectedScheme: ""
+    property string detectedAccent: ""
+    property string detectedIconTheme: ""
+
+    // The icons of the icon theme of the desktop, the name of the icon is
+    // the key, the path of the file the value.
+    property var iconPaths: ({})
+
+    property bool loaded: false
+
+    // The colour scheme of the desktop, "dark" or "light". The platform
+    // knows it when the portal of the desktop answers, the helper reads
+    // the configuration files of the desktop otherwise.
+    readonly property string colorScheme: {
+        try {
+            var scheme = Qt.styleHints.colorScheme;
+            if (scheme === Qt.ColorScheme.Dark)
+                return "dark";
+            if (scheme === Qt.ColorScheme.Light)
+                return "light";
+        } catch (e) {
+        }
+        return detectedScheme;
+    }
+
+    // The accent colour of the desktop as "#rrggbb", empty when the desktop
+    // does not name one.
+    readonly property string accent: detectedAccent
+
+    // The name of the icon theme of the desktop.
+    readonly property string iconTheme: detectedIconTheme
+
+    // Are the icons of the desktop used?
+    readonly property bool iconsEnabled: Config.iconTheme === "system"
+
+    onIconsEnabledChanged: {
+        if (iconsEnabled)
+            loadIcons();
+    }
+
+    // The icons of the desktop follow the colour scheme of the interface.
+    property bool appDark: Theme.dark
+
+    onAppDarkChanged: {
+        if (iconsEnabled)
+            loadIcons();
+    }
+
+    // The desktop is asked again now and then, the colour scheme of a
+    // desktop can change while batik is running.
+    property Timer pollTimer: Timer {
+        interval: 5000
+        repeat: true
+        running: system.watched
+        onTriggered: system.refresh()
+    }
+
+    readonly property bool watched: Config.theme === "system"
+        || Config.accentName === "system"
+        || Config.iconTheme === "system"
+
+    function start() {
+        refresh();
+        loadApplications();
+    }
+
+    // Ask the desktop for its theme.
+    function refresh() {
+        Helper.exec(["system"], function (res) {
+            if (!res || !res.ok)
+                return;
+            detectedScheme = res.colorScheme || "";
+            detectedAccent = res.accent || "";
+            var theme = res.iconTheme || "";
+            if (theme !== detectedIconTheme) {
+                detectedIconTheme = theme;
+                loadIcons();
+            }
+        });
+    }
+
+    // Look up the icons of the icon theme of the desktop. The icons of a
+    // theme are drawn for one colour scheme, the scheme of the interface
+    // decides which of the two themes of the desktop is used.
+    function loadIcons() {
+        var names = iconNames();
+        if (names.length === 0)
+            return;
+        Helper.exec(["icons", Theme.dark ? "dark" : "light"].concat(names), function (res) {
+            if (!res || !res.ok)
+                return;
+            iconPaths = res.icons || {};
+        });
+    }
+
+    // The path of the first icon of the candidates that the icon theme of
+    // the desktop has, empty when it has none of them.
+    function pathFor(candidates) {
+        if (!candidates || candidates.length === 0)
+            return "";
+        for (var i = 0; i < candidates.length; i++) {
+            var path = iconPaths[candidates[i]];
+            if (path && path.length > 0)
+                return path;
+        }
+        return "";
+    }
+
+    // The names of the icons of the interface, the name of the freedesktop
+    // icon theme specification is used.
+    readonly property var uiNames: ({
+        "back": ["go-previous", "go-left", "view-left"],
+        "forward": ["go-next", "go-right", "view-right"],
+        "up": ["go-up", "go-top", "view-top"],
+        "home": ["go-home", "user-home", "system-home"],
+        "refresh": ["view-refresh", "reload", "view-refresh"],
+        "foldernew": ["folder-new", "document-new"],
+        "details": ["view-list-details", "view-list", "format-justify-fill"],
+        "sort": ["view-sort-ascending", "view-sort", "sort-name"],
+        "filter": ["view-filter", "view-hidden", "edit-find"],
+        "search": ["edit-find", "system-search", "view-search"],
+        "sidebar": ["sidebar-collapse", "sidebar-expand", "view-list"],
+        "settings": ["configure", "preferences-system", "preferences-other"],
+        "tree": ["view-list-tree", "view-tree", "view-sidetree"],
+        "list": ["view-list-text", "view-list-details", "view-list"],
+        "grid": ["view-grid", "grid-rectangular", "view-multi-column"],
+        "compact": ["view-list-text", "view-list-details", "view-list"],
+        "check": ["object-select", "dialog-ok", "checkmark"],
+        "close": ["window-close", "dialog-cancel", "close"],
+        "minus": ["window-minimize", "list-remove", "remove"],
+        "plus": ["list-add", "add", "list-add"],
+        "pencil": ["edit-pencil", "document-edit", "edit-entry"],
+        "copy": ["edit-copy", "edit-copy-path", "document-duplicate"],
+        "move": ["edit-move", "document-swap", "go-next"],
+        "trash": ["user-trash", "trash", "edit-delete"],
+        "download": ["folder-download", "edit-download", "go-down"],
+        "upload": ["folder-publish", "go-up", "send"],
+        "external": ["document-open", "system-run", "go-jump"],
+        "fileplus": ["document-new", "folder-new", "list-add"],
+        "file": ["text-x-generic", "text-plain", "file"],
+        "image": ["image-x-generic", "image", "multimedia-photo-viewer"],
+        "drive": ["drive-harddisk", "drive-removable-media", "harddrive"],
+        "monitor": ["video-display", "preferences-desktop-display", "computer"],
+        "lock": ["system-lock-screen", "dialog-password", "changes-prevent"],
+        "warning": ["dialog-warning", "emblem-warning", "dialog-information"],
+        "info": ["dialog-information", "help-about", "dialog-warning"],
+        "clock": ["preferences-system-time", "clock", "chronometer"],
+        "dots": ["view-more", "application-menu", "view-more-symbolic"],
+        "star": ["rating", "starred", "bookmark-new"],
+        "tag": ["tag", "edit-tags", "label"],
+        "sun": ["weather-clear", "sun", "preferences-desktop"],
+        "moon": ["weather-clear-night", "moon", "preferences-desktop"],
+        "chevdown": ["pan-down-symbolic", "go-down", "arrow-down"],
+        "chevright": ["pan-end-symbolic", "go-next", "arrow-right"],
+        "down": ["go-down", "arrow-down", "pan-down-symbolic"],
+        "window": ["window-maximize", "view-fullscreen", "preferences-desktop-display"]
+    })
+
+    // The names of the icons of the file types.
+    readonly property var typeNames: ({
+        "folder": ["folder", "inode-directory"],
+        "folderopen": ["folder-open", "inode-directory"],
+        "link": ["emblem-symbolic-link", "emblem-link", "text-x-generic"],
+        "image": ["image-x-generic", "image", "multimedia-photo-viewer"],
+        "video": ["video-x-generic", "video", "multimedia-video-player"],
+        "audio": ["audio-x-generic", "audio", "multimedia-audio-player"],
+        "document": ["text-x-generic", "text-plain", "document-text"],
+        "pdf": ["application-pdf", "x-office-pdf", "text-x-generic"],
+        "spreadsheet": ["application-vnd.oasis.opendocument.spreadsheet", "office-calc",
+            "x-office-calc", "text-x-generic"],
+        "presentation": ["application-vnd.oasis.opendocument.presentation", "office-impress",
+            "x-office-impress", "text-x-generic"],
+        "archive": ["package-x-generic", "application-x-archive", "folder-archive",
+            "text-x-generic"],
+        "code": ["text-x-generic", "text-x-source", "application-x-executable"],
+        "config": ["preferences-system", "system-settings", "configure", "text-x-generic"],
+        "font": ["font-x-generic", "application-x-font-ttf", "text-x-generic"],
+        "app": ["application-x-executable", "system-run", "application-x-executable"],
+        "disk": ["drive-optical", "drive-harddisk", "drive-removable-media"],
+        "hidden": ["dialog-warning", "view-hidden", "dialog-information"],
+        "file": ["text-x-generic", "text-plain", "file"]
+    })
+
+    // The applications of the desktop, loaded for the "open with" chooser.
+    property var applications: []
+
+    function loadApplications() {
+        Helper.exec(["apps"], function (res) {
+            if (!res || !res.ok)
+                return;
+            applications = res.apps || [];
+        });
+    }
+
+    // Every name of the freedesktop icon theme specification that is looked
+    // up in the icon theme of the desktop.
+    function iconNames() {
+        var names = [];
+        var tables = [uiNames, typeNames];
+        for (var t = 0; t < tables.length; t++) {
+            for (var key in tables[t]) {
+                var list = tables[t][key];
+                for (var i = 0; i < list.length; i++) {
+                    if (names.indexOf(list[i]) === -1)
+                        names.push(list[i]);
+                }
+            }
+        }
+        return names;
+    }
+}

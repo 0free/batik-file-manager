@@ -1,0 +1,1096 @@
+import QtQuick
+import QtQuick.Controls
+import "../lib"
+
+// Slide-in settings panel.
+Rectangle {
+    id: panel
+
+    readonly property bool shown: Config.showSettings
+
+    signal aboutRequested()
+    signal detailColumnsRequested()
+
+    width: Math.min(340, parent ? parent.width : 340)
+    x: I18n.rtl ? 0 : (parent ? parent.width - width : 0)
+    color: Theme.bgAlt
+    visible: Config.showSettings
+
+    // anchors.top + anchors.bottom define the height; do not also set height.
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+
+    // Inner padding of the panel, independent of the global spacing.
+    readonly property int padding: 14
+
+    // The panel slides in from the right (LTR) or left (RTL). It is anchored
+    // to the corresponding edge so it sits flush against the window edge when
+    // visible, and slides out of view when hidden.
+
+    // A dropdown that is open catches the clicks of the whole window, it
+    // has to be closed when the panel goes away.
+    onShownChanged: {
+        if (!shown)
+            closeDropdowns();
+    }
+
+    // The escape key closes the panel when it holds the focus.
+    Keys.onEscapePressed: Config.showSettings = false
+
+    function closeDropdowns(item) {
+        if (!item)
+            item = body;
+        if (typeof item.closeDropdown === "function")
+            item.closeDropdown();
+        var children = item.children;
+        for (var i = 0; i < children.length; i++)
+            closeDropdowns(children[i]);
+    }
+
+    transform: Translate {
+        id: slide
+        x: panel.shown ? 0 : (I18n.rtl ? -panel.width : panel.width)
+        Behavior on x {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.left: I18n.rtl ? undefined : parent.left
+        anchors.right: I18n.rtl ? parent.right : undefined
+        width: 1
+        height: parent.height
+        color: Theme.border
+    }
+
+    // Header ---------------------------------------------------------------
+    Item {
+        id: header
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 46
+
+        Text {
+            anchors.left: I18n.rtl ? undefined : parent.left
+            anchors.right: I18n.rtl ? parent.right : undefined
+            anchors.leftMargin: panel.padding
+            anchors.rightMargin: panel.padding
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.t("settings.title")
+            color: Theme.text
+            font.pixelSize: Theme.fontSize + 2
+            font.bold: true
+            horizontalAlignment: I18n.alignment
+        }
+
+        AppButton {
+            anchors.right: I18n.rtl ? undefined : parent.right
+            anchors.left: I18n.rtl ? parent.left : undefined
+            anchors.leftMargin: I18n.rtl ? panel.padding - 6 : 0
+            anchors.rightMargin: I18n.rtl ? 0 : panel.padding - 6
+            anchors.verticalCenter: parent.verticalCenter
+            icon: "close"
+            tooltip: I18n.t("settings.close")
+            buttonSize: 30
+            onClicked: Config.showSettings = false
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: Theme.borderSoft
+        }
+    }
+
+    Flickable {
+        id: scroll
+        anchors.top: header.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        contentHeight: body.implicitHeight + Theme.spacing * 2
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        LayoutMirroring.enabled: I18n.rtl
+
+        Column {
+            id: body
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: panel.padding
+            spacing: Math.max(Theme.spacing, 10)
+
+            // ------------------------------------------------------- language
+            Text {
+                width: body.width
+                text: I18n.t("settings.language")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: I18n.rtl ? 0 : 4
+                rightPadding: I18n.rtl ? 4 : 0
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppSelect {
+                id: languageSelect
+                width: 200
+                height: 30
+                model: I18n.languages.map(function (entry) {
+                    return { "value": entry.code, "label": entry.name };
+                })
+                currentValue: Config.language
+                onActivated: (v) => Config.language = v
+            }
+
+            // ------------------------------------------------ date and time formats
+            Text {
+                width: body.width
+                text: I18n.t("settings.dateTime")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: 4
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppSelect {
+                id: timeFormatSelect
+                width: 200
+                height: 30
+                model: [
+                    { "value": "24h", "label": I18n.t("settings.time24h") },
+                    { "value": "12h", "label": I18n.t("settings.time12h") }
+                ]
+                currentValue: Config.timeFormat
+                onActivated: (v) => Config.timeFormat = v
+            }
+
+            AppSelect {
+                id: dateFormatSelect
+                width: 200
+                height: 30
+                model: [
+                    { "value": "iso", "label": I18n.t("settings.dateIso") },
+                    { "value": "dmy", "label": I18n.t("settings.dateDmy") },
+                    { "value": "mdy", "label": I18n.t("settings.dateMdy") },
+                    { "value": "ymd", "label": I18n.t("settings.dateYmd") },
+                    { "value": "locale", "label": I18n.t("settings.dateLocale") }
+                ]
+                currentValue: Config.dateFormat
+                onActivated: (v) => Config.dateFormat = v
+            }
+
+            // ------------------------------------------------------ appearance
+            Text {
+                width: body.width
+                text: I18n.t("settings.appearance")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: 4
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            Row {
+                spacing: 6
+                height: 30
+                LayoutMirroring.enabled: I18n.rtl
+
+                Repeater {
+                    model: [
+                        { "id": "dark", "label": I18n.t("theme.dark") },
+                        { "id": "light", "label": I18n.t("theme.light") },
+                        { "id": "system", "label": I18n.t("theme.system") }
+                    ]
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: 84
+                        height: 30
+                        radius: Theme.radiusSmall
+                        color: Config.theme === modelData.id ? Theme.accent : Theme.surface
+                        border.width: 1
+                        border.color: Config.theme === modelData.id ? Theme.accent : Theme.border
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.label
+                            color: Config.theme === modelData.id ? Theme.accentText : Theme.textDim
+                            font.pixelSize: Theme.fontSize
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.theme = modelData.id
+                        }
+                    }
+                }
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("settings.accent")
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                horizontalAlignment: I18n.alignment
+            }
+
+            Row {
+                spacing: 8
+                height: 26
+                LayoutMirroring.enabled: I18n.rtl
+
+                Repeater {
+                    model: Object.keys(Theme.accents)
+
+                    delegate: Rectangle {
+                        required property string modelData
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: Theme.accents[modelData]
+                        border.width: Config.accentName === modelData ? 3 : 0
+                        border.color: Theme.dark ? "#ffffff" : "#1c2128"
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.accentName = modelData
+                        }
+                    }
+                }
+
+                // The accent colour of the desktop.
+                Rectangle {
+                    width: 22
+                    height: 22
+                    radius: 11
+                    color: System.accent.length > 0 ? System.accent : Theme.surfaceAlt
+                    border.width: Config.accentName === "system" ? 3 : 1
+                    border.color: Config.accentName === "system"
+                        ? (Theme.dark ? "#ffffff" : "#1c2128") : Theme.border
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Config.accentName = "system"
+                    }
+                }
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("settings.icons")
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppSelect {
+                width: 200
+                height: 30
+                model: [
+                    { "value": "batik", "label": I18n.t("settings.iconsBatik") },
+                    { "value": "system", "label": System.iconTheme.length > 0
+                        ? I18n.t("settings.iconsSystem") + " (" + System.iconTheme + ")"
+                        : I18n.t("settings.iconsSystem") }
+                ]
+                currentValue: Config.iconTheme
+                onActivated: (v) => Config.iconTheme = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.fontSize")
+                from: 10
+                to: 22
+                value: Config.fontSize
+                onMoved: (v) => Config.fontSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.compactFontSize")
+                from: 10
+                to: 22
+                value: Config.compactFontSize
+                onMoved: (v) => Config.compactFontSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.listFontSize")
+                from: 10
+                to: 22
+                value: Config.listFontSize
+                onMoved: (v) => Config.listFontSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.gridFontSize")
+                from: 10
+                to: 22
+                value: Config.gridFontSize
+                onMoved: (v) => Config.gridFontSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.detailsFontSize")
+                from: 10
+                to: 22
+                value: Config.detailsFontSize
+                onMoved: (v) => Config.detailsFontSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.iconSize")
+                from: 28
+                to: 48
+                value: Config.iconSize
+                onMoved: (v) => Config.iconSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.toolbarIconSize")
+                from: 16
+                to: 48
+                value: Config.toolbarIconSize
+                onMoved: (v) => Config.toolbarIconSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.spacing")
+                from: 2
+                to: 22
+                value: Config.spacing
+                onMoved: (v) => Config.spacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.titleBarHeight")
+                from: 32
+                to: 64
+                value: Config.toolbarSize
+                onMoved: (v) => Config.toolbarSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.rowHeight")
+                from: 30
+                to: 56
+                value: Config.rowHeight
+                onMoved: (v) => Config.rowHeight = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.cornerRadius")
+                from: 0
+                to: 22
+                value: Config.radius
+                onMoved: (v) => Config.radius = v
+            }
+
+            // ------------------------------------------------------------ view
+            Rectangle {
+                width: body.width
+                height: 1
+                color: Theme.borderSoft
+            }
+
+            Row {
+                spacing: 4
+                height: 30
+                LayoutMirroring.enabled: I18n.rtl
+
+                Repeater {
+                    model: [
+                        { "id": "list", "label": I18n.t("view.list") },
+                        { "id": "details", "label": I18n.t("view.details") },
+                        { "id": "grid", "label": I18n.t("view.grid") },
+                        { "id": "compact", "label": I18n.t("view.compact") }
+                    ]
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: 76
+                        height: 30
+                        radius: Theme.radiusSmall
+                        color: Config.defaultViewMode === modelData.id ? Theme.accent : Theme.surface
+                        border.width: 1
+                        border.color: Config.defaultViewMode === modelData.id ? Theme.accent : Theme.border
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.label
+                            color: Config.defaultViewMode === modelData.id ? Theme.accentText : Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.defaultViewMode = modelData.id
+                        }
+                    }
+                }
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("settings.toolbarPosition")
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                leftPadding: I18n.rtl ? 0 : 4
+                rightPadding: I18n.rtl ? 4 : 0
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppSelect {
+                id: toolbarPositionSelect
+                width: 200
+                height: 30
+                model: [
+                    { "value": "aboveLocationBar", "label": I18n.t("settings.toolbarAboveLocationBar") },
+                    { "value": "sidebar", "label": I18n.t("settings.toolbarBesidePlaces") },
+                    { "value": "rightView", "label": I18n.t("settings.toolbarBesideView") },
+                    { "value": "aboveStatusBar", "label": I18n.t("settings.toolbarAboveStatusBar") },
+                    { "value": "box", "label": I18n.t("settings.toolbarInOneButton") }
+                ]
+                currentValue: Config.toolbarPosition
+                onActivated: (v) => Config.toolbarPosition = v
+            }
+
+            AppSwitch {
+                width: body.width
+                label: I18n.t("settings.flowColumns")
+                checked: Config.flowColumns
+                onToggled: (v) => Config.flowColumns = v
+            }
+
+            AppSwitch {
+                width: body.width
+                label: I18n.t("settings.sidebar")
+                checked: Config.showMainPanel
+                onToggled: (v) => Config.showMainPanel = v
+            }
+
+            AppSwitch {
+                width: body.width
+                label: I18n.t("settings.defaultTree")
+                checked: Config.defaultShowTree
+                onToggled: (v) => Config.defaultShowTree = v
+            }
+
+            AppSwitch {
+                width: body.width
+                label: I18n.t("settings.showDevices")
+                checked: Config.showDevices
+                onToggled: (v) => Config.showDevices = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.mainPanelWidth")
+                from: 150
+                to: 400
+                value: Config.mainPanelWidth
+                onMoved: (v) => Config.mainPanelWidth = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeViewWidth")
+                from: 200
+                to: 500
+                value: Config.treeViewWidth
+                onMoved: (v) => Config.treeViewWidth = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeTextSize")
+                from: 10
+                to: 24
+                value: Config.treeTextSize
+                onMoved: (v) => Config.treeTextSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeIconSize")
+                from: 12
+                to: 36
+                value: Config.treeIconSize
+                onMoved: (v) => Config.treeIconSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeArrowSize")
+                from: 10
+                to: 32
+                value: Config.treeArrowSize
+                onMoved: (v) => Config.treeArrowSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeIndentSize")
+                from: 4
+                to: 20
+                value: Config.treeIndentSize
+                onMoved: (v) => Config.treeIndentSize = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.statusBarHeight")
+                from: 20
+                to: 60
+                value: Config.statusBarHeight
+                onMoved: (v) => Config.statusBarHeight = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.statusBarFontSize")
+                from: 8
+                to: 22
+                value: Config.statusBarFontSize
+                onMoved: (v) => Config.statusBarFontSize = v
+            }
+
+            Rectangle {
+                width: body.width
+                height: 1
+                color: Theme.borderSoft
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("tabs.startup")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: 4
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            AppSelect {
+                width: body.width
+                height: 30
+                model: [
+                    { "value": "restore", "label": I18n.t("tabs.restoreLast") },
+                    { "value": "once", "label": I18n.t("tabs.nextLaunch") },
+                    { "value": "every", "label": I18n.t("tabs.everyLaunch") }
+                ]
+                currentValue: Config.startupTabsMode
+                onActivated: (value) => {
+                    Config.startupTabsMode = value;
+                    if (value === "once")
+                        Config.startupTabsPending = true;
+                }
+            }
+
+            Row {
+                width: body.width
+                height: 30
+                spacing: 4
+                LayoutMirroring.enabled: I18n.rtl
+
+                PathInput {
+                    id: startupPathInput
+                    width: parent.width - addStartupButton.width - 4
+                    height: 30
+                    placeholder: I18n.t("tabs.pathPlaceholder")
+                    basePath: Fs.path
+                    directoriesOnly: true
+                    onAccepted: {
+                        Config.addStartupTab(text);
+                        setValue("");
+                    }
+                }
+
+                AppButton {
+                    id: addStartupButton
+                    width: 30
+                    height: 30
+                    buttonSize: 28
+                    icon: "plus"
+                    tooltip: I18n.t("tabs.addStartupPath")
+                    onClicked: {
+                        Config.addStartupTab(startupPathInput.text);
+                        startupPathInput.setValue("");
+                    }
+                }
+            }
+
+            Rectangle {
+                width: body.width
+                height: 32
+                radius: Theme.radiusSmall
+                color: useOpenTabsMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                border.width: 1
+                border.color: Theme.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: I18n.t("tabs.useOpenTabs")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                }
+
+                MouseArea {
+                    id: useOpenTabsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Config.useOpenTabsAtStartup()
+                }
+            }
+
+            Repeater {
+                model: Config.startupTabs
+
+                delegate: Rectangle {
+                    required property int index
+                    required property string modelData
+                    width: body.width
+                    height: 34
+                    radius: Theme.radiusSmall
+                    color: Theme.surface
+                    border.width: 1
+                    border.color: Theme.borderSoft
+
+                    Text {
+                        anchors.left: I18n.rtl ? moveStartupDown.right : parent.left
+                        anchors.right: I18n.rtl ? parent.right : moveStartupUp.left
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSizeSmall
+                        elide: Text.ElideMiddle
+                        horizontalAlignment: I18n.alignment
+                    }
+
+                    AppButton {
+                        id: moveStartupUp
+                        anchors.left: I18n.rtl ? moveStartupDown.right : undefined
+                        anchors.right: I18n.rtl ? undefined : moveStartupDown.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 30
+                        buttonSize: 22
+                        icon: "up"
+                        tooltip: I18n.t("tabs.moveUp")
+                        enabled: index > 0
+                        onClicked: Config.moveStartupTab(index, index - 1)
+                    }
+
+                    AppButton {
+                        id: moveStartupDown
+                        anchors.left: I18n.rtl ? removeStartup.right : undefined
+                        anchors.right: I18n.rtl ? undefined : removeStartup.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 30
+                        buttonSize: 22
+                        icon: "down"
+                        tooltip: I18n.t("tabs.moveDown")
+                        enabled: index < Config.startupTabs.length - 1
+                        onClicked: Config.moveStartupTab(index, index + 1)
+                    }
+
+                    AppButton {
+                        id: removeStartup
+                        anchors.left: I18n.rtl ? parent.left : undefined
+                        anchors.right: I18n.rtl ? undefined : parent.right
+                        anchors.leftMargin: I18n.rtl ? 2 : 0
+                        anchors.rightMargin: I18n.rtl ? 0 : 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 30
+                        buttonSize: 22
+                        icon: "close"
+                        tooltip: I18n.t("tabs.removeStartupPath")
+                        onClicked: Config.removeStartupTab(index)
+                    }
+                }
+            }
+
+            // --------------------------------------------------------- sorting
+            Rectangle {
+                width: body.width
+                height: 1
+                color: Theme.borderSoft
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("settings.sorting")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: 4
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            Row {
+                spacing: 10
+                height: 34
+                LayoutMirroring.enabled: I18n.rtl
+
+                AppSelect {
+                    label: I18n.t("settings.defaultSortBy")
+                    width: 160
+                    height: 30
+                    model: [
+                        { "value": "name", "label": I18n.t("sort.name") },
+                        { "value": "size", "label": I18n.t("sort.size") },
+                        { "value": "mtime", "label": I18n.t("sort.mtime") },
+                        { "value": "type", "label": I18n.t("sort.type") },
+                        { "value": "ext", "label": I18n.t("sort.ext") }
+                    ]
+                    currentValue: Config.defaultSortKey
+                    onActivated: (v) => {
+                        Config.defaultSortKey = v;
+                        Fs.applyFilter();
+                    }
+                }
+
+                AppSelect {
+                    label: I18n.t("settings.defaultOrder")
+                    width: 130
+                    height: 30
+                    model: [
+                        { "value": "asc", "label": I18n.t("sort.ascending") },
+                        { "value": "desc", "label": I18n.t("sort.descending") }
+                    ]
+                    currentValue: Config.defaultSortOrder
+                    onActivated: (v) => {
+                        Config.defaultSortOrder = v;
+                        Fs.applyFilter();
+                    }
+                }
+            }
+
+            AppSelect {
+                label: I18n.t("settings.defaultFilter")
+                width: 200
+                height: 30
+                model: [{ "value": "all", "label": I18n.t("sidebar.allFiles") }].concat(Config.categories.map(function (c) {
+                    return { "value": c.id, "label": Config.categoryLabel(c) };
+                }))
+                currentValue: Config.filters.length > 0 ? Config.filters[0] : "all"
+                onActivated: (v) => {
+                    Config.setFilters(v === "all" ? [] : [v]);
+                    Fs.applyFilter();
+                }
+            }
+
+            // --------------------------------------------------------- toolbar
+            Rectangle {
+                width: body.width
+                height: 1
+                color: Theme.borderSoft
+            }
+
+            Repeater {
+                model: Config.toolbarCatalog
+
+                delegate: Row {
+                    width: body.width
+                    spacing: 4
+
+                    AppSwitch {
+                        width: body.width - 60
+                        label: Config.toolbarLabel(modelData.id)
+                        checked: Config.isToolbarVisible(modelData.id)
+                        onToggled: (v) => Config.setToolbarVisible(modelData.id, v)
+                    }
+
+                    // Index of this item in the toolbar order (-1 when hidden)
+                    readonly property int idx: Config.toolbarOrder.indexOf(modelData.id)
+
+                    AppButton {
+                        visible: idx !== -1
+                        icon: I18n.rtl ? "down" : "up"
+                        buttonSize: 22
+                        width: 24
+                        height: 30
+                        enabled: idx > 0
+                        onClicked: Config.moveToolbarItem(idx, idx - 1)
+                    }
+
+                    AppButton {
+                        visible: idx !== -1
+                        icon: I18n.rtl ? "up" : "down"
+                        buttonSize: 22
+                        width: 24
+                        height: 30
+                        enabled: idx >= 0 && idx < Config.toolbarOrder.length - 1
+                        onClicked: Config.moveToolbarItem(idx, idx + 1)
+                    }
+                }
+            }
+
+            // ------------------------------------------------- time periods
+            Rectangle {
+                width: body.width
+                height: 1
+                color: Theme.borderSoft
+            }
+
+            Text {
+                width: body.width
+                text: I18n.t("sidebar.periods")
+                color: Theme.textFaint
+                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                font.letterSpacing: 0.8
+                leftPadding: 4
+                bottomPadding: 2
+                horizontalAlignment: I18n.alignment
+            }
+
+            Repeater {
+                model: Config.dateScopeOptions()
+
+                delegate: Column {
+                    id: periodScopeGroup
+                    required property var modelData
+                    width: body.width
+                    spacing: 4
+
+                    Item {
+                        width: parent.width
+                        height: 30
+
+                        Text {
+                            anchors.fill: parent
+                            anchors.leftMargin: I18n.rtl ? 36 : 8
+                            anchors.rightMargin: I18n.rtl ? 8 : 36
+                            text: periodScopeGroup.modelData.label
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.bold: true
+                            elide: Text.ElideRight
+                            horizontalAlignment: I18n.alignment
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        AppButton {
+                            anchors.left: I18n.rtl ? parent.left : undefined
+                            anchors.right: I18n.rtl ? undefined : parent.right
+                            anchors.leftMargin: I18n.rtl ? 2 : 0
+                            anchors.rightMargin: I18n.rtl ? 0 : 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28
+                            height: 28
+                            buttonSize: 22
+                            icon: "plus"
+                            tooltip: I18n.t("periods.addPeriod")
+                            onClicked: panel.addPeriod(periodScopeGroup.modelData.value)
+                        }
+                    }
+
+                    Repeater {
+                        model: Config.dateFiltersFor(periodScopeGroup.modelData.value)
+
+                        delegate: Rectangle {
+                            id: periodRow
+                            required property var modelData
+                            width: periodScopeGroup.width
+                            height: 32
+                            radius: Theme.radiusSmall
+                            color: periodRowMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                            border.width: 1
+                            border.color: Theme.borderSoft
+
+                            Row {
+                                id: periodRowContent
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                z: 1
+                                spacing: 2
+                                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                                Text {
+                                    width: Math.max(0, periodRowContent.width - 52)
+                                    height: periodRowContent.height
+                                    text: periodRow.modelData.name
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                                    horizontalAlignment: I18n.alignment
+                                    verticalAlignment: Text.AlignVCenter
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: panel.editPeriod(
+                                            periodScopeGroup.modelData.value, periodRow.modelData.id)
+                                    }
+                                }
+
+                                AppButton {
+                                    width: 24
+                                    height: 28
+                                    buttonSize: 20
+                                    icon: "pencil"
+                                    tooltip: I18n.t("periods.edit")
+                                    onClicked: panel.editPeriod(
+                                        periodScopeGroup.modelData.value, periodRow.modelData.id)
+                                }
+
+                                AppButton {
+                                    width: 24
+                                    height: 28
+                                    buttonSize: 20
+                                    icon: "trash"
+                                    tooltip: I18n.t("periods.remove")
+                                    onClicked: {
+                                        Config.removeDateFilter(
+                                            periodScopeGroup.modelData.value, periodRow.modelData.id);
+                                        Fs.applyFilter();
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: periodRowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                z: 0
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: body.width
+                height: 34
+                radius: Theme.radiusSmall
+                color: detailColumnsMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                border.width: 1
+                border.color: Theme.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: I18n.t("settings.configureColumns")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                }
+
+                MouseArea {
+                    id: detailColumnsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: panel.detailColumnsRequested()
+                }
+            }
+
+            Rectangle {
+                width: body.width
+                height: 32
+                radius: Theme.radiusSmall
+                color: resetMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                border.width: 1
+                border.color: Theme.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: I18n.t("settings.resetButtons")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                }
+
+                MouseArea {
+                    id: resetMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Config.resetToolbar()
+                }
+            }
+
+            Rectangle {
+                width: body.width
+                height: 32
+                radius: Theme.radiusSmall
+                color: aboutMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                border.width: 1
+                border.color: Theme.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: I18n.t("settings.about")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                }
+
+                MouseArea {
+                    id: aboutMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: panel.aboutRequested()
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacing
+            }
+        }
+    }
+
+    // Period editor panel ---------------------------------------------------
+    PeriodEditor {
+        id: periodEditor
+        anchors.fill: parent
+        visible: periodEditor.open
+    }
+
+    function togglePeriodPanel() {
+        periodEditor.open = !periodEditor.open
+    }
+
+    function showPeriodManager() {
+        periodEditor.show()
+    }
+
+    function editPeriod(scope, id) {
+        periodEditor.openPeriod(scope, id)
+        periodEditor.open = true
+    }
+
+    function addPeriod(scope) {
+        periodEditor.createPeriod(scope)
+        periodEditor.open = true
+    }
+}

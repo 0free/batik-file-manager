@@ -1,0 +1,931 @@
+import QtQuick
+import Quickshell
+import "../lib"
+
+pragma Singleton
+
+// Filesystem state: current directory, entries, filtering, sorting, selection
+// and every mutating operation. All writes go through the helper binary.
+QtObject {
+    id: fs
+
+    signal changed()
+    signal error(string message)
+    signal notice(string message)
+    signal overwriteConfirmationRequested(string operation, var paths, string destination, var conflicts)
+    signal locationChanged()
+
+    property string path: ""
+    property var entries: []
+    property var visible: []
+    property var selected: []
+    property string searchText: ""
+    property bool filtering: false
+    property bool filterPending: false
+    onSearchTextChanged: {
+        // Searching is a recursive helper call, so debounce typing instead of
+        // starting one process per keystroke.
+        if (path.length > 0)
+            searchTimer.restart();
+    }
+
+    property Timer searchTimer: Timer {
+        interval: 250
+        onTriggered: fs.refresh()
+    }
+    property bool loading: false
+    property bool checkingChanges: false
+    property string entrySnapshot: ""
+    property int listRequestToken: 0
+    property var places: []
+    property var mounts: []
+    // Mounts excluding system disks (/ /boot /efi) so they are not shown
+    // in the devices sidebar by default.
+    readonly property var userMounts: mounts.filter(function (m) {
+        var p = String(m.path);
+        return m.total > 0 && p !== "/" && p !== "/dev" && !p.startsWith("/boot") && !p.startsWith("/efi");
+    })
+    property var history: []
+    property int historyIndex: -1
+    property var diskSpace: null
+    property int diskSpaceRequestToken: 0
+    property string clipboardAction: ""
+    // The files that were copied or cut, they are pasted with the paste
+    // action.
+    property var clipboard: []
+    property string clipboardMode: "copy"
+    // Progress of a running batch operation (copy, move, delete, trash).
+    property bool progressActive: false
+    property int progressCurrent: 0
+    property int progressTotal: 0
+    property string progressOperation: ""
+
+    property Timer directoryWatch: Timer {
+        interval: 2000
+        repeat: true
+        // Imperatively assigning `running` would destroy this binding, so
+        // search state is read here instead (the check itself also skips
+        // while a search is active).
+        running: fs.path.length > 0 && !Config.showSettings && fs.searchText.trim().length === 0
+        onTriggered: {
+            if (fs.searchText.trim().length === 0)
+                fs.checkForChanges();
+        }
+    }
+
+    function snapshotOf(list) {
+        // Cheap change detection: sort once per list, hash in place. This runs
+        // every 2 seconds, so no heavy work is welcome here.
+        var sorted = list.slice().sort(function (a, b) {
+            return a.path.localeCompare(b.path);
+        });
+        var parts = [];
+        for (var i = 0; i < sorted.length; i++) {
+            var entry = sorted[i];
+            parts.push([
+                entry.path, entry.name, entry.dir, entry.link, entry.target, entry.size,
+                entry.mtime, entry.ctime, entry.mode, entry.hidden, entry.broken,
+                entry.width, entry.height, entry.bitrate, entry.duration
+            ].join("\u001f"));
+        }
+        return parts.join("\u001e");
+    }
+
+    function checkForChanges() {
+        if (!path || loading || checkingChanges)
+            return;
+        if (searchText.trim().length > 0)
+            return;
+        checkingChanges = true;
+        var target = path;
+        Helper.exec(["list", target], function (res) {
+            checkingChanges = false;
+            if (target !== path || !res || !res.ok)
+                return;
+            var nextEntries = res.entries || [];
+            var nextSnapshot = snapshotOf(nextEntries);
+            if (nextSnapshot === entrySnapshot)
+                return;
+            entrySnapshot = nextSnapshot;
+            entries = nextEntries;
+            var seen = {};
+            for (var j = 0; j < entries.length; j++)
+                seen[entries[j].path] = true;
+            var existing = [];
+            for (var i = 0; i < selected.length; i++) {
+                if (seen[selected[i]])
+                    existing.push(selected[i]);
+            }
+            selected = existing;
+            applyFilter();
+        });
+    }
+
+    // ------------------------------------------------------------- loading
+    function refresh() {
+        if (!path || path.trim().length === 0)
+            return;
+        if (searchText.trim().length === 0)
+            loadPlaces();
+        // Do not drop a refresh while another request is running: the token
+        // makes older responses harmless and the newest request still runs.
+        loading = true;
+        var target = path;
+        var token = ++listRequestToken;
+        var useRecursive = searchText.trim().length > 0;
+        var recursiveArgs = useRecursive ? ["list-recursive", target, "5000"] : ["list", target];
+        Helper.exec(recursiveArgs, function (res) {
+            if (token !== listRequestToken || target !== path)
+                return;
+            loading = false;
+            if (!res || !res.ok) {
+                var message = res && res.error ? res.error : "could not read " + target;
+                // The remembered folder may be gone; fall back to the home
+                // directory instead of leaving an empty window.
+                if (message.indexOf("No such file") !== -1 && target !== homeDir()) {
+                    navigate(homeDir(), false);
+                    return;
+                }
+                error(message);
+                applyFilter();
+                return;
+            }
+            // Cap recursive results so a huge tree doesn't freeze the UI.
+            var fetched = res.entries || [];
+            if (useRecursive && fetched.length > 5000) {
+                fetched.length = 5000;
+                notice(I18n.t("search.truncated", 5000));
+            }
+            entries = fetched;
+            entrySnapshot = snapshotOf(entries);
+            applyFilter();
+        });
+    }
+
+    function homeDir() {
+        return env("HOME");
+    }
+
+    function env(name) {
+        try {
+            return Quickshell.env(name) || "";
+        } catch (e) {
+            return "";
+        }
+    }
+
+    property Timer mountsTimer: Timer {
+        interval: 5000
+        repeat: true
+        running: !Config.showSettings
+        onTriggered: loadPlaces()
+    }
+
+    function loadPlaces() {
+        Helper.exec(["places"], function (res) {
+            if (res && res.ok)
+                places = res.places || [];
+        });
+        Helper.exec(["mounts"], function (res) {
+            if (res && res.ok)
+                mounts = res.mounts || [];
+        });
+    }
+
+    function loadDiskSpace(target) {
+        var pathToRead = String(target || "");
+        var token = ++diskSpaceRequestToken;
+        diskSpace = null;
+        if (pathToRead.length === 0)
+            return;
+        Helper.exec(["disk", pathToRead], function (res) {
+            if (token !== diskSpaceRequestToken || pathToRead !== path)
+                return;
+            if (res && res.ok)
+                diskSpace = { "total": Number(res.total) || 0, "free": Number(res.free) || 0 };
+        });
+    }
+
+    // ---------------------------------------------------------- navigation
+    // Switch to a folder and pick up the view settings stored for it.
+    function enter(target) {
+        path = target;
+        loadDiskSpace(target);
+        locationChanged();
+        selected = [];
+        Config.currentFolder = target;
+        Config.applyFolderSettings(target);
+    }
+
+    function navigate(target, record, search) {
+        if (!target || target === "")
+            return;
+        if (record === undefined)
+            record = true;
+        if (target === path) {
+            // Re-navigating to the current folder (breadcrumb, home, etc.)
+            // should leave search mode; only an explicit search preserves it.
+            if (search === undefined && searchText !== "") {
+                searchTimer.stop();
+                searchText = "";
+                searchTimer.stop();
+                refresh();
+            } else if (search !== undefined && String(search) !== searchText) {
+                searchTimer.stop();
+                searchText = String(search);
+                searchTimer.stop();
+                refresh();
+            } else {
+                refresh();
+            }
+            return;
+        }
+        enter(target);
+        searchTimer.stop();
+        searchText = search !== undefined ? String(search) : "";
+        searchTimer.stop();
+        Config.lastPath = target;
+        if (record) {
+            var next = history.slice(0, historyIndex + 1);
+            next.push(target);
+            // Keep memory bounded: the current folder is always last, so the
+            // index just follows the trimmed tail.
+            if (next.length > 200)
+                next = next.slice(-200);
+            history = next;
+            historyIndex = next.length - 1;
+        }
+        refresh();
+    }
+
+    function goBack() {
+        if (historyIndex <= 0)
+            return;
+        historyIndex = historyIndex - 1;
+        navigate(history[historyIndex], false);
+    }
+
+    function goForward() {
+        if (historyIndex < 0 || historyIndex >= history.length - 1)
+            return;
+        historyIndex = historyIndex + 1;
+        navigate(history[historyIndex], false);
+    }
+
+    function goUp() {
+        var parent = parentOf(path);
+        if (parent && parent !== path)
+            navigate(parent);
+    }
+
+    function goHome() {
+        var home = homeDir();
+        if (home)
+            navigate(home);
+    }
+
+    readonly property bool canGoBack: historyIndex > 0
+    readonly property bool canGoForward: historyIndex >= 0 && historyIndex < history.length - 1
+    readonly property bool canGoUp: parentOf(path) !== path
+
+    function parentOf(p) {
+        if (!p)
+            return "";
+        var trimmed = p.replace(/\/+$/, "");
+        var idx = trimmed.lastIndexOf("/");
+        if (idx <= 0)
+            return "/";
+        return trimmed.substring(0, idx);
+    }
+
+    function joinPath(dir, name) {
+        if (!dir || dir === "/")
+            return "/" + name;
+        return dir.replace(/\/+$/, "") + "/" + name;
+    }
+
+    function validLeafName(name) {
+        var value = String(name || "");
+        return value.length > 0 && value !== "." && value !== ".."
+            && value.indexOf("/") === -1 && value.indexOf("\u0000") === -1;
+    }
+
+    // ------------------------------------------------------- filter / sort
+    // Does an entry belong to the period the user picked? A period looks at
+    // the date a file was created, at the date it was modified, or at both.
+    // A file belongs to it when one of the dates that are used is inside
+    // its range.
+    function matchesPeriod(entry, period) {
+        if (!period)
+            return true;
+        var created = period.created && period.created.enabled === true;
+        var modified = period.modified && period.modified.enabled === true;
+        if (!created && !modified)
+            return true;
+        if (modified && inDateRange(entry.mtime, period.modified))
+            return true;
+        if (created && inDateRange(entry.ctime, period.created))
+            return true;
+        return false;
+    }
+
+    // Is a timestamp inside the range of one side of a period?
+    function inDateRange(value, side) {
+        if (!value)
+            return false;
+        var range = Config.periodRange(side);
+        if (range.from > 0 && value < range.from)
+            return false;
+        if (range.to > 0 && value > range.to)
+            return false;
+        return true;
+    }
+
+    function periodForEntry(entry) {
+        if (!Config.filters || Config.filters.length === 0) {
+            var customAll = Config.customDateFilterFor("all");
+            if (customAll)
+                return customAll;
+            var allId = Config.activeDateFilterFor("all");
+            return allId.length > 0 ? Config.dateFilterById(allId, "all") : null;
+        }
+        var category = Config.categoryOf(entry);
+        var scope = category ? category.id : "";
+        var customType = scope.length > 0 ? Config.customDateFilterFor(scope) : null;
+        if (customType)
+            return customType;
+        var typeId = scope.length > 0 ? Config.activeDateFilterFor(scope) : "";
+        if (typeId.length > 0)
+            return Config.dateFilterById(typeId, scope);
+        return null;
+    }
+
+    // The path of an entry relative to the folder that is shown. Recursive
+    // search uses it so that a match in a parent folder name does not make
+    // every file below it match as well.
+    function relativePathOf(p) {
+        if (!p)
+            return "";
+        if (p === path)
+            return "";
+        if (path === "/")
+            return p.indexOf("/") === 0 ? p.substring(1) : p;
+        if (p.indexOf(path + "/") === 0)
+            return p.substring(path.length + 1);
+        return p;
+    }
+
+    function applyFilter() {
+        if (filtering) {
+            // A setting or a refresh asked for another pass while this one is
+            // still running. Run it once after the current pass instead of
+            // dropping the request.
+            filterPending = true;
+            return;
+        }
+        filtering = true;
+        try {
+            var list = entries || [];
+            var needle = searchText.trim().toLowerCase();
+            var regexPattern = null;
+            var out = [];
+            for (var i = 0; i < list.length; i++) {
+                var e = list[i];
+                if (!e)
+                    continue;
+                if (e.hidden && !Config.showHidden)
+                    continue;
+                if (!Config.matchesFilter(e, Config.filters))
+                    continue;
+                var period = periodForEntry(e);
+                // Time periods only apply when there is no search text.
+                if (needle.length === 0 && period !== null && !matchesPeriod(e, period))
+                    continue;
+                // Case-insensitive regular expression search. An invalid
+                // pattern falls back to plain substring matching so a typo
+                // such as "file[" never breaks the whole view. The pattern is
+                // compiled once per pass, not once per entry.
+                if (needle.length > 0) {
+                    if (regexPattern === null) {
+                        try { regexPattern = new RegExp(needle, "i"); } catch (e2) { regexPattern = null; }
+                    }
+                    var haystack = relativePathOf(e.path || "").toLowerCase();
+                    if (regexPattern ? !regexPattern.test(haystack) : haystack.indexOf(needle) === -1)
+                        continue;
+                }
+                out.push(e);
+            }
+            var newVisible = sortEntries(out);
+            // Always assign: a filter that keeps the same number of entries
+            // can still change which entries (or their order) are visible.
+            visible = newVisible;
+            // Do not keep files selected after a search or file type filter
+            // made them invisible, otherwise a copy would act on files the
+            // user cannot see.
+            if (selected.length > 0) {
+                var shown = {};
+                for (var j = 0; j < newVisible.length; j++)
+                    shown[newVisible[j].path] = true;
+                var keep = [];
+                for (var k = 0; k < selected.length; k++) {
+                    if (shown[selected[k]])
+                        keep.push(selected[k]);
+                }
+                if (keep.length !== selected.length)
+                    selected = keep;
+            }
+        } catch (e) {
+            console.log("Fs.applyFilter error: " + e);
+            visible = [];
+        }
+        filtering = false;
+        if (filterPending) {
+            filterPending = false;
+            applyFilter();
+        }
+    }
+
+    function sortEntries(list) {
+        var key = Config.sortKey;
+        var dir = Config.sortOrder === "desc" ? -1 : 1;
+        // Helper output always carries these fields, but a missing one must
+        // not throw and blank the whole view.
+        function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
+        function txt(v) { return typeof v === "string" ? v : ""; }
+        var arr = list.slice();
+        arr.sort(function (a, b) {
+            // Folders always take priority over hidden files: hidden files
+            // sort after all folders regardless of hiddenFirst.
+            if (Config.foldersFirst && a.dir !== b.dir)
+                return a.dir ? -1 : 1;
+            if (a.hidden !== b.hidden)
+                return Config.hiddenFirst ? (a.hidden ? -1 : 1) : (a.hidden ? 1 : -1);
+            var r = 0;
+            if (key === "size")
+                r = num(a.size) - num(b.size);
+            else if (key === "mtime")
+                r = num(a.mtime) - num(b.mtime);
+            else if (key === "ctime")
+                r = num(a.ctime) - num(b.ctime);
+            else if (key === "type")
+                r = txt(a.cat).localeCompare(txt(b.cat)) || txt(a.ext).localeCompare(txt(b.ext));
+            else if (key === "ext")
+                r = txt(a.ext).localeCompare(txt(b.ext)) || txt(a.name).localeCompare(txt(b.name));
+            else if (key === "location")
+                r = txt(a.parent !== undefined ? a.parent : parentOf(a.path))
+                    .localeCompare(txt(b.parent !== undefined ? b.parent : parentOf(b.path)));
+            else if (key === "dimensions")
+                r = (num(a.width) * num(a.height)) - (num(b.width) * num(b.height));
+            else if (key === "width")
+                r = num(a.width) - num(b.width);
+            else if (key === "height")
+                r = num(a.height) - num(b.height);
+            else if (key === "bitrate")
+                r = num(a.bitrate) - num(b.bitrate);
+            else if (key === "duration")
+                r = num(a.duration) - num(b.duration);
+            else if (key === "perms")
+                r = txt(a.mode).localeCompare(txt(b.mode));
+            else
+                r = txt(a.name).localeCompare(txt(b.name), undefined, { "sensitivity": "base" });
+            if (r === 0)
+                r = txt(a.name).localeCompare(txt(b.name), undefined, { "sensitivity": "base" });
+            return r * dir;
+        });
+        return arr;
+    }
+
+    // ----------------------------------------------------------- selection
+    function isSelected(p) {
+        return selected.indexOf(p) !== -1;
+    }
+
+    function toggleSelection(p) {
+        var list = selected.slice();
+        var idx = list.indexOf(p);
+        if (idx === -1)
+            list.push(p);
+        else
+            list.splice(idx, 1);
+        selected = list;
+        changed();
+    }
+
+    function selectOnly(p) {
+        selected = p ? [p] : [];
+        changed();
+    }
+
+    function selectAll() {
+        var list = [];
+        for (var i = 0; i < visible.length; i++)
+            list.push(visible[i].path);
+        selected = list;
+        changed();
+    }
+
+    function selectRange(p) {
+        var list = visible;
+        var from = -1;
+        var to = -1;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].path === selected[0])
+                from = i;
+            if (list[i].path === p)
+                to = i;
+        }
+        if (from === -1 || to === -1) {
+            selectOnly(p);
+            return;
+        }
+        var a = Math.min(from, to);
+        var b = Math.max(from, to);
+        var out = [];
+        for (var j = a; j <= b; j++)
+            out.push(list[j].path);
+        selected = out;
+        changed();
+    }
+
+    function clearSelection() {
+        if (selected.length === 0)
+            return;
+        selected = [];
+        changed();
+    }
+
+    function selectedEntries() {
+        var out = [];
+        for (var i = 0; i < entries.length; i++) {
+            if (selected.indexOf(entries[i].path) !== -1)
+                out.push(entries[i]);
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------- operations
+    // Put the selected files on the clipboard.
+    function copySelection() {
+        if (selectedCount === 0)
+            return;
+        var paths = [];
+        var list = selectedEntries();
+        for (var i = 0; i < list.length; i++)
+            paths.push(list[i].path);
+        clipboard = paths;
+        clipboardMode = "copy";
+        notice(I18n.t("menu.copied", paths.length));
+    }
+
+    // Put the selected files on the clipboard, they are moved when they are
+    // pasted.
+    function cutSelection() {
+        if (selectedCount === 0)
+            return;
+        var paths = [];
+        var list = selectedEntries();
+        for (var i = 0; i < list.length; i++)
+            paths.push(list[i].path);
+        clipboard = paths;
+        clipboardMode = "cut";
+        notice(I18n.t("menu.cut", paths.length));
+    }
+
+    // Put the files of the clipboard into the folder that is shown.
+    function paste() {
+        if (!clipboard || clipboard.length === 0)
+            return;
+        if (progressActive)
+            return;
+        var mode = clipboardMode;
+        var items = clipboard.slice();
+        var done = 0;
+        var failed = 0;
+        var lastError = "";
+        var total = items.length;
+        progressOperation = mode === "cut" ? I18n.t("progress.moving") : I18n.t("progress.copying");
+        progressCurrent = 0;
+        progressTotal = total;
+        progressActive = true;
+        // Capture the clipboard up front: a copy/cut issued while the paste is
+        // still running must not change which files this batch acts on.
+        for (var i = 0; i < total; i++) {
+            Helper.exec([mode === "cut" ? "move" : "copy", items[i], path], function (res) {
+                done = done + 1;
+                progressCurrent = done;
+                if (res && !res.ok) {
+                    failed = failed + 1;
+                    lastError = res && res.error ? res.error : "could not paste";
+                }
+                if (done === total) {
+                    progressActive = false;
+                    if (failed > 0)
+                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
+                    else
+                        notice(I18n.t("menu.pasted", total));
+                    if (mode === "cut")
+                        clipboard = [];
+                    refresh();
+                }
+            });
+        }
+    }
+
+    function createFolder(name) {
+        if (!validLeafName(name)) {
+            error("Enter a folder name without path separators");
+            return;
+        }
+        var target = joinPath(path, name);
+        Helper.exec(["mkdir", target], function (res) {
+            if (res && res.ok) {
+                notice("Created folder " + name);
+                refresh();
+            } else {
+                error(res && res.error ? res.error : "could not create folder");
+            }
+        });
+    }
+
+    function createFile(name) {
+        if (!validLeafName(name)) {
+            error("Enter a file name without path separators");
+            return;
+        }
+        var target = joinPath(path, name);
+        Helper.exec(["newfile", target], function (res) {
+            if (res && res.ok) {
+                notice("Created file " + name);
+                refresh();
+            } else {
+                error(res && res.error ? res.error : "could not create file");
+            }
+        });
+    }
+
+    function rename(entry, newName) {
+        if (!entry || !validLeafName(newName) || newName === entry.name) {
+            if (entry && !validLeafName(newName))
+                error("Enter a name without path separators");
+            return;
+        }
+        // The file keeps its place, the entry does not have to be in the
+        // folder that is shown.
+        var target = joinPath(parentOf(entry.path), newName);
+        Helper.exec(["rename", entry.path, target], function (res) {
+            if (res && res.ok) {
+                notice("Renamed to " + newName);
+                refresh();
+            } else {
+                error(res && res.error ? res.error : "could not rename");
+            }
+        });
+    }
+
+    function trashEntries(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        if (progressActive)
+            return;
+        var done = 0;
+        var failed = 0;
+        var lastError = "";
+        progressOperation = I18n.t("progress.trashing");
+        progressCurrent = 0;
+        progressTotal = paths.length;
+        progressActive = true;
+        for (var i = 0; i < paths.length; i++) {
+            Helper.exec(["trash", paths[i]], function (res) {
+                done = done + 1;
+                progressCurrent = done;
+                if (res && !res.ok) {
+                    failed = failed + 1;
+                    lastError = res && res.error ? res.error : "could not move to trash";
+                }
+                if (done === paths.length) {
+                    progressActive = false;
+                    if (failed > 0)
+                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
+                    else
+                        notice(paths.length === 1 ? "Moved to trash" : (paths.length + " items moved to trash"));
+                    selected = [];
+                    refresh();
+                }
+            });
+        }
+    }
+
+    function deleteEntries(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        if (progressActive)
+            return;
+        var done = 0;
+        var failed = 0;
+        var lastError = "";
+        progressOperation = I18n.t("progress.deleting");
+        progressCurrent = 0;
+        progressTotal = paths.length;
+        progressActive = true;
+        for (var i = 0; i < paths.length; i++) {
+            Helper.exec(["delete", paths[i]], function (res) {
+                done = done + 1;
+                progressCurrent = done;
+                if (res && !res.ok) {
+                    failed = failed + 1;
+                    lastError = res && res.error ? res.error : "could not delete";
+                }
+                if (done === paths.length) {
+                    progressActive = false;
+                    if (failed > 0)
+                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
+                    else
+                        notice(paths.length === 1 ? "Deleted" : (paths.length + " items deleted"));
+                    selected = [];
+                    refresh();
+                }
+            });
+        }
+    }
+
+    function moveEntries(paths, destination, overwrite) {
+        if (!paths || paths.length === 0 || !destination)
+            return;
+        if (overwrite !== true) {
+            checkTransferTargets("move", paths, destination);
+            return;
+        }
+        if (progressActive)
+            return;
+        var done = 0;
+        var failed = 0;
+        var lastError = "";
+        progressOperation = I18n.t("progress.moving");
+        progressCurrent = 0;
+        progressTotal = paths.length;
+        progressActive = true;
+        for (var i = 0; i < paths.length; i++) {
+            Helper.exec(["move", paths[i], destination, "--overwrite"], function (res) {
+                done = done + 1;
+                progressCurrent = done;
+                if (res && !res.ok) {
+                    failed = failed + 1;
+                    lastError = res && res.error ? res.error : "could not move";
+                }
+                if (done === paths.length) {
+                    progressActive = false;
+                    if (failed > 0)
+                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
+                    else
+                        notice("Moved to " + destination);
+                    selected = [];
+                    refresh();
+                }
+            });
+        }
+    }
+
+    function copyEntries(paths, destination, overwrite) {
+        if (!paths || paths.length === 0 || !destination)
+            return;
+        if (overwrite !== true) {
+            checkTransferTargets("copy", paths, destination);
+            return;
+        }
+        if (progressActive)
+            return;
+        var done = 0;
+        var failed = 0;
+        var lastError = "";
+        progressOperation = I18n.t("progress.copying");
+        progressCurrent = 0;
+        progressTotal = paths.length;
+        progressActive = true;
+        for (var i = 0; i < paths.length; i++) {
+            Helper.exec(["copy", paths[i], destination, "--overwrite"], function (res) {
+                done = done + 1;
+                progressCurrent = done;
+                if (res && !res.ok) {
+                    failed = failed + 1;
+                    lastError = res && res.error ? res.error : "could not copy";
+                }
+                if (done === paths.length) {
+                    progressActive = false;
+                    if (failed > 0)
+                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
+                    else
+                        notice("Copied to " + destination);
+                    selected = [];
+                    refresh();
+                }
+            });
+        }
+    }
+
+    // Drop target for drag & drop: move (default) or copy (Ctrl) the given
+    // paths into the destination folder. Guard against moving a folder into
+    // itself or one of its descendants. overwrite:true so the helper just does
+    // the transfer (conflicts are resolved by the helper itself).
+    function dropOnTarget(paths, destination, copy) {
+        if (!paths || paths.length === 0 || !destination)
+            return;
+        var dest = destination;
+        // Normalize trailing slash.
+        if (dest.length > 1 && dest.endsWith("/"))
+            dest = dest.slice(0, -1);
+        // Guard: do not move a path into itself or into a descendant of itself.
+        for (var i = 0; i < paths.length; i++) {
+            var p = paths[i];
+            if (p === dest)
+                return;
+            if (p.length > 0 && dest.indexOf(p + "/") === 0)
+                return;
+        }
+        if (copy)
+            copyEntries(paths, destination, true);
+        else
+            moveEntries(paths, destination, true);
+    }
+
+    function checkTransferTargets(operation, paths, destination) {
+        Helper.exec(["transfer-check", destination].concat(paths), function (res) {
+            if (!res || !res.ok) {
+                error(res && res.error ? res.error : "could not check destination");
+                return;
+            }
+            var conflicts = res.conflicts || [];
+            if (conflicts.length > 0)
+                overwriteConfirmationRequested(operation, paths.slice(), destination, conflicts);
+            else if (operation === "copy")
+                copyEntries(paths, destination, true);
+            else
+                moveEntries(paths, destination, true);
+        });
+    }
+
+    function openEntry(entry) {
+        if (!entry)
+            return;
+        if (entry.dir) {
+            navigate(entry.path);
+            return;
+        }
+        Helper.exec(["open", entry.path], function (res) {
+            if (!res || !res.ok)
+                error(res && res.error ? res.error : "could not open " + entry.name);
+        });
+    }
+
+    function openSelectedInDesktop() {
+        for (var i = 0; i < selected.length; i++)
+            Helper.exec(["open", selected[i]], function () {});
+    }
+
+    function editEntry(entry) {
+        if (!entry)
+            return;
+        Helper.exec(["edit", entry.path], function (res) {
+            if (!res || !res.ok)
+                error(res && res.error ? res.error : "could not open an editor");
+        });
+    }
+
+    // Open paths with an application that the user picked.
+    function openWith(app, paths) {
+        if (!app || !paths || paths.length === 0)
+            return;
+        Helper.exec(["openwith", app].concat(paths), function (res) {
+            if (!res || !res.ok)
+                error(res && res.error ? res.error : "could not open with the application");
+        });
+    }
+
+    // -------------------------------------------------------------- totals
+    readonly property int totalCount: entries.length
+    readonly property int shownCount: visible.length
+    readonly property int selectedCount: selected.length
+    readonly property int folderCount: {
+        var count = 0;
+        for (var i = 0; i < visible.length; i++) {
+            if (visible[i].dir)
+                count++;
+        }
+        return count;
+    }
+    readonly property int fileCount: Math.max(0, visible.length - folderCount)
+
+    readonly property int selectedSize: {
+        var total = 0;
+        var sel = selectedEntries();
+        for (var i = 0; i < sel.length; i++)
+            total += sel[i].size;
+        return total;
+    }
+
+    readonly property int totalSize: {
+        var total = 0;
+        for (var i = 0; i < entries.length; i++)
+            total += entries[i].size;
+        return total;
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "batik-helper"
+version = "1.0.0"
+edition = "2021"
+description = "Zero-dependency filesystem helper for batik"
+
+[[bin]]
+name = "batik-helper"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+panic = "abort"
+codegen-units = 1
