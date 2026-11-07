@@ -150,6 +150,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 100
                 Layout.minimumWidth: 40
+                Layout.maximumWidth: 240
                 Layout.alignment: Qt.AlignVCenter
                 height: 6
                 radius: 3
