@@ -94,13 +94,16 @@ Item {
             return;
         }
 
-        // Escape: clear the type-ahead buffer.
+        // Escape: clear the type-ahead buffer, then the selection.
         if (key === Qt.Key_Escape) {
             if (typeBuffer.length > 0) {
                 typeBuffer = "";
                 event.accepted = true;
                 return;
             }
+            Fs.clearSelection();
+            event.accepted = true;
+            return;
         }
 
         // Enter / Space: open the selected entry.

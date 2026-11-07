@@ -313,6 +313,7 @@ import "../lib"
                 }
                 if (event.key === Qt.Key_Escape) {
                     bar.cancelLocationEdit();
+                    Fs.clearSelection();
                     event.accepted = true;
                     return;
                 }
