@@ -204,29 +204,51 @@ Item {
         return -1;
     }
 
-    // Build the nodes that are shown: only the current directory, expanded to
-    // show its subfolders (the folders in the current dir). To navigate up,
+    // Build the nodes that are shown: the parent directory of the folder
+    // that is shown, expanded, with the current folder as its child and the
+    // subfolders of the current folder below that. To navigate further up,
     // use the Up shortcut (Alt+Up) or the address bar.
     function buildNodes() {
         var out = [];
         if (Fs.path.length > 0) {
+            // The parent of the current folder; for "/" there is none.
+            var parentPath = Fs.parentOf(Fs.path);
+            if (parentPath.length === 0) {
+                parentPath = "/";
+            }
             out.push({
-                "path": Fs.path,
-                "name": Fs.path === "/" ? "/" : Fs.path.split("/").pop(),
+                "path": parentPath,
+                "name": parentPath === "/" ? "/" : parentPath.split("/").pop(),
                 "depth": 0,
                 "open": true
             });
-            // Make sure the current folder's subfolders are known.
-            if (folders[Fs.path] === undefined)
-                load(Fs.path);
-            var children = childrenOf(Fs.path);
-            for (var i = 0; i < children.length; i++) {
+            // Make sure the parent's subfolders are known.
+            if (folders[parentPath] === undefined)
+                load(parentPath);
+            var parentChildren = childrenOf(parentPath);
+            for (var i = 0; i < parentChildren.length; i++) {
+                var child = parentChildren[i];
+                var isCurrent = child.path === Fs.path;
                 out.push({
-                    "path": children[i].path,
-                    "name": children[i].name,
+                    "path": child.path,
+                    "name": child.name,
                     "depth": 1,
-                    "open": false
+                    "open": isCurrent
                 });
+                if (isCurrent) {
+                    // Show the current folder's subfolders.
+                    if (folders[Fs.path] === undefined)
+                        load(Fs.path);
+                    var children = childrenOf(Fs.path);
+                    for (var j = 0; j < children.length; j++) {
+                        out.push({
+                            "path": children[j].path,
+                            "name": children[j].name,
+                            "depth": 2,
+                            "open": false
+                        });
+                    }
+                }
             }
         }
         return out;
