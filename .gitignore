@@ -13,3 +13,8 @@ bin/batik-helper
 firebase-debug.log
 *~
 .DS_Store
+
+# Thumbnail investigation artifacts
+testvid.mp4
+vid_thumb.png
+*.mp4

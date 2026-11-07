@@ -440,7 +440,10 @@ Item {
                             color: row.selected ? Theme.selectionText : Theme.textDim
                             font.pixelSize: mode.fontSize
                             font.family: mode.monoColumn(modelData.key) ? Theme.monoFamily : ""
-                            elide: Text.ElideMiddle
+                            // Date columns (modified, created) must not be trimmed:
+                            // full dates and times need to stay readable.
+                            elide: modelData.key === "modified" || modelData.key === "created"
+                                ? Text.ElideNone : Text.ElideMiddle
                         }
                 }
             }
