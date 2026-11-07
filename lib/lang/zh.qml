@@ -166,7 +166,7 @@ QtObject {
         "nav.editButtons": "编辑按钮",
         "nav.finishEditing": "完成编辑",
         "types.addType": "添加类型",
-        types.newTypeDefault": "新类型",
+        "types.newTypeDefault": "新类型",
         "types.title": "文件类型",
         "types.hint": "文件类型提示",
         "types.catchAll": "通配类型",

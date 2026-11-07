@@ -166,7 +166,7 @@ QtObject {
         "nav.editButtons": "Éditer les boutons",
         "nav.finishEditing": "Terminer l'édition",
         "types.addType": "Ajouter un type",
-        types.newTypeDefault": "Nouveau type",
+        "types.newTypeDefault": "Nouveau type",
         "types.title": "Types de fichier",
         "types.hint": "Conseils de types de fichier",
         "types.catchAll": "Type fourre-tout",

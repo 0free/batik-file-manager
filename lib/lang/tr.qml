@@ -166,7 +166,7 @@ QtObject {
         "nav.editButtons": "Düğmeleri düzenle",
         "nav.finishEditing": "Düzenlemeyi bitir",
         "types.addType": "Tür ekle",
-        types.newTypeDefault": "Yeni tür",
+        "types.newTypeDefault": "Yeni tür",
         "types.title": "Dosya türleri",
         "types.hint": "Dosya türü ipuçları",
         "types.catchAll": "Yakalama tipi",

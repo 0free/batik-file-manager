@@ -166,7 +166,7 @@ QtObject {
         "nav.editButtons": "Schaltflächen bearbeiten",
         "nav.finishEditing": "Bearbeitung beenden",
         "types.addType": "Typ hinzufügen",
-        types.newTypeDefault": "Neuer Typ",
+        "types.newTypeDefault": "Neuer Typ",
         "types.title": "Dateitypen",
         "types.hint": "Dateityp-Hinweise",
         "types.catchAll": "Auffangtyp",

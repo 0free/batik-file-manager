@@ -166,7 +166,7 @@ QtObject {
         "nav.editButtons": "تحرير الأزرار",
         "nav.finishEditing": "إنهاء التحرير",
         "types.addType": "إضافة نوع",
-        types.newTypeDefault": "نوع جديد",
+        "types.newTypeDefault": "نوع جديد",
         "types.title": "أنواع الملفات",
         "types.hint": "تلميحات أنواع الملفات",
         "types.catchAll": "الكل",
