@@ -145,9 +145,14 @@ Item {
             readonly property string totalText: Format.size(Fs.diskSpace ? Fs.diskSpace.total : 0)
             readonly property string percentText: Math.round(diskBox.usedRatio * 100) + "%"
 
+            // Spacer pushes the volume bar and its size text to the right
+            // edge for LTR layouts; mirrored automatically for RTL.
+            Item {
+                Layout.fillWidth: true
+            }
+
             Rectangle {
                 id: diskTrack
-                Layout.fillWidth: true
                 Layout.preferredWidth: 100
                 Layout.minimumWidth: 40
                 Layout.maximumWidth: 240
