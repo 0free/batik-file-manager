@@ -204,50 +204,27 @@ Item {
         return -1;
     }
 
-    // The parent directory of a path (null at the root).
-    function parentOfPath(p) {
-        if (!p || p === "/")
-            return null;
-        var parts = p.split("/");
-        parts.pop();
-        var parent = parts.join("/");
-        return parent.length === 0 ? "/" : parent;
-    }
-
-    // Build the nodes that are shown: only ONE parent directory - the parent of
-    // the current folder - expanded to show its children (the current folder and
-    // its siblings). To see the grandparent, the user navigates into the parent
-    // first, which then shows its own parent.
+    // Build the nodes that are shown: only the current directory, expanded to
+    // show its subfolders (the folders in the current dir). To navigate up,
+    // use the Up shortcut (Alt+Up) or the address bar.
     function buildNodes() {
         var out = [];
-        var parent = parentOfPath(Fs.path);
-        if (parent) {
+        if (Fs.path.length > 0) {
             out.push({
-                "path": parent,
-                "name": parent === "/" ? "/" : parent.split("/").pop(),
+                "path": Fs.path,
+                "name": Fs.path === "/" ? "/" : Fs.path.split("/").pop(),
                 "depth": 0,
                 "open": true
             });
-            // Make sure the parent's subfolders are known.
-            if (folders[parent] === undefined)
-                load(parent);
-            var children = childrenOf(parent);
-            for (var i = 0; i < children.length; i++) {
-                out.push({
-                    "path": children[i].path,
-                    "name": children[i].name,
-                    "depth": 1,
-                    "open": isOpen(children[i].path)
-                });
-            }
-        } else {
-            // At the root: show root's own children at depth 0.
+            // Make sure the current folder's subfolders are known.
+            if (folders[Fs.path] === undefined)
+                load(Fs.path);
             var children = childrenOf(Fs.path);
             for (var i = 0; i < children.length; i++) {
                 out.push({
                     "path": children[i].path,
                     "name": children[i].name,
-                    "depth": 0,
+                    "depth": 1,
                     "open": false
                 });
             }
