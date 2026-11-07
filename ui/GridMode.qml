@@ -388,10 +388,21 @@ Item {
                 enabled: modelData.dir
                 onEntered: (drag) => { drag.accepted = true }
                 onDropped: (drop) => {
-                    var paths = drop.mimeData("application/x-batik-files");
-                    if (!paths || paths.length === 0) {
-                        var text = drop.mimeData("text/plain") || "";
-                        paths = text.split("\n").filter(function (p) { return p.length > 0; });
+                    // Read dragged file paths from MIME data. mimeData may be
+                    // exposed as a callable method (Qt Quick) or as a property
+                    // object depending on the Quickshell/Qt version.
+                    var md = drop.mimeData;
+                    if (typeof md === "function")
+                        md = md();
+                    var paths = [];
+                    if (md) {
+                        var text = "";
+                        if (typeof md.data === "function")
+                            text = md.data("text/plain") || "";
+                        else if (md["text/plain"])
+                            text = md["text/plain"] || "";
+                        if (text)
+                            paths = text.split("\n").filter(function (p) { return p.length > 0; });
                     }
                     var copy = !!(drop.modifiers & Qt.ControlModifier);
                     Fs.dropOnTarget(paths, modelData.path, copy);
