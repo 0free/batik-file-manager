@@ -163,94 +163,47 @@ Item {
         };
         out.push(node);
         if (node.open) {
+            // The subfolders of an open folder are fetched when they are
+            // not known yet.
+            if (folders[entry.path] === undefined)
+                load(entry.path);
             var children = childrenOf(entry.path);
             for (var i = 0; i < children.length; i++)
                 addNode(out, children[i], depth + 1);
         }
     }
 
-    // Add the folders of the path and the folders that are opened beside
-    // them. A folder of the path is only shown once, even when the folder
-    // above it is open.
-    function addChain(out, chain, index) {
-        if (index >= chain.length)
-            return;
-        var node = chain[index];
-        node.open = isOpen(node.path);
-        out.push(node);
-        if (!node.open)
-            return;
-        var children = childrenOf(node.path);
-        for (var i = 0; i < children.length; i++) {
-            var child = children[i];
-            if (index + 1 < chain.length && child.path === chain[index + 1].path) {
-                // The next folder of the path.
-                addChain(out, chain, index + 1);
-                continue;
-            }
-            addNode(out, child, node.depth + 1);
-        }
-        // The next folder of the path is not among the children when the
-        // folder could not be read.
-        if (index + 1 < chain.length && indexOfPath(out, chain[index + 1].path) === -1)
-            addChain(out, chain, index + 1);
-    }
-
-    function indexOfPath(list, path) {
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].path === path)
-                return i;
-        }
-        return -1;
-    }
-
     // Build the nodes that are shown: the parent directory of the folder
-    // that is shown, expanded, with the current folder as its child and the
-    // subfolders of the current folder below that. To navigate further up,
-    // use the Up shortcut (Alt+Up) or the address bar.
+    // that is shown, expanded, with its subfolders below it. A folder that
+    // is opened with the arrow shows its own subfolders, a closed one hides
+    // them again. To navigate further up, use the Up shortcut (Alt+Up) or
+    // the address bar.
     function buildNodes() {
         var out = [];
-        if (Fs.path.length > 0) {
-            // The parent of the current folder; for "/" there is none.
-            var parentPath = Fs.parentOf(Fs.path);
-            if (parentPath.length === 0) {
-                parentPath = "/";
-            }
-            out.push({
-                "path": parentPath,
-                "name": parentPath === "/" ? "/" : parentPath.split("/").pop(),
-                "depth": 0,
-                "open": true
-            });
-            // Make sure the parent's subfolders are known.
-            if (folders[parentPath] === undefined)
-                load(parentPath);
-            var parentChildren = childrenOf(parentPath);
-            for (var i = 0; i < parentChildren.length; i++) {
-                var child = parentChildren[i];
-                var isCurrent = child.path === Fs.path;
-                out.push({
-                    "path": child.path,
-                    "name": child.name,
-                    "depth": 1,
-                    "open": isCurrent
-                });
-                if (isCurrent) {
-                    // Show the current folder's subfolders.
-                    if (folders[Fs.path] === undefined)
-                        load(Fs.path);
-                    var children = childrenOf(Fs.path);
-                    for (var j = 0; j < children.length; j++) {
-                        out.push({
-                            "path": children[j].path,
-                            "name": children[j].name,
-                            "depth": 2,
-                            "open": false
-                        });
-                    }
-                }
-            }
+        if (Fs.path.length === 0)
+            return out;
+        // The parent of the current folder; for "/" there is none.
+        var parentPath = Fs.parentOf(Fs.path);
+        if (parentPath.length === 0) {
+            parentPath = "/";
         }
+        out.push({
+            "path": parentPath,
+            "name": parentPath === "/" ? "/" : parentPath.split("/").pop(),
+            "depth": 0,
+            // The parent can be closed with the arrow as well, then the tree
+            // shows only the parent itself.
+            "open": isOpen(parentPath)
+        });
+        // Make sure the parent's subfolders are known.
+        if (folders[parentPath] === undefined)
+            load(parentPath);
+        var parentChildren = childrenOf(parentPath);
+        // The subfolders of the parent and the folders below them, as long
+        // as they are open. A folder that is opened with the arrow shows its
+        // own subfolders, a closed one hides them again.
+        for (var i = 0; i < parentChildren.length; i++)
+            addNode(out, parentChildren[i], 1);
         return out;
     }
 
