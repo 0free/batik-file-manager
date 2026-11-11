@@ -386,14 +386,21 @@ QtObject {
         filtering = true;
         try {
             var list = entries || [];
-            var needle = searchText.trim().toLowerCase();
+            // Keep the query's original case for the regular expression; only
+            // the substring fallback is compared case-insensitively. Lowering
+            // the whole pattern would turn escapes such as \D into \d.
+            var query = searchText.trim();
+            var needle = query.toLowerCase();
             var regexPattern = null;
+            var regexTried = false;
             var out = [];
             for (var i = 0; i < list.length; i++) {
                 var e = list[i];
                 if (!e)
                     continue;
-                if (e.hidden && !Config.showHidden)
+                // Hidden entries are only hidden when browsing; when searching
+                // they show up in the results so a search can find them.
+                if (e.hidden && !Config.showHidden && needle.length === 0)
                     continue;
                 if (!Config.matchesFilter(e, Config.filters))
                     continue;
@@ -406,8 +413,9 @@ QtObject {
                 // such as "file[" never breaks the whole view. The pattern is
                 // compiled once per pass, not once per entry.
                 if (needle.length > 0) {
-                    if (regexPattern === null) {
-                        try { regexPattern = new RegExp(needle, "i"); } catch (e2) { regexPattern = null; }
+                    if (!regexTried) {
+                        regexTried = true;
+                        try { regexPattern = new RegExp(query, "i"); } catch (e2) { regexPattern = null; }
                     }
                     var haystack = relativePathOf(e.path || "").toLowerCase();
                     if (regexPattern ? !regexPattern.test(haystack) : haystack.indexOf(needle) === -1)
@@ -623,7 +631,7 @@ QtObject {
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(I18n.t("menu.pasted", total));
-                    if (mode === "cut")
+                    if (mode === "cut" && failed === 0)
                         clipboard = [];
                     refresh();
                 }
@@ -822,10 +830,10 @@ QtObject {
         }
     }
 
-    // Drop target for drag & drop: move (default) or copy (Ctrl) the given
-    // paths into the destination folder. Guard against moving a folder into
-    // itself or one of its descendants. overwrite:true so the helper just does
-    // the transfer (conflicts are resolved by the helper itself).
+    // Drop target for drag & drop: copy (default) or move (Ctrl) the given
+    // paths into the destination folder. The transfer goes through the same
+    // conflict check as a paste, so existing files are never overwritten
+    // without asking.
     function dropOnTarget(paths, destination, copy) {
         if (!paths || paths.length === 0 || !destination)
             return;
@@ -842,9 +850,9 @@ QtObject {
                 return;
         }
         if (copy)
-            copyEntries(paths, destination, true);
+            copyEntries(paths, destination);
         else
-            moveEntries(paths, destination, true);
+            moveEntries(paths, destination);
     }
 
     function checkTransferTargets(operation, paths, destination) {
@@ -917,15 +925,19 @@ QtObject {
     readonly property int selectedSize: {
         var total = 0;
         var sel = selectedEntries();
-        for (var i = 0; i < sel.length; i++)
-            total += sel[i].size;
+        for (var i = 0; i < sel.length; i++) {
+            var size = sel[i] ? sel[i].size : 0;
+            total += typeof size === "number" && isFinite(size) ? size : 0;
+        }
         return total;
     }
 
     readonly property int totalSize: {
         var total = 0;
-        for (var i = 0; i < entries.length; i++)
-            total += entries[i].size;
+        for (var i = 0; i < entries.length; i++) {
+            var size = entries[i] ? entries[i].size : 0;
+            total += typeof size === "number" && isFinite(size) ? size : 0;
+        }
         return total;
     }
 }

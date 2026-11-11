@@ -75,7 +75,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 20
-            spacing: Theme.spacing
+            spacing: Config.dialogSpacing
 
             Text {
                 text: Fs.progressOperation
@@ -138,7 +138,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 20
-            spacing: Theme.spacing
+            spacing: Config.dialogSpacing
 
             Text {
                 text: dialogs.title()

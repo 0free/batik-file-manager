@@ -14,12 +14,14 @@ Item {
     // the keys belong.
     signal interacted()
 
-    readonly property int gap: Math.max(6, Theme.spacing)
+    readonly property int gap: Config.gridSpacing
     readonly property real scale: Config.viewScale
     // The size of the tiles, changed with the mouse wheel and the control
-    // key while the grid view is shown. It is kept in the settings.
+    // key while the grid view is shown. It is kept in the settings. The
+    // thumbnail size setting also sets a minimum tile size so larger thumbnails
+    // are actually shown larger on screen.
     readonly property real iconScale: Config.gridScale
-    readonly property int baseTileWidth: Math.max(108, Math.round(Theme.iconSize * 3.1 * scale * iconScale))
+    readonly property int baseTileWidth: Math.max(108, Math.round(Math.max(Theme.iconSize * 3.1, Config.thumbnailSize * 0.42) * scale * iconScale))
 
     readonly property real textScale: scale * iconScale
 
@@ -30,9 +32,14 @@ Item {
 
     readonly property var nameInfo: measure.measure(Fs.visible)
 
-    // Tiles grow with the names, names that are still too long wrap.
-    readonly property int tileWidth: Math.max(baseTileWidth,
-        Math.min(nameInfo.width + 16, baseTileWidth * 3))
+    // Width of the preview at the left of every tile.
+    readonly property int previewWidth: Math.round(baseTileWidth * 0.78)
+    // The tile is at least wide enough for the preview plus a readable name
+    // column, and grows with long names up to three times that size.
+    readonly property int minimumTileWidth: Math.max(baseTileWidth + 60, Config.gridTileWidth)
+    readonly property int tileWidth: Math.max(minimumTileWidth,
+        Math.min(nameInfo.width + previewWidth + Config.gridSpacing + 20,
+                 minimumTileWidth * 3))
     readonly property int columns: Math.max(1, Math.floor((width + gap) / (tileWidth + gap)))
     readonly property int cellWidth: Math.floor(width / columns)
     readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / cellHeight))
@@ -274,6 +281,23 @@ Item {
         contentHeight: Config.gridScrollDirection === "horizontal"
             ? height : Math.max(height, mode.rowsNeeded * cellHeight)
 
+        WheelHandler {
+            onWheel: (event) => {
+                var delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x
+                    : event.angleDelta.y));
+                if (delta === 0)
+                    return;
+                var deltaX = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x : 0);
+                var deltaY = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : 0);
+                if (mode.scrollWheel(deltaX, deltaY))
+                    event.accepted = true;
+            }
+        }
+
         delegate: Item {
             required property int index
             required property var modelData
@@ -297,40 +321,71 @@ Item {
                 border.color: Theme.accent
             }
 
-            Item {
-                id: preview
+            Row {
+                id: tileRow
+                anchors.verticalCenter: parent.verticalCenter
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.top
-                anchors.topMargin: 10
-                width: mode.baseTileWidth * 0.78
-                height: width
+                LayoutMirroring.enabled: I18n.rtl
+                spacing: Config.tilesSpacing
 
-                Image {
-                    id: tileImage
-                    anchors.fill: parent
-                    visible: parent.parent.previewable || parent.parent.thumbnailSrc.length > 0
-                    source: parent.parent.previewable
-                        ? mode.fileUrl(modelData.path)
-                        : parent.parent.thumbnailSrc
-                    fillMode: Image.PreserveAspectFit
-                    sourceSize.width: mode.baseTileWidth
-                    sourceSize.height: mode.baseTileWidth
-                    asynchronous: true
-                    smooth: true
-                    mipmap: true
-                    cache: true
-                    onStatusChanged: {
-                        if (status === Image.Error)
-                            parent.parent.imageLoadFailed = true;
+                Item {
+                    id: preview
+                    width: mode.previewWidth
+                    height: width
+                    clip: true
+
+                    Image {
+                        id: tileImage
+                        anchors.fill: parent
+                        visible: tileRow.parent.previewable || tileRow.parent.thumbnailSrc.length > 0
+                        source: tileRow.parent.previewable
+                            ? mode.fileUrl(modelData.path)
+                            : tileRow.parent.thumbnailSrc
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: mode.baseTileWidth
+                        sourceSize.height: mode.baseTileWidth
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                        cache: true
+                        onStatusChanged: {
+                            if (status === Image.Error)
+                                tileRow.parent.imageLoadFailed = true;
+                        }
+                    }
+
+                    Icon {
+                        anchors.fill: parent
+                        visible: (!tileRow.parent.previewable || tileRow.parent.imageLoadFailed)
+                            && tileRow.parent.thumbnailSrc.length === 0
+                        iconSize: mode.baseTileWidth * 0.8
+                        source: Icons.forEntry(modelData)
                     }
                 }
 
-                Icon {
-                    anchors.fill: parent
-                    visible: (!parent.parent.previewable || parent.parent.imageLoadFailed)
-                        && parent.parent.thumbnailSrc.length === 0
-                    iconSize: mode.baseTileWidth * 0.8
-                    source: Icons.forEntry(modelData)
+                Column {
+                    spacing: Config.tilesSpacing
+                    width: Math.max(40, mode.tileWidth - preview.width - Config.tilesSpacing)
+
+                    Text {
+                        id: tileName
+                        width: parent.width
+                        text: Format.fileName(modelData)
+                        color: tileRow.parent.selected ? Theme.selectionText : Theme.text
+                        font.pixelSize: Math.max(9, Math.round(Config.gridFontSize * Config.viewScale))
+                        wrapMode: Text.Wrap
+                        horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: !modelData.dir
+                        text: Format.size(modelData.size)
+                        color: tileRow.parent.selected ? Theme.selectionText : Theme.textFaint
+                        font.pixelSize: Math.max(8, Math.round((Theme.fontSizeSmall - 2) * mode.textScale))
+                        font.family: Theme.monoFamily
+                        horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                    }
                 }
             }
 
@@ -398,41 +453,30 @@ Item {
                     if (md) {
                         var text = "";
                         if (typeof md.data === "function")
-                            text = md.data("text/plain") || "";
+                            text = md.data("text/uri-list") || md.data("text/plain") || "";
+                        else if (md["text/uri-list"])
+                            text = md["text/uri-list"] || "";
                         else if (md["text/plain"])
                             text = md["text/plain"] || "";
                         if (text)
-                            paths = text.split("\n").filter(function (p) { return p.length > 0; });
+                            paths = text.split("\n")
+                                .map(function (p) { return p.replace(/\r+$/, ""); })
+                                .filter(function (p) { return p.length > 0; })
+                                .map(function (p) {
+                                    if (p.indexOf("file://") !== 0)
+                                        return p;
+                                    var uri = p.substring(7);
+                                    var slash = uri.indexOf("/");
+                                    if (slash < 0)
+                                        return "";
+                                    try { return decodeURIComponent(uri.substring(slash)); }
+                                    catch (e) { return uri.substring(slash); }
+                                })
+                                .filter(function (p) { return p.length > 0; });
                     }
                     var copy = !!(drop.modifiers & Qt.ControlModifier);
                     Fs.dropOnTarget(paths, modelData.path, copy);
                 }
-            }
-
-            Text {
-                id: tileName
-                anchors.top: preview.bottom
-                anchors.topMargin: 8
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                horizontalAlignment: Text.AlignHCenter
-                text: Format.fileName(modelData)
-                color: parent.selected ? Theme.selectionText : Theme.text
-        font.pixelSize: Math.max(9, Math.round(Config.gridFontSize * Config.viewScale))
-                wrapMode: Text.Wrap
-            }
-
-            Text {
-                anchors.top: tileName.bottom
-                anchors.topMargin: 2
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: !modelData.dir
-                text: Format.size(modelData.size)
-                color: parent.selected ? Theme.selectionText : Theme.textFaint
-                font.pixelSize: Math.max(8, Math.round((Theme.fontSizeSmall - 2) * mode.textScale))
-                font.family: Theme.monoFamily
             }
 
             MouseArea {
@@ -445,11 +489,15 @@ Item {
                 // Drag is left-button only so right-click always fires
                 // onClicked and opens the context menu.
                 property int pressButton: Qt.NoButton
-                onPressed: pressButton = mouse.button
+                property real pressX: 0
+                property real pressY: 0
+                onPressed: (mouse) => { pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button }
                 onReleased: pressButton = Qt.NoButton
                 Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
+                    && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
                 Drag.mimeData: {
                     "text/plain": Fs.selected.join("\n"),
+                    "text/uri-list": Fs.selected.map(Format.fileUrl).join("\n"),
                     "application/x-batik-files": Fs.selected
                 }
                 Drag.dragType: Drag.Automatic

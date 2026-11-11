@@ -20,6 +20,10 @@ QtObject {
 
     property bool loaded: false
 
+    // Bumped whenever the icon paths of the desktop theme are (re)loaded, so
+    // that QML bindings calling Icons.file() or Icons.type() re-evaluate.
+    property int iconRevision: 0
+
     // The colour scheme of the desktop, "dark" or "light". The platform
     // knows it when the portal of the desktop answers, the helper reads
     // the configuration files of the desktop otherwise.
@@ -102,6 +106,9 @@ QtObject {
             if (!res || !res.ok)
                 return;
             iconPaths = res.icons || {};
+            iconRevision++;
+            if (Config.iconTheme === "system")
+                Config.iconReloadCount++;
         });
     }
 

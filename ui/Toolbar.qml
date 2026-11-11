@@ -20,8 +20,8 @@ Item {
     property bool collapsed: false
     property bool boxOpen: false
 
-    readonly property int itemSize: Math.round(Theme.toolbarSize * 0.72)
-    readonly property int gap: Math.max(2, Math.round(Theme.spacing * 0.4))
+    readonly property int itemSize: Theme.toolbarIconSize
+    readonly property int gap: Config.toolbarSpacing
     // The number of columns of the box.
     readonly property int boxColumns: 4
 

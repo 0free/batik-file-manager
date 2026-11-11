@@ -17,6 +17,7 @@ Item {
     signal interacted()
 
     readonly property real scale: Config.viewScale
+    readonly property int gap: Config.listSpacing
     readonly property int iconWidth: Math.round(Theme.iconSize * 0.82 * scale)
     readonly property int fontSize: Math.round(Config.listFontSize * scale)
     readonly property int nameSpace: 8 + iconWidth + 10 + 12
@@ -35,7 +36,7 @@ Item {
     readonly property bool showSize: width > 520
     readonly property int fieldSpace: showSize ? 76 + 12 : 0
 
-    readonly property int rowHeight: Math.round(Theme.rowHeight * scale)
+    readonly property int rowHeight: Math.round(Theme.rowHeight * scale) + gap
 
     // Columns are filled from top to bottom, the next column starts when a
     // column is full.
@@ -222,6 +223,23 @@ Item {
             ? Flickable.HorizontalFlick
             : Flickable.VerticalFlick
 
+        WheelHandler {
+            onWheel: (event) => {
+                var delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x
+                    : event.angleDelta.y));
+                if (delta === 0)
+                    return;
+                var deltaX = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x : 0);
+                var deltaY = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : 0);
+                if (mode.scrollWheel(deltaX, deltaY))
+                    event.accepted = true;
+            }
+        }
+
         // One grid per column, every column has its own width.
         Repeater {
             id: rep
@@ -346,11 +364,26 @@ Item {
                     if (md) {
                         var text = "";
                         if (typeof md.data === "function")
-                            text = md.data("text/plain") || "";
+                            text = md.data("text/uri-list") || md.data("text/plain") || "";
+                        else if (md["text/uri-list"])
+                            text = md["text/uri-list"] || "";
                         else if (md["text/plain"])
                             text = md["text/plain"] || "";
                         if (text)
-                            paths = text.split("\n").filter(function (p) { return p.length > 0; });
+                            paths = text.split("\n")
+                                .map(function (p) { return p.replace(/\r+$/, ""); })
+                                .filter(function (p) { return p.length > 0; })
+                                .map(function (p) {
+                                    if (p.indexOf("file://") !== 0)
+                                        return p;
+                                    var uri = p.substring(7);
+                                    var slash = uri.indexOf("/");
+                                    if (slash < 0)
+                                        return "";
+                                    try { return decodeURIComponent(uri.substring(slash)); }
+                                    catch (e) { return uri.substring(slash); }
+                                })
+                                .filter(function (p) { return p.length > 0; });
                     }
                     var copy = !!(drop.modifiers & Qt.ControlModifier);
                     Fs.dropOnTarget(paths, modelData.path, copy);
@@ -367,11 +400,15 @@ Item {
                 // Drag is left-button only so right-click always fires
                 // onClicked and opens the context menu.
                 property int pressButton: Qt.NoButton
-                onPressed: pressButton = mouse.button
+                property real pressX: 0
+                property real pressY: 0
+                onPressed: (mouse) => { pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button }
                 onReleased: pressButton = Qt.NoButton
                 Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
+                    && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
                 Drag.mimeData: {
                     "text/plain": Fs.selected.join("\n"),
+                    "text/uri-list": Fs.selected.map(Format.fileUrl).join("\n"),
                     "application/x-batik-files": Fs.selected
                 }
                 Drag.dragType: Drag.Automatic

@@ -47,7 +47,7 @@ Rectangle {
         Column {
             id: content
             width: parent.width
-            spacing: Theme.spacingSmall
+            spacing: Config.sidebarSpacing
 
             Text {
                 text: I18n.t("sidebar.places")
@@ -465,7 +465,7 @@ Rectangle {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            spacing: Theme.spacing
+                            spacing: Config.sidebarSpacing
 
                             Text {
                                 text: modelData.label

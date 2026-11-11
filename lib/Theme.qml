@@ -69,6 +69,17 @@ QtObject {
     readonly property int iconSize: Config.iconSize
     readonly property int toolbarIconSize: Config.toolbarIconSize
     readonly property int spacing: Config.spacing
+    readonly property int spacingDetails: Config.detailsSpacing
+    readonly property int spacingGrid: Config.gridSpacing
+    readonly property int spacingList: Config.listSpacing
+    readonly property int spacingCompact: Config.compactSpacing
+    readonly property int spacingTabs: Config.tabsSpacing
+    readonly property int spacingTiles: Config.tilesSpacing
+    readonly property int spacingTree: Config.treeSpacing
+    readonly property int spacingSidebar: Config.sidebarSpacing
+    readonly property int spacingToolbar: Config.toolbarSpacing
+    readonly property int spacingDialog: Config.dialogSpacing
+    readonly property int spacingStatusBar: Config.statusBarSpacing
     readonly property int spacingSmall: Math.max(2, Math.round(Config.spacing * 0.5))
     readonly property int spacingLarge: Math.round(Config.spacing * 1.5)
     readonly property int rowHeight: Config.rowHeight

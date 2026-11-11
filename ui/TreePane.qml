@@ -26,7 +26,7 @@ Item {
     // The node that is selected.
     property int selected: -1
 
-    readonly property int rowHeight: Math.max(20, Config.treeTextSize + 8, Config.treeIconSize + 6, Config.treeArrowSize + 6)
+    readonly property int rowHeight: Math.max(20, Config.treeTextSize + 8, Config.treeIconSize + 6, Config.treeArrowSize + Config.treeSpacing)
     readonly property int indentSize: Config.treeIndentSize
     readonly property int twistySize: Math.max(14, Config.treeArrowSize + 2)
 
@@ -394,6 +394,20 @@ Item {
             contentHeight: treeColumn.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            WheelHandler {
+                onWheel: (event) => {
+                    var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
+                    if (delta === 0)
+                        return;
+                    var nextY = Math.max(0, Math.min(treeFlick.contentHeight - treeFlick.height,
+                                                     treeFlick.contentY - delta));
+                    if (nextY !== treeFlick.contentY) {
+                        treeFlick.contentY = nextY;
+                        event.accepted = true;
+                    }
+                }
+            }
 
             Column {
                 id: treeColumn

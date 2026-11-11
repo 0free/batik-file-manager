@@ -4,6 +4,11 @@ pragma Singleton
 
 // Human readable formatting helpers.
 QtObject {
+    // Percent-encode a local path into a file:// URI (for drag and drop).
+    function fileUrl(path) {
+        return "file://" + String(path).split("/").map(encodeURIComponent).join("/");
+    }
+
     function fileName(entry) {
         if (!entry || entry.dir || !I18n.rtl || !entry.ext)
             return entry ? entry.name : "";

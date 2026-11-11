@@ -364,19 +364,46 @@ Rectangle {
                 onMoved: (v) => Config.iconSize = v
             }
 
+            Row {
+                spacing: 6
+                width: body.width
+
+                Text {
+                    width: 120
+                    text: I18n.t("settings.thumbnailSize")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                    horizontalAlignment: I18n.alignment
+                }
+
+                AppSelect {
+                    width: 110
+                    model: [
+                        { "value": "32", "label": "32" },
+                        { "value": "64", "label": "64" },
+                        { "value": "128", "label": "128" },
+                        { "value": "256", "label": "256" },
+                        { "value": "512", "label": "512" },
+                        { "value": "1024", "label": "1024" }
+                    ]
+                    currentValue: String(Config.thumbnailSize)
+                    onActivated: (v) => Config.thumbnailSize = parseInt(v)
+                }
+            }
+
             AppSlider {
                 width: body.width
-                label: I18n.t("settings.thumbnailSize")
-                from: 128
+                label: I18n.t("settings.gridTileWidth")
+                from: 60
                 to: 1024
-                value: Config.thumbnailSize
-                onMoved: (v) => Config.thumbnailSize = v
+                value: Config.gridTileWidth
+                onMoved: (v) => Config.gridTileWidth = v
             }
 
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.toolbarIconSize")
-                from: 16
+                from: 32
                 to: 48
                 value: Config.toolbarIconSize
                 onMoved: (v) => Config.toolbarIconSize = v
@@ -389,6 +416,105 @@ Rectangle {
                 to: 22
                 value: Config.spacing
                 onMoved: (v) => Config.spacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.detailsSpacing")
+                from: 2
+                to: 32
+                value: Config.detailsSpacing
+                onMoved: (v) => Config.detailsSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.gridSpacing")
+                from: 8
+                to: 32
+                value: Config.gridSpacing
+                onMoved: (v) => Config.gridSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.listSpacing")
+                from: 2
+                to: 32
+                value: Config.listSpacing
+                onMoved: (v) => Config.listSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.compactSpacing")
+                from: 2
+                to: 32
+                value: Config.compactSpacing
+                onMoved: (v) => Config.compactSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.tabsSpacing")
+                from: 2
+                to: 32
+                value: Config.tabsSpacing
+                onMoved: (v) => Config.tabsSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.tilesSpacing")
+                from: 2
+                to: 32
+                value: Config.tilesSpacing
+                onMoved: (v) => Config.tilesSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.treeSpacing")
+                from: 2
+                to: 32
+                value: Config.treeSpacing
+                onMoved: (v) => Config.treeSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.sidebarSpacing")
+                from: 2
+                to: 32
+                value: Config.sidebarSpacing
+                onMoved: (v) => Config.sidebarSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.toolbarSpacing")
+                from: 2
+                to: 32
+                value: Config.toolbarSpacing
+                onMoved: (v) => Config.toolbarSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.dialogSpacing")
+                from: 2
+                to: 32
+                value: Config.dialogSpacing
+                onMoved: (v) => Config.dialogSpacing = v
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.statusBarSpacing")
+                from: 2
+                to: 32
+                value: Config.statusBarSpacing
+                onMoved: (v) => Config.statusBarSpacing = v
             }
 
             AppSlider {
@@ -555,8 +681,8 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.treeArrowSize")
-                from: 10
-                to: 32
+                from: 18
+                to: 48
                 value: Config.treeArrowSize
                 onMoved: (v) => Config.treeArrowSize = v
             }

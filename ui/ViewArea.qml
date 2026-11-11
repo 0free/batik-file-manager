@@ -32,6 +32,67 @@ Item {
         }
     }
 
+    // Mouse back/forward buttons navigate the history.
+    MouseArea {
+        id: navMouse
+        anchors.fill: parent
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.BackButton)
+                Fs.goBack();
+            else if (mouse.button === Qt.ForwardButton)
+                Fs.goForward();
+            mouse.accepted = true;
+        }
+    }
+
+    // Drop target for files dragged from other windows or the desktop.
+    // Dropped files are copied into the current directory (Ctrl = move).
+    DropArea {
+        id: externalDrop
+        anchors.fill: parent
+        onEntered: (drag) => { drag.accepted = true }
+        onDropped: (drop) => {
+            var md = drop.mimeData;
+            if (typeof md === "function")
+                md = md();
+            var paths = [];
+            if (md) {
+                var text = "";
+                if (typeof md.data === "function")
+                    text = md.data("text/uri-list") || md.data("text/plain") || "";
+                else if (md["text/uri-list"])
+                    text = md["text/uri-list"] || "";
+                else if (md["text/plain"])
+                    text = md["text/plain"] || "";
+                if (text)
+                    paths = text.split("\n")
+                        .map(function (p) { return p.replace(/\r+$/, ""); })
+                        .filter(function (p) { return p.length > 0; })
+                        .map(function (p) {
+                            if (p.indexOf("file://") !== 0)
+                                return p;
+                            var uri = p.substring(7);
+                            var slash = uri.indexOf("/");
+                            if (slash < 0)
+                                return "";
+                            uri = uri.substring(slash);
+                            try { return decodeURIComponent(uri); }
+                            catch (e) { return uri; }
+                        })
+                        .filter(function (p) { return p.length > 0; });
+            }
+            var dest = Fs.path;
+            if (dest.length > 1 && dest.endsWith("/"))
+                dest = dest.slice(0, -1);
+            // Ignore drops of a file onto its own parent directory.
+            paths = paths.filter(function (p) { return Fs.parentOf(p) !== dest; });
+            // Dropped files are copied by default, holding Ctrl moves them.
+            // dropOnTarget also guards against moving a folder into itself.
+            Fs.dropOnTarget(paths, dest, !(drop.modifiers & Qt.ControlModifier));
+        }
+    }
+
     // The keys of the tree, the tree on the left and the files on the right.
     function handleTreeKey(key) {
         if (!treeShown)
@@ -106,14 +167,18 @@ Item {
             return;
         }
 
-        // Backspace: remove the last character from the buffer.
+        // Backspace: remove the last character from the buffer, or go up
+        // one folder when the buffer is empty.
         if (key === Qt.Key_Backspace) {
             typeBuffer = typeBuffer.slice(0, -1);
             typeClearTimer.restart();
-            if (typeBuffer.length > 0 && typeAhead(typeBuffer))
+            if (typeBuffer.length > 0) {
+                if (typeAhead(typeBuffer))
+                    event.accepted = true;
+            } else {
+                Fs.goUp();
                 event.accepted = true;
-            else if (typeBuffer.length === 0)
-                event.accepted = true;
+            }
             return;
         }
 
@@ -191,7 +256,7 @@ Item {
                 var scale = Config.gridScale + (delta > 0 ? 0.1 : -0.1);
                 Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
                 var size = Config.thumbnailSize + (delta > 0 ? 32 : -32);
-                Config.thumbnailSize = Math.max(128, Math.min(1024, size));
+                Config.thumbnailSize = Math.max(32, Math.min(1024, size));
             } else {
                 var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
                 Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));

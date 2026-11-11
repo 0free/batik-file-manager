@@ -16,6 +16,15 @@ FloatingWindow {
 
     property var contextEntry: null
 
+    // True while a text field or editor has focus. File actions must not fire
+    // then, otherwise typing Delete/Ctrl+C would act on the file selection
+    // instead of editing the text.
+    readonly property bool textEditing: {
+        var item = window.activeFocusItem;
+        return !!(item && (typeof item.cursorPosition !== "undefined"
+                           || typeof item.selectedText !== "undefined"));
+    }
+
     readonly property bool settingsShown: settings.shown
 
     function requestClose() {
@@ -23,7 +32,7 @@ FloatingWindow {
     }
 
     function saveActiveTab() {
-        Config.updateTab(Config.activeTabIndex, Fs.path, Fs.searchText);
+        Config.updateTab(Config.activeTabIndex, Fs.path, Fs.searchText, Config.filters);
     }
 
     function activateTab(index, saveCurrent) {
@@ -33,6 +42,10 @@ FloatingWindow {
             saveActiveTab();
         Config.activeTabIndex = index;
         var tab = Config.openTabs[index];
+        // Load the tab's filters explicitly: if the active index does not
+        // change (for example on startup), Config's change handler does not
+        // fire and the saved filters would be lost.
+        Config.setFilters(tab.filters ? tab.filters.slice() : []);
         var target = tab.path || Quickshell.env("HOME");
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
@@ -46,7 +59,7 @@ FloatingWindow {
         }
         saveActiveTab();
         var tabs = Config.openTabs.slice();
-        tabs.push({ "id": "tab-" + Date.now(), "path": Fs.homeDir(), "search": "" });
+        tabs.push({ "id": "tab-" + Date.now(), "path": Fs.homeDir(), "search": "", "filters": [] });
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
         Fs.navigate(tabs[tabs.length - 1].path, false, "");
@@ -66,6 +79,9 @@ FloatingWindow {
             next = Math.min(next, tabs.length - 1);
         Config.activeTabIndex = next;
         var tab = tabs[next];
+        // The index can stay the same when the active tab itself is closed;
+        // load the surviving tab's filters explicitly in that case.
+        Config.setFilters(tab.filters ? tab.filters.slice() : []);
         Fs.navigate(tab.path || Quickshell.env("HOME"), false, tab.search || "");
     }
 
@@ -79,7 +95,7 @@ FloatingWindow {
             for (var i = 0; i < Config.startupTabs.length && initialTabs.length < Config.maxTabs; i++) {
                 var path = String(Config.startupTabs[i] || "").trim();
                 if (path.length > 0 && initialTabs.every(function (tab) { return tab.path !== path; })) {
-                    initialTabs.push({ "id": "tab-" + Date.now() + "-" + i, "path": path, "search": "" });
+                    initialTabs.push({ "id": "tab-" + Date.now() + "-" + i, "path": path, "search": "", "filters": [] });
                 }
             }
             if (initialTabs.length > 0) {
@@ -94,7 +110,8 @@ FloatingWindow {
             Config.openTabs = [{
                 "id": "tab-" + Date.now(),
                 "path": Config.lastPath || Quickshell.env("HOME"),
-                "search": ""
+                "search": "",
+                "filters": []
             }];
             Config.activeTabIndex = 0;
         }
@@ -470,7 +487,7 @@ FloatingWindow {
                                 Fs.trashEntries(Fs.selected.length > 0 ? Fs.selected : [entry.path]);
                                 break;
                             case "delete":
-                                Fs.deleteEntries(Fs.selected.length > 0 ? Fs.selected : [entry.path]);
+                                window.showDelete();
                                 break;
                             }
                         }
@@ -566,23 +583,24 @@ FloatingWindow {
         else if (settings.shown) Config.showSettings = false;
         else Fs.clearSelection();
     } }
-    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) window.showDelete() }
-    Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }
-    Shortcut { sequence: Config.shortcutSequence("refresh"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.refresh() }
+    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) window.showDelete() }
+    Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) Fs.trashEntries(Fs.selected) }
+    Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }
+    Shortcut { sequence: Config.shortcutSequence("refresh"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.refresh() }
     Shortcut { sequence: Config.shortcutSequence("viewList"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "list" }
     Shortcut { sequence: Config.shortcutSequence("viewDetails"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "details" }
     Shortcut { sequence: Config.shortcutSequence("viewGrid"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "grid" }
     Shortcut { sequence: Config.shortcutSequence("viewCompact"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "compact" }
-    Shortcut { sequence: Config.shortcutSequence("newFolder"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.showNewFolder() }
+    Shortcut { sequence: Config.shortcutSequence("newFolder"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showNewFolder() }
     Shortcut { sequence: Config.shortcutSequence("newTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.addTab() }
     Shortcut { sequence: Config.shortcutSequence("closeTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.closeTab(Config.activeTabIndex) }
     Shortcut { sequence: Config.shortcutSequence("search"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: addressBar.focusSearch() }
-    Shortcut { sequence: Config.shortcutSequence("copy"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.copySelection() }
-    Shortcut { sequence: Config.shortcutSequence("cut"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.cutSelection() }
-    Shortcut { sequence: Config.shortcutSequence("paste"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.paste() }
-    Shortcut { sequence: Config.shortcutSequence("copyTo"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.showCopy() }
-    Shortcut { sequence: Config.shortcutSequence("moveTo"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.showMove() }
-    Shortcut { sequence: Config.shortcutSequence("selectAll"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.selectAll() }
+    Shortcut { sequence: Config.shortcutSequence("copy"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.copySelection() }
+    Shortcut { sequence: Config.shortcutSequence("cut"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.cutSelection() }
+    Shortcut { sequence: Config.shortcutSequence("paste"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.paste() }
+    Shortcut { sequence: Config.shortcutSequence("copyTo"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showCopy() }
+    Shortcut { sequence: Config.shortcutSequence("moveTo"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showMove() }
+    Shortcut { sequence: Config.shortcutSequence("selectAll"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.selectAll() }
     Shortcut { sequence: Config.shortcutSequence("showHidden"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: {
         Config.showHidden = !Config.showHidden;
         Fs.applyFilter();
@@ -591,7 +609,7 @@ FloatingWindow {
     Shortcut { sequence: Config.shortcutSequence("quit"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.requestClose() }
     Shortcut { sequence: Config.shortcutSequence("back"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goBack() }
     Shortcut { sequence: Config.shortcutSequence("forward"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goForward() }
-    Shortcut { sequence: Config.shortcutSequence("up"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goUp() }
+    Shortcut { sequence: Config.shortcutSequence("up"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.goUp() }
     Shortcut { sequence: Config.shortcutSequence("home"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goHome() }
 
     // The tabs of the window, alt + 1 to 9 and alt + 0 for the tenth.
@@ -648,6 +666,9 @@ FloatingWindow {
         function onSettingsLoaded() {
             window.openInitialTabs();
             window.activateTab(Config.activeTabIndex, false);
+            // Give the file view keyboard focus on startup so arrow keys,
+            // type-ahead and Escape work without clicking first.
+            viewArea.forceActiveFocus();
         }
     }
 }

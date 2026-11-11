@@ -1383,6 +1383,25 @@ fn cmd_open(target: &str) -> Result<String, String> {
     if !path.exists() {
         return Err(format!("{} does not exist", path.display()));
     }
+
+    // Executable files are run directly instead of being handed to xdg-open,
+    // which would offer to "open with" or save them.
+    if let Ok(md) = fs::metadata(&path) {
+        let mode = md.permissions().mode();
+        if mode & 0o111 != 0 && md.is_file() {
+            Command::new(&path)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .stdin(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("could not execute {}: {}", path.display(), e))?;
+            return Ok(format!(
+                "{{\"ok\":true,\"opened\":{}}}",
+                jstr(&path.to_string_lossy())
+            ));
+        }
+    }
+
     Command::new("xdg-open")
         .arg(&path)
         .stdout(std::process::Stdio::null())

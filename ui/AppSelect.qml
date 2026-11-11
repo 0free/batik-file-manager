@@ -29,7 +29,9 @@ Item {
             var item = model[i];
             var v = (typeof item === "object") ? item.value : item;
             var l = (typeof item === "object") ? item.label : item;
-            if (v === currentValue)
+            // Values can be numbers or strings depending on the model, compare
+            // them as text so a numeric option still matches.
+            if (String(v) === String(currentValue))
                 return l;
         }
         return model.length > 0 ? ((typeof model[0] === "object") ? model[0].label : model[0]) : "";
@@ -165,7 +167,8 @@ Item {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: parent.text
-                    color: parent.value === control.currentValue ? Theme.accent : Theme.text
+                    color: String(parent.value) === String(control.currentValue)
+                        ? Theme.accent : Theme.text
                     font.pixelSize: Theme.fontSize
                     elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     horizontalAlignment: I18n.alignment

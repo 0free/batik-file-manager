@@ -9,8 +9,14 @@ pragma Singleton
 QtObject {
     id: icons
 
+    // Mirror cross-singleton values as local properties so QML's binding
+    // dependency tracking is reliable when reading them inside file()/type().
+    property string _iconTheme: Config.iconTheme
+    property int _iconReloadCount: Config.iconReloadCount
+
     function file(name) {
-        if (Config.iconTheme === "system") {
+        var _ = _iconReloadCount;
+        if (_iconTheme === "system") {
             var path = System.pathFor(System.uiNames[name]);
             if (path.length > 0)
                 return path;
@@ -25,7 +31,8 @@ QtObject {
     }
 
     function type(name) {
-        if (Config.iconTheme === "system") {
+        var _ = _iconReloadCount;
+        if (_iconTheme === "system") {
             var path = System.pathFor(System.typeNames[name]);
             if (path.length > 0)
                 return path;
@@ -72,7 +79,7 @@ QtObject {
 
     // Image formats the Qt image plugins can decode for inline previews.
     readonly property var previewExtensions: [
-        "jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "tif", "tiff", "ico"
+        "jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "tif", "tiff", "ico", "avif"
     ]
 
     function previewable(entry) {

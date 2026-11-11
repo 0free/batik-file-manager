@@ -9,25 +9,45 @@ QtObject {
 
     // ---------------------------------------------------------- appearance
     property int fontSize: 13
-    property int compactFontSize: 11
-    property int gridFontSize: 11
+    property int compactFontSize: 13
+    property int gridFontSize: 13
     property int listFontSize: 13
     property int detailsFontSize: 13
     property int iconSize: 22
     property int toolbarIconSize: 32
     // Thumbnail size in pixels for video/PDF previews.
     property int thumbnailSize: 256
-    property int spacing: 10
+
+    // ---------------------------------------------------------- spacing
+    // Base spacing used by Theme.spacing for general layout gaps.
+    property int spacing: 2
+    // Spacing between items inside each view.
+    property int detailsSpacing: 2
+    property int gridSpacing: 8
+    property int listSpacing: 2
+    property int compactSpacing: 2
+    // Spacing inside panels and chrome.
+    property int tabsSpacing: 2
+    property int tilesSpacing: 2
+    property int treeSpacing: 2
+    property int sidebarSpacing: 2
+    property int toolbarSpacing: 2
+    property int dialogSpacing: 2
+    property int statusBarSpacing: 2
     property int toolbarSize: 42
     property int rowHeight: 32
     property int radius: 12
     property int statusBarHeight: 26
-    property int statusBarFontSize: 11
+    property int statusBarFontSize: 13
     property string theme: "dark"
     property string accentName: "blue"
     // The icons of the interface, "batik" uses the icons of batik, "system"
     // the icon theme of the desktop.
     property string iconTheme: "batik"
+
+    // Incremented when system icon paths (re)load, so QML icon bindings
+    // calling Icons.file()/Icons.type() re-evaluate and pick up system icons.
+    property int iconReloadCount: 0
 
     // ---------------------------------------------------------------- view
     // The defaults are global, the effective values below can be overridden
@@ -66,7 +86,7 @@ QtObject {
     // The number of tabs a window holds.
     readonly property int maxTabs: 10
     property var startupTabs: []
-    property string startupTabsMode: "once"
+    property string startupTabsMode: "restore"
     property bool startupTabsPending: false
 
     // ------------------------------------------------------ file categories
@@ -182,7 +202,7 @@ QtObject {
         { "id": "imagePreview", "label": "Image previews", "icon": "image", "key": "nav.imagePreview" },
         { "id": "showThumbnails", "label": "Thumbnails", "icon": "image", "key": "nav.showThumbnails" },
         { "id": "showDevices", "label": "Devices", "icon": "drive", "key": "nav.showDevices" },
-        { "id": "scrollDirection", "label": "Scroll direction", "icon": "sort", "key": "nav.scrollDirection" },
+        { "id": "scrollDirection", "label": "Scroll direction", "icon": "chevdown", "key": "nav.scrollDirection" },
         { "id": "showExtensions", "label": "Show extensions", "icon": "tag", "key": "nav.showExtensions" },
         { "id": "showHidden", "label": "Show hidden", "icon": "file", "key": "nav.showHidden" },
         { "id": "hiddenFirst", "label": "Hidden first", "icon": "up", "key": "nav.hiddenFirst" },
@@ -204,7 +224,7 @@ QtObject {
     // new toolbar above the location bar, "sidebar" a vertical line beside
     // the places, "rightView" a vertical line beside the view,
     // "aboveStatusBar" above the status bar, "box" gathers them under one button.
-    property string toolbarPosition: "aboveLocationBar"
+    property string toolbarPosition: "box"
 
     // The keys of the actions, the user can change them in the settings.
     property var shortcuts: {}
@@ -222,7 +242,8 @@ QtObject {
         { "id": "copyTo", "label": "menu.copyTo", "sequence": "Ctrl+Shift+C" },
         { "id": "moveTo", "label": "menu.moveTo", "sequence": "Ctrl+Shift+X" },
         { "id": "selectAll", "label": "shortcut.selectAll", "sequence": "Ctrl+A" },
-        { "id": "delete", "label": "shortcut.delete", "sequence": "Delete" },
+        { "id": "delete", "label": "shortcut.delete", "sequence": "Shift+Delete" },
+        { "id": "trash", "label": "shortcut.trash", "sequence": "Delete" },
         { "id": "rename", "label": "shortcut.rename", "sequence": "F2" },
         { "id": "newFolder", "label": "shortcut.newFolder", "sequence": "Ctrl+N" },
         { "id": "refresh", "label": "shortcut.refresh", "sequence": "F5" },
@@ -388,12 +409,15 @@ QtObject {
     // Width of the left side panel.
     property real mainPanelWidth: 210
     // Width of the tree view panel inside ViewArea.
-    property real treeViewWidth: 200
+    property real treeViewWidth: 250
+    // Width of a grid tile, in pixels. Tiles grow to fit long names but never
+    // below this width.
+    property int gridTileWidth: 90
     // Text and icon size of each folder row in the tree.
-    property int treeTextSize: 12
-    property int treeIconSize: 14
-    property int treeArrowSize: 14
-    property int treeIndentSize: 11
+    property int treeTextSize: 13
+    property int treeIconSize: 16
+    property int treeArrowSize: 24
+    property int treeIndentSize: 8
 
     // How the list, grid, compact and details views are arranged: the columns
     // stand next to each other (horizontal) or one below the other (vertical).
@@ -477,6 +501,24 @@ QtObject {
         touch();
         if (loaded)
             Fs.applyFilter();
+        // Persist the active filter to the current tab so each tab keeps its own.
+        if (loaded && activeTabIndex >= 0 && activeTabIndex < openTabs.length) {
+            var tabs = openTabs.slice();
+            var tab = tabs[activeTabIndex] || {};
+            tab.filters = filters ? filters.slice() : [];
+            tabs[activeTabIndex] = tab;
+            openTabs = tabs;
+        }
+    }
+
+    onActiveTabIndexChanged: {
+        touch();
+        // When switching tabs, load that tab's saved filters.
+        if (loaded && activeTabIndex >= 0 && activeTabIndex < openTabs.length) {
+            var tab = openTabs[activeTabIndex] || {};
+            filters = tab.filters ? tab.filters.slice() : [];
+            Fs.applyFilter();
+        }
     }
     onToolbarOrderChanged: touch()
     onToolbarHiddenChanged: touch()
@@ -505,7 +547,6 @@ QtObject {
     onDateFilterScopeChanged: touch()
     onFolderSettingsChanged: touch()
     onOpenTabsChanged: touch()
-    onActiveTabIndexChanged: touch()
     onStartupTabsChanged: touch()
     onStartupTabsModeChanged: touch()
     onStartupTabsPendingChanged: touch()
@@ -645,6 +686,17 @@ QtObject {
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
             "thumbnailSize": thumbnailSize,
+            "detailsSpacing": detailsSpacing,
+            "gridSpacing": gridSpacing,
+            "listSpacing": listSpacing,
+            "compactSpacing": compactSpacing,
+            "tabsSpacing": tabsSpacing,
+            "tilesSpacing": tilesSpacing,
+            "treeSpacing": treeSpacing,
+            "sidebarSpacing": sidebarSpacing,
+            "toolbarSpacing": toolbarSpacing,
+            "dialogSpacing": dialogSpacing,
+            "statusBarSpacing": statusBarSpacing,
             "spacing": spacing,
             "toolbarSize": toolbarSize,
             "rowHeight": rowHeight,
@@ -676,6 +728,7 @@ QtObject {
             "treeIconSize": treeIconSize,
             "treeArrowSize": treeArrowSize,
             "treeIndentSize": treeIndentSize,
+            "gridTileWidth": gridTileWidth,
             "showStatusBar": showStatusBar,
             "previewImages": previewImages,
             "showThumbnails": showThumbnails,
@@ -722,9 +775,20 @@ QtObject {
         listFontSize = Math.max(10, data["listFontSize"] !== undefined ? data["listFontSize"] : listFontSize);
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
-        toolbarIconSize = Math.min(48, Math.max(16, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
-        thumbnailSize = Math.min(1024, Math.max(128, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
-        spacing = data["spacing"] !== undefined ? data["spacing"] : spacing;
+        toolbarIconSize = Math.min(48, Math.max(32, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
+        thumbnailSize = Math.min(1024, Math.max(32, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
+        detailsSpacing = Math.max(2, data["detailsSpacing"] !== undefined ? data["detailsSpacing"] : detailsSpacing);
+        gridSpacing = Math.max(8, data["gridSpacing"] !== undefined ? data["gridSpacing"] : gridSpacing);
+        listSpacing = Math.max(2, data["listSpacing"] !== undefined ? data["listSpacing"] : listSpacing);
+        compactSpacing = Math.max(2, data["compactSpacing"] !== undefined ? data["compactSpacing"] : compactSpacing);
+        tabsSpacing = Math.max(2, data["tabsSpacing"] !== undefined ? data["tabsSpacing"] : tabsSpacing);
+        tilesSpacing = Math.max(2, data["tilesSpacing"] !== undefined ? data["tilesSpacing"] : tilesSpacing);
+        treeSpacing = Math.max(2, data["treeSpacing"] !== undefined ? data["treeSpacing"] : treeSpacing);
+        sidebarSpacing = Math.max(2, data["sidebarSpacing"] !== undefined ? data["sidebarSpacing"] : sidebarSpacing);
+        toolbarSpacing = Math.max(2, data["toolbarSpacing"] !== undefined ? data["toolbarSpacing"] : toolbarSpacing);
+        dialogSpacing = Math.max(2, data["dialogSpacing"] !== undefined ? data["dialogSpacing"] : dialogSpacing);
+        statusBarSpacing = Math.max(2, data["statusBarSpacing"] !== undefined ? data["statusBarSpacing"] : statusBarSpacing);
+        spacing = Math.max(2, data["spacing"] !== undefined ? data["spacing"] : spacing);
         toolbarSize = Math.max(32, data["toolbarSize"] !== undefined ? data["toolbarSize"] : toolbarSize);
         rowHeight = Math.max(30, data["rowHeight"] !== undefined ? data["rowHeight"] : rowHeight);
         radius = Math.max(0, data["radius"] !== undefined ? data["radius"] : radius);
@@ -749,7 +813,7 @@ QtObject {
         shortcuts = data["shortcuts"] !== undefined ? (typeof data["shortcuts"] === "object" && data["shortcuts"] !== null ? data["shortcuts"] : {}) : {};
         activeTabIndex = data["activeTabIndex"] !== undefined ? data["activeTabIndex"] : 0;
         startupTabs = data["startupTabs"] !== undefined ? (Array.isArray(data["startupTabs"]) ? data["startupTabs"] : []) : [];
-        startupTabsMode = data["startupTabsMode"] !== undefined ? data["startupTabsMode"] : "once";
+        startupTabsMode = data["startupTabsMode"] !== undefined ? data["startupTabsMode"] : "restore";
         startupTabsPending = data["startupTabsPending"] !== undefined ? data["startupTabsPending"] : false;
         foldersFirst = data["foldersFirst"] !== undefined ? data["foldersFirst"] : foldersFirst;
         showHidden = data["showHidden"] !== undefined ? data["showHidden"] : showHidden;
@@ -762,12 +826,13 @@ QtObject {
         treeTextSize = Math.max(10, Math.min(24,
             data["treeTextSize"] !== undefined ? data["treeTextSize"] : legacyTreeSize));
         treeIconSize = Math.max(12, Math.min(36,
-            data["treeIconSize"] !== undefined ? data["treeIconSize"] : legacyTreeSize + 2));
-        treeArrowSize = Math.max(10, Math.min(32,
+            data["treeIconSize"] !== undefined ? data["treeIconSize"] : legacyTreeSize + 4));
+        treeArrowSize = Math.max(18, Math.min(48,
             data["treeArrowSize"] !== undefined ? data["treeArrowSize"] : legacyTreeSize + 2));
         treeIndentSize = Math.max(4, Math.min(20,
             data["treeIndentSize"] !== undefined ? data["treeIndentSize"]
                 : Math.max(8, Math.round(treeArrowSize * 0.8))));
+        gridTileWidth = Math.max(60, data["gridTileWidth"] !== undefined ? data["gridTileWidth"] : gridTileWidth);
         showStatusBar = data["showStatusBar"] !== undefined ? data["showStatusBar"] : showStatusBar;
         previewImages = data["previewImages"] !== undefined ? data["previewImages"] : previewImages;
         showThumbnails = data["showThumbnails"] !== undefined ? data["showThumbnails"] : showThumbnails;
@@ -871,7 +936,7 @@ QtObject {
         return index < 0 ? path : path.substring(index + 1) || "/";
     }
 
-    function updateTab(index, path, search) {
+    function updateTab(index, path, search, filters) {
         if (index < 0 || index >= openTabs.length)
             return;
         var tabs = openTabs.slice();
@@ -879,7 +944,8 @@ QtObject {
         tabs[index] = {
             "id": current.id || ("tab-" + Date.now()),
             "path": path !== undefined ? path : (current.path || ""),
-            "search": search !== undefined ? search : (current.search || "")
+            "search": search !== undefined ? search : (current.search || ""),
+            "filters": filters !== undefined ? filters : (current.filters !== undefined ? current.filters : [])
         };
         openTabs = tabs;
     }
@@ -890,13 +956,15 @@ QtObject {
         var tabs = openTabs.slice();
         var item = tabs.splice(from, 1)[0];
         tabs.splice(to, 0, item);
+        // Store the new order before touching activeTabIndex so its change
+        // handler reads the tab that actually lives at the new index.
+        openTabs = tabs;
         if (activeTabIndex === from)
             activeTabIndex = to;
         else if (from < activeTabIndex && to >= activeTabIndex)
             activeTabIndex--;
         else if (from > activeTabIndex && to <= activeTabIndex)
             activeTabIndex++;
-        openTabs = tabs;
     }
 
     function addStartupTab(path) {

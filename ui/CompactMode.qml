@@ -15,7 +15,7 @@ Item {
     // the keys belong.
     signal interacted()
 
-    readonly property int gap: Math.max(4, Math.round(Theme.spacing * 0.6))
+    readonly property int gap: Config.compactSpacing
     readonly property real scale: Config.viewScale
     readonly property int iconWidth: Math.round(Theme.iconSize * 0.62 * scale)
     readonly property int fontSize: Math.round(Config.compactFontSize * scale)
@@ -31,7 +31,7 @@ Item {
     readonly property var nameInfo: measure.measure(Fs.visible)
     readonly property int nameWidth: nameInfo.width
 
-    readonly property int rowHeight: Math.max(22, Math.round((Theme.rowHeight - 6) * scale))
+    readonly property int rowHeight: Math.max(22, Math.round((Theme.rowHeight - 6) * scale)) + gap
 
     // Columns are filled from top to bottom, the next column starts when a
     // column is full.
@@ -354,11 +354,26 @@ Item {
                     if (md) {
                         var text = "";
                         if (typeof md.data === "function")
-                            text = md.data("text/plain") || "";
+                            text = md.data("text/uri-list") || md.data("text/plain") || "";
+                        else if (md["text/uri-list"])
+                            text = md["text/uri-list"] || "";
                         else if (md["text/plain"])
                             text = md["text/plain"] || "";
                         if (text)
-                            paths = text.split("\n").filter(function (p) { return p.length > 0; });
+                            paths = text.split("\n")
+                                .map(function (p) { return p.replace(/\r+$/, ""); })
+                                .filter(function (p) { return p.length > 0; })
+                                .map(function (p) {
+                                    if (p.indexOf("file://") !== 0)
+                                        return p;
+                                    var uri = p.substring(7);
+                                    var slash = uri.indexOf("/");
+                                    if (slash < 0)
+                                        return "";
+                                    try { return decodeURIComponent(uri.substring(slash)); }
+                                    catch (e) { return uri.substring(slash); }
+                                })
+                                .filter(function (p) { return p.length > 0; });
                     }
                     var copy = !!(drop.modifiers & Qt.ControlModifier);
                     Fs.dropOnTarget(paths, modelData.path, copy);
@@ -375,11 +390,15 @@ Item {
                 // Drag is left-button only so right-click always fires
                 // onClicked and opens the context menu.
                 property int pressButton: Qt.NoButton
-                onPressed: pressButton = mouse.button
+                property real pressX: 0
+                property real pressY: 0
+                onPressed: (mouse) => { pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button }
                 onReleased: pressButton = Qt.NoButton
                 Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
+                    && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
                 Drag.mimeData: {
                     "text/plain": Fs.selected.join("\n"),
+                    "text/uri-list": Fs.selected.map(Format.fileUrl).join("\n"),
                     "application/x-batik-files": Fs.selected
                 }
                 Drag.dragType: Drag.Automatic

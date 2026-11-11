@@ -15,6 +15,7 @@ Item {
     signal interacted()
 
     readonly property real scale: Config.viewScale
+    readonly property int gap: Config.detailsSpacing
     readonly property int rowHeight: Math.max(Math.round((Theme.rowHeight + 6) * scale), 40)
     readonly property int iconWidth: Math.round(Theme.iconSize * 0.85 * scale)
     readonly property int fontSize: Math.round(Config.detailsFontSize * scale)
@@ -304,7 +305,7 @@ Item {
                     anchors.leftMargin: I18n.rtl ? 20 : 0
                     anchors.rightMargin: I18n.rtl ? 0 : 20
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 12
+                    spacing: gap
                     LayoutMirroring.enabled: I18n.rtl
 
                     Repeater {
@@ -328,7 +329,7 @@ Item {
                                 color: Config.sortKey === mode.sortKeyForColumn(modelData.key)
                                        ? Theme.textDim : Theme.textFaint
                                 font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                horizontalAlignment: I18n.rtl ? Text.AlignLeft : Text.AlignRight
+                                horizontalAlignment: I18n.alignment
                             }
 
                             MouseArea {
@@ -355,7 +356,24 @@ Item {
         flickableDirection: Config.detailsScrollDirection === "horizontal"
             ? Flickable.HorizontalFlick : Flickable.VerticalFlick
         contentWidth: Math.max(width, mode.minimumContentWidth)
-        spacing: 1
+        spacing: gap
+
+        WheelHandler {
+            onWheel: (event) => {
+                var delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x
+                    : event.angleDelta.y));
+                if (delta === 0)
+                    return;
+                var deltaX = event.pixelDelta.x !== 0 ? event.pixelDelta.x
+                    : (event.angleDelta.x !== 0 ? event.angleDelta.x : 0);
+                var deltaY = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : 0);
+                if (mode.scrollWheel(deltaX, deltaY))
+                    event.accepted = true;
+            }
+        }
 
         delegate: Rectangle {
             id: row
@@ -395,7 +413,7 @@ Item {
                 anchors.leftMargin: I18n.rtl ? 14 : 10
                 anchors.rightMargin: I18n.rtl ? 10 : 14
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 1
+                spacing: gap
 
                 Text {
                     width: parent.width
@@ -425,7 +443,7 @@ Item {
                 anchors.leftMargin: I18n.rtl ? 20 : 0
                 anchors.rightMargin: I18n.rtl ? 0 : 20
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
+                spacing: gap
                 LayoutMirroring.enabled: I18n.rtl
 
                 Repeater {
@@ -435,7 +453,7 @@ Item {
                             required property var modelData
                             required property int index
                             width: mode.columnWidths[index]
-                            horizontalAlignment: I18n.rtl ? Text.AlignLeft : Text.AlignRight
+                            horizontalAlignment: I18n.alignment
                             text: mode.columnValue(modelData.key, row.modelData)
                             color: row.selected ? Theme.selectionText : Theme.textDim
                             font.pixelSize: mode.fontSize
@@ -465,11 +483,26 @@ Item {
                     if (md) {
                         var text = "";
                         if (typeof md.data === "function")
-                            text = md.data("text/plain") || "";
+                            text = md.data("text/uri-list") || md.data("text/plain") || "";
+                        else if (md["text/uri-list"])
+                            text = md["text/uri-list"] || "";
                         else if (md["text/plain"])
                             text = md["text/plain"] || "";
                         if (text)
-                            paths = text.split("\n").filter(function (p) { return p.length > 0; });
+                            paths = text.split("\n")
+                                .map(function (p) { return p.replace(/\r+$/, ""); })
+                                .filter(function (p) { return p.length > 0; })
+                                .map(function (p) {
+                                    if (p.indexOf("file://") !== 0)
+                                        return p;
+                                    var uri = p.substring(7);
+                                    var slash = uri.indexOf("/");
+                                    if (slash < 0)
+                                        return "";
+                                    try { return decodeURIComponent(uri.substring(slash)); }
+                                    catch (e) { return uri.substring(slash); }
+                                })
+                                .filter(function (p) { return p.length > 0; });
                     }
                     var copy = !!(drop.modifiers & Qt.ControlModifier);
                     Fs.dropOnTarget(paths, modelData.path, copy);
@@ -486,11 +519,15 @@ Item {
                 // Drag is left-button only so right-click always fires
                 // onClicked and opens the context menu.
                 property int pressButton: Qt.NoButton
-                onPressed: pressButton = mouse.button
+                property real pressX: 0
+                property real pressY: 0
+                onPressed: (mouse) => { pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button }
                 onReleased: pressButton = Qt.NoButton
                 Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
+                    && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
                 Drag.mimeData: {
                     "text/plain": Fs.selected.join("\n"),
+                    "text/uri-list": Fs.selected.map(Format.fileUrl).join("\n"),
                     "application/x-batik-files": Fs.selected
                 }
                 Drag.dragType: Drag.Automatic
