@@ -245,9 +245,11 @@ Item {
         // Ctrl + wheel changes the size of the entries.
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
-                var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
+                // The helper knows whether the system scrolls the other way
+                // round, a positive step is a wheel that was turned up.
+                var delta = Scroll.axisDelta(event, "y");
                 if (delta === 0)
                     return;
                 mode.zoom(delta);

@@ -21,7 +21,7 @@ Item {
     // thumbnail size setting also sets a minimum tile size so larger thumbnails
     // are actually shown larger on screen.
     readonly property real iconScale: Config.gridScale
-    readonly property int baseTileWidth: Math.max(108, Math.round(Math.max(Theme.iconSize * 3.1, Config.thumbnailSize * 0.42) * scale * iconScale))
+    readonly property int baseTileWidth: Math.max(64, Math.round(Math.max(Theme.iconSize * 3.4, Config.thumbnailSize * 0.42) * scale * iconScale))
 
     readonly property real textScale: scale * iconScale
 
@@ -54,13 +54,11 @@ Item {
         return Scroll.flick(grid, Config.gridScrollDirection === "horizontal", event);
     }
 
-    // Ctrl + wheel changes the size of the tiles and the resolution of the
-    // thumbnails.
+    // Ctrl + wheel changes the size of the tiles.
     function zoom(delta) {
-        var scale = Config.gridScale + (delta > 0 ? 0.1 : -0.1);
+        // The zoom of the grid, it is kept in the settings.
+        var scale = Config.gridScale + (delta > 0 ? 0.15 : -0.15);
         Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
-        var size = Config.thumbnailSize + (delta > 0 ? 32 : -32);
-        Config.thumbnailSize = Math.max(32, Math.min(1024, size));
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -274,9 +272,12 @@ Item {
         // Ctrl + wheel changes the size of the tiles.
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
-                var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
+                // The helper knows how far the wheel was turned and whether
+                // the system scrolls the other way round, a positive step is
+                // a wheel that was turned up.
+                var delta = Scroll.axisDelta(event, "y");
                 if (delta === 0)
                     return;
                 mode.zoom(delta);
