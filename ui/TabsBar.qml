@@ -72,9 +72,13 @@ Item {
                     width: tabWidth - 3
                     height: Math.round(Theme.toolbarSize * 0.72)
                     radius: Theme.radiusSmall
-                    color: active ? Theme.surface : (tabMouse.containsMouse ? Theme.surfaceHover : "transparent")
-                    border.width: active ? 1 : 0
-                    border.color: Theme.border
+                    // Every tab is a box. The active one is filled and has
+                    // the accent colour, the other ones are dimmer and get
+                    // brighter when the pointer is over them.
+                    color: active ? Theme.surface
+                        : (tabMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceAlt)
+                    border.width: 1
+                    border.color: active ? Theme.accent : Theme.border
 
                     Text {
                         anchors.left: parent.left
