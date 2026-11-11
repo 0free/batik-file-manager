@@ -898,14 +898,40 @@ QtObject {
         });
     }
 
-    // Open paths with an application that the user picked.
-    function openWith(app, paths) {
+    // Open paths with an application that the user picked. The application
+    // is either the object of the list of "open with" or a command line. When
+    // "always" is true the application also becomes the default of the kind
+    // of the file, so that it opens the next files of that kind too.
+    function openWith(app, paths, always) {
         if (!app || !paths || paths.length === 0)
             return;
-        Helper.exec(["openwith", app].concat(paths), function (res) {
-            if (!res || !res.ok)
-                error(res && res.error ? res.error : "could not open with the application");
-        });
+        var list = [];
+        for (var i = 0; i < paths.length; i++)
+            list.push(paths[i]);
+        var command = (typeof app === "string") ? app
+            : (app.exec ? app.exec : "");
+        if (!command) {
+            error(I18n.t("openWith.failed"));
+            return;
+        }
+        var launch = function () {
+            Helper.exec(["openwith", command].concat(list), function (res) {
+                if (!res || !res.ok)
+                    error(res && res.error ? res.error : I18n.t("openWith.failed"));
+            });
+        };
+        // The default of the kind of file is set before the file is opened,
+        // the application of the list has an id, a command line has none.
+        if (always && typeof app !== "string" && app.id) {
+            Helper.exec(["setdefault", app.id, list[0]], function (res) {
+                if (res && res.ok)
+                    launch();
+                else
+                    error(res && res.error ? res.error : I18n.t("openWith.failed"));
+            });
+            return;
+        }
+        launch();
     }
 
     // -------------------------------------------------------------- totals

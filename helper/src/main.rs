@@ -16,16 +16,17 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod apps;
 mod media;
 mod theme;
 
 // ---------------------------------------------------------------- json utils
 
-fn json_escape(s: &str) -> String {
+pub(crate) fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
         match c {
@@ -43,11 +44,11 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-fn jstr(s: &str) -> String {
+pub(crate) fn jstr(s: &str) -> String {
     format!("\"{}\"", json_escape(s))
 }
 
-fn jbool(b: bool) -> String {
+pub(crate) fn jbool(b: bool) -> String {
     if b {
         "true".into()
     } else {
@@ -1384,6 +1385,24 @@ fn cmd_open(target: &str) -> Result<String, String> {
         return Err(format!("{} does not exist", path.display()));
     }
 
+    // An application that the user set as the default for this kind of file
+    // opens it, the desktop is only asked when there is no such default.
+    if let Some(exec) = apps::default_command_for(&path) {
+        let paths = vec![path.to_string_lossy().to_string()];
+        match apps::run_exec(&exec, &paths) {
+            Ok(()) => {
+                return Ok(format!(
+                    "{{\"ok\":true,\"opened\":{}}}",
+                    jstr(&path.to_string_lossy())
+                ));
+            }
+            Err(_) => {
+                // The default application is gone or broken, the desktop
+                // takes over.
+            }
+        }
+    }
+
     // Executable files are run directly instead of being handed to xdg-open,
     // which would offer to "open with" or save them.
     if let Ok(md) = fs::metadata(&path) {
@@ -1455,105 +1474,6 @@ fn cmd_edit(target: &str) -> Result<String, String> {
     ))
 }
 
-/// The applications of the desktop: the .desktop files of the XDG data
-/// directories, sorted by name. Entries that are hidden or that have neither
-/// a name nor a command are skipped.
-fn cmd_apps() -> Result<String, String> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    dirs.push(xdg_dir("XDG_DATA_HOME", ".local/share").join("applications"));
-    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
-    if data_dirs.trim().is_empty() {
-        dirs.push(PathBuf::from("/usr/local/share/applications"));
-        dirs.push(PathBuf::from("/usr/share/applications"));
-    } else {
-        for dir in data_dirs.split(':') {
-            if dir.is_empty() {
-                continue;
-            }
-            dirs.push(PathBuf::from(dir).join("applications"));
-        }
-    }
-    let mut apps: Vec<(String, String)> = Vec::new();
-    let mut seen: BTreeMap<String, ()> = BTreeMap::new();
-    for dir in &dirs {
-        let entries = match fs::read_dir(dir) {
-            Ok(entries) => entries,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path
-                .extension()
-                .map(|ext| ext != "desktop")
-                .unwrap_or(true)
-            {
-                continue;
-            }
-            let (name, exec) = match parse_desktop(&path) {
-                Some(pair) => pair,
-                None => continue,
-            };
-            if seen.insert(name.to_lowercase(), ()).is_some() {
-                continue;
-            }
-            apps.push((name, exec));
-        }
-    }
-    apps.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-    let items: Vec<String> = apps
-        .iter()
-        .map(|(name, exec)| format!("{{\"name\":{},\"exec\":{}}}", jstr(name), jstr(exec)))
-        .collect();
-    Ok(format!("{{\"ok\":true,\"apps\":[{}]}}", items.join(",")))
-}
-
-/// Name and command of the desktop entry of a .desktop file, None when the
-/// entry is hidden, has no name or has no command.
-fn parse_desktop(path: &Path) -> Option<(String, String)> {
-    let text = fs::read_to_string(path).ok()?;
-    let mut name = String::new();
-    let mut exec = String::new();
-    let mut hidden = false;
-    let mut in_entry = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed == "[Desktop Entry]" {
-            in_entry = true;
-            continue;
-        }
-        if trimmed.starts_with('[') {
-            if in_entry {
-                break;
-            }
-            continue;
-        }
-        if !in_entry {
-            continue;
-        }
-        if let Some(value) = trimmed.strip_prefix("Name=") {
-            if name.is_empty() {
-                name = value.trim().to_string();
-            }
-        } else if let Some(value) = trimmed.strip_prefix("Exec=") {
-            if exec.is_empty() {
-                exec = value.trim().to_string();
-            }
-        } else if let Some(value) = trimmed.strip_prefix("NoDisplay=") {
-            if value.trim() == "true" {
-                hidden = true;
-            }
-        } else if let Some(value) = trimmed.strip_prefix("Hidden=") {
-            if value.trim() == "true" {
-                hidden = true;
-            }
-        }
-    }
-    if hidden || name.is_empty() || exec.is_empty() {
-        return None;
-    }
-    Some((name, exec))
-}
-
 /// Open paths with an application of the user's choice. The command is the
 /// Exec line of a .desktop file. Field codes (%f %F %u %U %%) are expanded
 /// into explicit arguments and the process is spawned directly — the string
@@ -1569,85 +1489,10 @@ fn cmd_openwith(template: &str, paths: &[String]) -> Result<String, String> {
         }
     }
 
-    // Tokenize the Exec template, respecting single and double quotes, and
-    // expand field codes into separate argv entries. Whitespace outside of
-    // quotes separates arguments; nothing is ever interpreted by a shell.
-    let mut argv: Vec<String> = Vec::new();
-    let mut cur: String = String::new();
-    let mut chars = template.chars().peekable();
-    let mut in_sq = false;
-    let mut in_dq = false;
-
-    let flush = |cur: &mut String, argv: &mut Vec<String>| {
-        if !cur.is_empty() {
-            argv.push(std::mem::take(cur));
-        }
-    };
-
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' if !in_dq => {
-                in_sq = !in_sq;
-                if !in_sq {
-                    cur.push('\'');
-                }
-            }
-            '"' if !in_sq => {
-                in_dq = !in_dq;
-                if !in_dq {
-                    cur.push('"');
-                }
-            }
-            '\\' if in_dq => {
-                if let Some(n) = chars.next() {
-                    cur.push(n);
-                }
-            }
-            ' ' | '\t' if !in_sq && !in_dq => {
-                flush(&mut cur, &mut argv);
-            }
-            '%' if !in_sq && !in_dq => {
-                // A field code terminates the current literal token so the
-                // expanded path(s) become their own argument(s).
-                flush(&mut cur, &mut argv);
-                if let Some(&code) = chars.peek() {
-                    chars.next();
-                    match code {
-                        'f' | 'u' => {
-                            if let Some(p) = paths.first() {
-                                argv.push(p.clone());
-                            }
-                        }
-                        'F' | 'U' => {
-                            for p in paths {
-                                argv.push(p.clone());
-                            }
-                        }
-                        '%' => cur.push('%'),
-                        // %n %N %i %k %c are not path-related; ignore them.
-                        _ => {}
-                    }
-                }
-            }
-            _ => cur.push(c),
-        }
-    }
-    flush(&mut cur, &mut argv);
-
-    if argv.is_empty() {
-        return Err("openwith command is empty".into());
-    }
-
-    let prog = argv.remove(0);
-    let mut cmd = Command::new(prog.as_str());
-    for arg in argv {
-        cmd.arg(arg);
-    }
-    cmd.stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("{}: {}", prog, e))?;
+    // The command line of the desktop entry is split into words, the quotes
+    // only group them, and the field codes are replaced by the paths.
+    // Nothing is ever interpreted by a shell.
+    apps::run_exec(template, paths)?;
 
     Ok(format!(
         "{{\"ok\":true,\"command\":{}}}",
@@ -2293,7 +2138,14 @@ fn main() {
                 cmd_openwith(&rest[0], &rest[1..])
             }
         }
-        "apps" => cmd_apps(),
+        "apps" => apps::cmd_apps(rest.first().map(|s| s.as_str())),
+        "setdefault" => {
+            if rest.len() < 2 {
+                Err("setdefault requires <application> <path>".into())
+            } else {
+                apps::cmd_setdefault(&rest[0], &rest[1..])
+            }
+        }
         "config" => match rest.first().map(|s| s.as_str()) {
             Some("get") => cmd_config_get(rest.get(1).map(|s| s.as_str())),
             Some("set") => {

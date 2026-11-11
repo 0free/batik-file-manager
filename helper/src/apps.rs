@@ -1,0 +1,653 @@
+// The applications of the desktop and the file type associations.
+//
+// The chooser of "open with" lists the desktop entries of the session. The
+// application that the user picks can be used for this file only, or it can
+// become the default of the kind of file. The default is written to the file
+// of the desktop (~/.config/mimeapps.list), so that the other programs of
+// the session use it too, and to the file of batik
+// (~/.config/batik/associations.list), which batik reads when it opens a
+// file.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::{jbool, jstr};
+
+// ------------------------------------------------------------------ desktop
+
+/// A desktop entry of the session.
+pub struct AppEntry {
+    /// The name of the file of the entry, "firefox.desktop".
+    pub id: String,
+    /// The name that is shown to the user.
+    pub name: String,
+    /// The command line of the entry.
+    pub exec: String,
+    /// The name of the icon of the entry.
+    pub icon: String,
+    /// The mime types the entry can open.
+    pub mime: Vec<String>,
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+fn xdg_data_home() -> PathBuf {
+    match env::var("XDG_DATA_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home().join(".local/share"),
+    }
+}
+
+fn xdg_config_home() -> PathBuf {
+    match env::var("XDG_CONFIG_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home().join(".config"),
+    }
+}
+
+/// The directories that hold the desktop entries, the ones of the user come
+/// first, they win over the ones of the system.
+fn desktop_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![xdg_data_home().join("applications")];
+    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
+    if data_dirs.trim().is_empty() {
+        dirs.push(PathBuf::from("/usr/local/share/applications"));
+        dirs.push(PathBuf::from("/usr/share/applications"));
+    } else {
+        for dir in data_dirs.split(':') {
+            if dir.is_empty() {
+                continue;
+            }
+            dirs.push(PathBuf::from(dir).join("applications"));
+        }
+    }
+    dirs
+}
+
+/// The entries of a desktop file. None when the entry is hidden, has no
+/// name, has no command or is only a link.
+fn parse_desktop(path: &Path) -> Option<AppEntry> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut name = String::new();
+    let mut exec = String::new();
+    let mut icon = String::new();
+    let mut mime: Vec<String> = Vec::new();
+    let mut kind = String::new();
+    let mut hidden = false;
+    let mut no_display = false;
+    let mut in_entry = false;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_entry {
+                break;
+            }
+            in_entry = trimmed == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let (key, value) = match trimmed.split_once('=') {
+            Some(pair) => pair,
+            None => continue,
+        };
+        match key {
+            "Name" => {
+                if name.is_empty() {
+                    name = value.to_string();
+                }
+            }
+            "Exec" => {
+                if exec.is_empty() {
+                    exec = value.to_string();
+                }
+            }
+            "Icon" => {
+                if icon.is_empty() {
+                    icon = value.to_string();
+                }
+            }
+            "Type" => kind = value.trim().to_string(),
+            "Hidden" => hidden = value.trim() == "true",
+            "NoDisplay" => no_display = value.trim() == "true",
+            "MimeType" => {
+                for part in value.split(';') {
+                    let part = part.trim();
+                    if !part.is_empty() {
+                        mime.push(part.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if hidden || no_display {
+        return None;
+    }
+    // A link has a url instead of a command, it cannot open a file.
+    if kind == "Link" {
+        return None;
+    }
+    if name.is_empty() || exec.is_empty() {
+        return None;
+    }
+    let id = path.file_name()?.to_string_lossy().to_string();
+    Some(AppEntry {
+        id,
+        name,
+        exec,
+        icon,
+        mime,
+    })
+}
+
+/// Every application of the session, by name and without duplicates.
+pub fn collect_apps() -> Vec<AppEntry> {
+    let mut apps: Vec<AppEntry> = Vec::new();
+    let mut seen: BTreeMap<String, ()> = BTreeMap::new();
+    for dir in desktop_dirs() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path
+                .extension()
+                .map(|ext| ext != "desktop")
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let app = match parse_desktop(&path) {
+                Some(app) => app,
+                None => continue,
+            };
+            if seen.insert(app.name.to_lowercase(), ()).is_some() {
+                continue;
+            }
+            apps.push(app);
+        }
+    }
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps
+}
+
+/// The entry with this id, None when it is not installed.
+pub fn find_app_by_id(id: &str) -> Option<AppEntry> {
+    if id.is_empty() || id.contains('/') || id.contains("..") {
+        return None;
+    }
+    for dir in desktop_dirs() {
+        let path = dir.join(id);
+        if path.is_file() {
+            if let Some(app) = parse_desktop(&path) {
+                return Some(app);
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------- mime type
+
+/// The extension of a path in lower case, without the dot.
+fn extension_of(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// The files of the mime database of the session.
+fn mime_db_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut push = |dir: PathBuf| files.push(dir.join("mime").join("globs2"));
+    push(xdg_data_home());
+    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
+    if data_dirs.trim().is_empty() {
+        push(PathBuf::from("/usr/local/share"));
+        push(PathBuf::from("/usr/share"));
+    } else {
+        for dir in data_dirs.split(':') {
+            if !dir.is_empty() {
+                push(PathBuf::from(dir));
+            }
+        }
+    }
+    files
+}
+
+/// The mime type of a file extension, None when the database does not know
+/// it. The database holds lines of "weight:mime-type:glob", the weight
+/// decides which of several types wins.
+pub fn mime_type_for(ext: &str) -> Option<String> {
+    if ext.is_empty() {
+        return None;
+    }
+    let needle = format!("*.{}", ext);
+    let mut best: Option<(u32, String)> = None;
+    for file in mime_db_files() {
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        for line in text.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut parts = line.splitn(3, ':');
+            let weight = match parts.next().and_then(|w| w.trim().parse::<u32>().ok()) {
+                Some(weight) => weight,
+                None => continue,
+            };
+            let mime = match parts.next() {
+                Some(mime) => mime.trim().to_string(),
+                None => continue,
+            };
+            let globs = match parts.next() {
+                Some(globs) => globs,
+                None => continue,
+            };
+            for pattern in globs.split(',') {
+                if pattern.trim() != needle {
+                    continue;
+                }
+                let better = match &best {
+                    Some((weight_best, _)) => weight > *weight_best,
+                    None => true,
+                };
+                if better {
+                    best = Some((weight, mime.clone()));
+                }
+            }
+        }
+    }
+    best.map(|(_, mime)| mime)
+}
+
+/// True when the application can open this kind of file.
+fn app_matches_mime(app: &AppEntry, mime: &str) -> bool {
+    if mime.is_empty() {
+        return false;
+    }
+    let major = mime.split('/').next().unwrap_or("");
+    app.mime.iter().any(|entry| {
+        let entry = entry.trim();
+        entry == mime || (entry.ends_with("/*") && &entry[..entry.len() - 1] == major)
+    })
+}
+
+// ------------------------------------------------------------- ini files
+
+/// The keys of a section of an ini file.
+fn read_ini(path: &Path, section: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(_) => return map,
+    };
+    let header = format!("[{}]", section);
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_section = trimmed == header;
+            continue;
+        }
+        if !in_section || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = trimmed.split_once('=') {
+            map.insert(key.trim().to_string(), value.trim().to_string());
+        }
+    }
+    map
+}
+
+/// Write a file, the old one is kept until the new one is complete.
+fn write_file(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
+}
+
+/// Set a key in a section of an ini file, the other lines are kept.
+fn write_ini_entry(path: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
+    let existing = fs::read_to_string(path).unwrap_or_default();
+    let mut lines: Vec<String> = existing.lines().map(|line| line.to_string()).collect();
+    let header = format!("[{}]", section);
+    let mut in_section = false;
+    let mut section_end = lines.len();
+    let mut replaced = false;
+
+    for i in 0..lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed.starts_with('[') {
+            if in_section {
+                section_end = i;
+                break;
+            }
+            in_section = trimmed == header;
+            continue;
+        }
+        if !in_section || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((name, _)) = trimmed.split_once('=') {
+            if name.trim() == key {
+                lines[i] = format!("{}={}", key, value);
+                replaced = true;
+            }
+        }
+    }
+
+    if in_section {
+        if !replaced {
+            lines.insert(section_end, format!("{}={}", key, value));
+        }
+    } else {
+        if let Some(last) = lines.last() {
+            if !last.trim().is_empty() {
+                lines.push(String::new());
+            }
+        }
+        lines.push(header);
+        lines.push(format!("{}={}", key, value));
+    }
+
+    write_file(path, &format!("{}\n", lines.join("\n")))
+}
+
+// ---------------------------------------------------------- associations
+
+/// The file of batik with the default application of a kind of file.
+fn associations_path() -> PathBuf {
+    xdg_config_home().join("batik").join("associations.list")
+}
+
+/// The file of the desktop with the default application of a kind of file.
+fn mimeapps_path() -> PathBuf {
+    xdg_config_home().join("mimeapps.list")
+}
+
+/// The application that opens this kind of file, None when the user did not
+/// pick one.
+pub fn default_app_for(ext: &str, mime: Option<&str>) -> Option<String> {
+    if !ext.is_empty() {
+        let map = read_ini(&associations_path(), "Default Applications");
+        if let Some(id) = map.get(ext) {
+            if !id.is_empty() {
+                return Some(id.clone());
+            }
+        }
+    }
+    if let Some(mime) = mime {
+        let map = read_ini(&mimeapps_path(), "Default Applications");
+        if let Some(value) = map.get(mime) {
+            let first = value.split(';').next().unwrap_or("").trim();
+            if !first.is_empty() {
+                return Some(first.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The command that opens this file, None when the user did not set a
+/// default for its kind.
+pub fn default_command_for(path: &Path) -> Option<String> {
+    let ext = extension_of(&path.to_string_lossy());
+    if ext.is_empty() {
+        return None;
+    }
+    let mime = mime_type_for(&ext);
+    let id = default_app_for(&ext, mime.as_deref())?;
+    find_app_by_id(&id).map(|app| app.exec)
+}
+
+// ------------------------------------------------------------- the command
+
+/// Split the command line of a desktop entry into the words of a command.
+/// The quotes only group the words, they are not part of them. The field
+/// codes are replaced by the paths, when the line has none the paths are
+/// added at the end.
+pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    let mut argv: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut chars = template.chars().peekable();
+    let mut in_sq = false;
+    let mut in_dq = false;
+    let mut used_field = false;
+
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !in_dq => in_sq = !in_sq,
+            '"' if !in_sq => in_dq = !in_dq,
+            '\\' if !in_sq => {
+                if let Some(next) = chars.next() {
+                    cur.push(next);
+                }
+            }
+            ' ' | '\t' if !in_sq && !in_dq => {
+                if !cur.is_empty() {
+                    argv.push(std::mem::take(&mut cur));
+                }
+            }
+            '%' if !in_sq && !in_dq => {
+                // Two percent signs are one percent sign.
+                if chars.peek() == Some(&'%') {
+                    chars.next();
+                    cur.push('%');
+                    continue;
+                }
+                // A field code stands for the files, it is put into the word
+                // it stands in, the way the desktop does it.
+                let code = chars
+                    .next()
+                    .ok_or_else(|| "the command ends with a %".to_string())?;
+                match code {
+                    'f' | 'u' => {
+                        used_field = true;
+                        if let Some(path) = paths.first() {
+                            if cur.is_empty() {
+                                argv.push(path.clone());
+                            } else {
+                                cur.push_str(path);
+                            }
+                        }
+                    }
+                    'F' | 'U' => {
+                        used_field = true;
+                        for path in paths {
+                            if cur.is_empty() {
+                                argv.push(path.clone());
+                            } else {
+                                if !cur.ends_with(' ') {
+                                    cur.push(' ');
+                                }
+                                cur.push_str(path);
+                            }
+                        }
+                    }
+                    // The other codes stand for the icon, the name or the
+                    // folder of the file, they are not paths.
+                    'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k' | 'v' | 'm' => {}
+                    _ => {}
+                }
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        argv.push(cur);
+    }
+    if argv.is_empty() {
+        return Err("the command is empty".into());
+    }
+    if !used_field {
+        // The entry does not ask for the file, it is passed anyway.
+        for path in paths {
+            argv.push(path.clone());
+        }
+    }
+    Ok(argv)
+}
+
+/// Run the command of a desktop entry with the paths.
+pub fn run_exec(template: &str, paths: &[String]) -> Result<(), String> {
+    let mut argv = split_exec(template, paths)?;
+    let program = argv.remove(0);
+    let mut command = Command::new(program.as_str());
+    for argument in argv {
+        command.arg(argument);
+    }
+    command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{}: {}", program, e))
+}
+
+// -------------------------------------------------------------- the command
+
+/// The list of the applications of the session. When a path is given, the
+/// applications that can open it come first and the default of its kind is
+/// named.
+pub fn cmd_apps(path: Option<&str>) -> Result<String, String> {
+    let mut apps = collect_apps();
+    let (ext, mime) = match path {
+        Some(path) => {
+            let ext = extension_of(path);
+            let mime = mime_type_for(&ext);
+            (ext, mime)
+        }
+        None => (String::new(), None),
+    };
+
+    if let Some(mime) = &mime {
+        apps.sort_by(|a, b| {
+            let first = app_matches_mime(b, mime) as i32;
+            let second = app_matches_mime(a, mime) as i32;
+            first
+                .cmp(&second)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+    }
+
+    let default = default_app_for(&ext, mime.as_deref()).unwrap_or_default();
+    let items: Vec<String> = apps
+        .iter()
+        .map(|app| {
+            format!(
+                "{{\"id\":{},\"name\":{},\"exec\":{},\"icon\":{},\"match\":{}}}",
+                jstr(&app.id),
+                jstr(&app.name),
+                jstr(&app.exec),
+                jstr(&app.icon),
+                jbool(app_matches_mime(app, mime.as_deref().unwrap_or("")))
+            )
+        })
+        .collect();
+
+    Ok(format!(
+        "{{\"ok\":true,\"mime\":{},\"default\":{},\"apps\":[{}]}}",
+        match &mime {
+            Some(mime) => jstr(mime),
+            None => "null".into(),
+        },
+        jstr(&default),
+        items.join(",")
+    ))
+}
+
+/// Make an application the default of the kind of the given file.
+pub fn cmd_setdefault(id: &str, paths: &[String]) -> Result<String, String> {
+    let id = id.trim();
+    if id.is_empty() || id.contains('/') || id.contains("..") || !id.ends_with(".desktop") {
+        return Err("the name of the application is not valid".into());
+    }
+    let path = paths
+        .first()
+        .ok_or_else(|| "setdefault requires a path".to_string())?;
+    let ext = extension_of(path);
+    if ext.is_empty() {
+        return Err("the file has no extension, no default can be set for it".into());
+    }
+    if find_app_by_id(id).is_none() {
+        return Err(format!("{} is not installed", id));
+    }
+    let mime = mime_type_for(&ext);
+
+    // The file of batik, it is read when batik opens a file.
+    write_ini_entry(&associations_path(), "Default Applications", &ext, id)?;
+    if let Some(mime) = &mime {
+        // The file of the desktop, the other programs of the session open
+        // the files with the same application.
+        write_ini_entry(&mimeapps_path(), "Default Applications", mime, id)?;
+    }
+
+    Ok(format!(
+        "{{\"ok\":true,\"id\":{},\"mime\":{}}}",
+        jstr(id),
+        match &mime {
+            Some(mime) => jstr(mime),
+            None => "null".into(),
+        }
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_exec;
+
+    fn split(template: &str) -> Vec<String> {
+        let paths = vec!["/tmp/a b.txt".to_string()];
+        split_exec(template, &paths).unwrap()
+    }
+
+    #[test]
+    fn the_quotes_only_group_the_words() {
+        assert_eq!(
+            split("app --title=\"My File\""),
+            vec!["app", "--title=My File", "/tmp/a b.txt"]
+        );
+        assert_eq!(split("app 'one two'"), vec!["app", "one two", "/tmp/a b.txt"]);
+    }
+
+    #[test]
+    fn the_field_code_becomes_the_path() {
+        assert_eq!(split("app %f"), vec!["app", "/tmp/a b.txt"]);
+        assert_eq!(split("app %F"), vec!["app", "/tmp/a b.txt"]);
+        assert_eq!(split("app --file=%u"), vec!["app", "--file=/tmp/a b.txt"]);
+    }
+
+    #[test]
+    fn a_command_without_a_field_code_gets_the_path() {
+        assert_eq!(split("app"), vec!["app", "/tmp/a b.txt"]);
+    }
+
+    #[test]
+    fn the_percent_sign_is_kept() {
+        assert_eq!(split("app 100%% %f"), vec!["app", "100%", "/tmp/a b.txt"]);
+    }
+
+    #[test]
+    fn an_empty_command_is_refused() {
+        let paths = vec!["/tmp/a".to_string()];
+        assert!(split_exec("   ", &paths).is_err());
+    }
+}

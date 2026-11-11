@@ -202,13 +202,68 @@ QtObject {
 
     // The applications of the desktop, loaded for the "open with" chooser.
     property var applications: []
+    // The kind of file of the last application list, "application/pdf" and
+    // the like. It is empty when the file has no known kind.
+    property string applicationMime: ""
+    // The application that opens this kind of file by default, its id is the
+    // name of the file of the desktop entry, "chromium.desktop".
+    property string defaultApplication: ""
 
-    function loadApplications() {
-        Helper.exec(["apps"], function (res) {
-            if (!res || !res.ok)
+    function loadApplications(path) {
+        Helper.exec(path ? ["apps", path] : ["apps"], function (res) {
+            if (!res || !res.ok) {
+                applications = [];
                 return;
+            }
             applications = res.apps || [];
+            applicationMime = res.mime || "";
+            defaultApplication = res.default || "";
+            loadApplicationIcons();
         });
+    }
+
+    // The icons of the applications are looked up in the icon theme of the
+    // desktop, they are fetched once for the whole list.
+    function loadApplicationIcons() {
+        var names = [];
+        for (var i = 0; i < applications.length; i++) {
+            var icon = applications[i] ? applications[i].icon : "";
+            if (!icon || icon.charAt(0) === "/" || names.indexOf(icon) !== -1)
+                continue;
+            names.push(icon);
+        }
+        if (names.length === 0) {
+            applications = withIconPaths(applications, {});
+            return;
+        }
+        Helper.exec(["icons"].concat(names), function (res) {
+            var map = {};
+            if (res && res.ok && res.icons)
+                map = res.icons;
+            applications = withIconPaths(applications, map);
+        });
+    }
+
+    // Give every application the path of its icon, the name of the icon is
+    // kept for the entries that have no icon at all.
+    function withIconPaths(list, map) {
+        var result = [];
+        for (var i = 0; i < list.length; i++) {
+            var app = list[i];
+            if (!app)
+                continue;
+            var path = app.icon && app.icon.charAt(0) === "/" ? app.icon
+                : (map[app.icon] || "");
+            result.push({
+                "id": app.id,
+                "name": app.name,
+                "exec": app.exec,
+                "icon": app.icon,
+                "iconPath": path,
+                "match": app.match
+            });
+        }
+        return result;
     }
 
     // Every name of the freedesktop icon theme specification that is looked

@@ -25,6 +25,8 @@ Item {
     // paths it is asked to open.
     property var openWithApp: null
     property var openWithPaths: []
+    // The text of the field that filters the list of applications.
+    property string openWithSearch: ""
 
     readonly property bool active: type.length > 0
 
@@ -190,55 +192,103 @@ Item {
             }
 
             // The application chooser of "open with".
-            Item {
+            Column {
                 width: parent.width
-                height: 260
                 visible: dialogs.type === "openwith"
+                spacing: Config.dialogSpacing
 
-                ListView {
-                    id: appList
-                    anchors.fill: parent
-                    clip: true
-                    model: System.applications
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: appList.width
-                        height: 30
-                        radius: Theme.radiusSmall
-                        color: dialogs.openWithApp === modelData.exec ? Theme.surfaceHover : "transparent"
+                AppInput {
+                    id: appSearchInput
+                    width: parent.width
+                    height: 32
+                    placeholder: I18n.t("openWith.search")
+                    onEdited: (value) => dialogs.openWithSearch = value
+                }
 
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 8
-                            anchors.right: parent.right
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name
-                            color: dialogs.openWithApp === modelData.exec ? Theme.accent : Theme.text
-                            font.pixelSize: Theme.fontSize
-                            elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
-                        }
+                Item {
+                    width: parent.width
+                    height: 230
 
-                        MouseArea {
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: dialogs.openWithApp = modelData.exec
-                            onDoubleClicked: {
-                                dialogs.openWithApp = modelData.exec;
-                                dialogs.accept();
+                    ListView {
+                        id: appList
+                        anchors.fill: parent
+                        clip: true
+                        model: dialogs.filteredApps()
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: appList.width
+                            height: 34
+                            radius: Theme.radiusSmall
+                            color: dialogs.openWithApp && dialogs.openWithApp.id === modelData.id
+                                ? Theme.surfaceHover : "transparent"
+
+                            // The icon of the application, the name and the
+                            // mark of the default of the kind of file.
+                            Row {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+                                LayoutMirroring.enabled: I18n.rtl
+
+                                Image {
+                                    id: appIcon
+                                    width: 22
+                                    height: 22
+                                    source: modelData.iconPath || ""
+                                    sourceSize.width: 44
+                                    sourceSize.height: 44
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                    asynchronous: true
+                                }
+
+                                Text {
+                                    id: appNameText
+                                    width: Math.max(0, parent.width - appIcon.width - 8
+                                        - (defaultBadge.visible ? defaultBadge.width + 8 : 0))
+                                    text: modelData.name
+                                    color: dialogs.openWithApp && dialogs.openWithApp.id === modelData.id
+                                        ? Theme.accent : Theme.text
+                                    font.pixelSize: Theme.fontSize
+                                    elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                                    horizontalAlignment: I18n.alignment
+                                }
+
+                                Text {
+                                    id: defaultBadge
+                                    visible: modelData.id === System.defaultApplication
+                                    text: I18n.t("openWith.defaultBadge")
+                                    color: Theme.textFaint
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: dialogs.openWithApp = modelData
+                                onDoubleClicked: {
+                                    dialogs.openWithApp = modelData;
+                                    dialogs.accept();
+                                }
                             }
                         }
                     }
-                }
 
-                Text {
-                    anchors.centerIn: parent
-                    visible: System.applications.length === 0
-                    text: I18n.t("openWith.noApps")
-                    color: Theme.textFaint
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
+                    Text {
+                        anchors.centerIn: parent
+                        visible: dialogs.filteredApps().length === 0
+                        text: System.applications.length === 0
+                            ? I18n.t("openWith.noApps")
+                            : I18n.t("openWith.noMatch")
+                        color: Theme.textFaint
+                        font.pixelSize: Theme.fontSizeSmall
+                        horizontalAlignment: I18n.alignment
+                    }
                 }
             }
 
@@ -443,6 +493,37 @@ Item {
                 }
 
                 Rectangle {
+                    visible: dialogs.type === "openwith"
+                    width: Math.max(96, alwaysLabel.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: alwaysMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.border
+
+                    Text {
+                        id: alwaysLabel
+                        anchors.centerIn: parent
+                        text: I18n.t("openWith.always")
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: alwaysMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!dialogs.openWithApp)
+                                return;
+                            Fs.openWith(dialogs.openWithApp, dialogs.openWithPaths, true);
+                            dialogs.close();
+                        }
+                    }
+                }
+
+                Rectangle {
                     visible: dialogs.type !== "delete" && dialogs.type !== "confirmDelete"
                     width: Math.max(96, confirmLabelText.implicitWidth + 24)
                     height: 32
@@ -467,6 +548,16 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // The list of the applications comes from the helper, the application
+    // that opens this kind of file by default is picked when it is known.
+    Connections {
+        target: System
+        function onApplicationsChanged() {
+            if (dialogs.type === "openwith")
+                dialogs.selectDefaultApp();
         }
     }
 
@@ -554,6 +645,8 @@ Item {
             return I18n.t("dialog.copy");
         case "about":
             return I18n.t("common.close");
+        case "openwith":
+            return I18n.t("openWith.open");
         case "compress":
             return I18n.t("dialog.compress");
         case "extract-to":
@@ -611,7 +704,7 @@ Item {
             break;
         case "openwith":
             if (openWithApp)
-                Fs.openWith(openWithApp, openWithPaths);
+                Fs.openWith(openWithApp, openWithPaths, false);
             else
                 ok = false;
             break;
@@ -646,6 +739,8 @@ Item {
         compressFormat = "tar.gz";
         compressLocation = "";
         compressSource = "";
+        openWithApp = null;
+        openWithSearch = "";
     }
 
     function showOverwrite(operation, paths, destination, conflicts) {
@@ -657,11 +752,49 @@ Item {
     }
 
     function showOpenWith(entry) {
-        openWithPaths = Fs.selected.length > 0 ? Fs.selected : [entry.path];
+        // The whole selection is opened when the file of the menu is part of
+        // it, otherwise only that file.
+        var paths = [];
+        if (Fs.selected.length > 0 && Fs.isSelected(entry.path))
+            paths = Fs.selected;
+        else
+            paths = [entry.path];
+        openWithPaths = paths;
         openWithApp = null;
+        openWithSearch = "";
+        appSearchInput.setValue("");
         target = entry;
         type = "openwith";
-        System.loadApplications();
+        System.loadApplications(entry.path);
+    }
+
+    // The applications of the list that match the text of the field.
+    function filteredApps() {
+        var list = System.applications || [];
+        var needle = openWithSearch.trim().toLowerCase();
+        if (needle.length === 0)
+            return list;
+        var result = [];
+        for (var i = 0; i < list.length; i++) {
+            var app = list[i];
+            if (app && app.name && app.name.toLowerCase().indexOf(needle) !== -1)
+                result.push(app);
+        }
+        return result;
+    }
+
+    // The application that opens this kind of file by default is picked as
+    // soon as the list of the applications is known.
+    function selectDefaultApp() {
+        if (openWithApp || !System.defaultApplication)
+            return;
+        var list = System.applications || [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === System.defaultApplication) {
+                openWithApp = list[i];
+                return;
+            }
+        }
     }
 
     function acceptCompress() {
