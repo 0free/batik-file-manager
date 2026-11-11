@@ -379,27 +379,29 @@ pub fn lookup_icon(name: &str, theme: &str, dark: bool) -> Option<PathBuf> {
     None
 }
 
-fn lookup_in_theme(name: &str, theme: &str, visited: &mut Vec<String>) -> Option<PathBuf> {
-    if theme.is_empty() || visited.iter().any(|seen| seen == theme) {
-        return None;
+/// Is the directory of a theme safe to look into? The entry is a directory
+/// of the theme ("places/16"), it may not leave the directory of the theme.
+fn safe_entry(entry: &str) -> bool {
+    if entry.is_empty() {
+        return false;
     }
-    visited.push(theme.to_string());
-    let dir = theme_dir(theme)?;
-    let index = Ini::read(&dir.join("index.theme"));
+    for part in entry.split(['/', '\\']) {
+        if part.is_empty() || part == "." || part == ".." {
+            return false;
+        }
+    }
+    true
+}
+
+/// Look up an icon in the directories of a theme. The size of the directory
+/// decides which of the sizes of a theme is used, the one that is closest to
+/// the size of the interface wins.
+fn find_icon_in(dir: &Path, index: &Ini, name: &str) -> Option<PathBuf> {
     let directories = index.get("Icon Theme", "Directories").unwrap_or("");
-    // The size of the directory decides which of the sizes of a theme is
-    // used, the one that is closest to the size of the interface wins.
     let mut best: Option<(u32, PathBuf)> = None;
     for entry in directories.split(',') {
         let entry = entry.trim();
-        if entry.is_empty()
-            || entry == "."
-            || entry == ".."
-            || entry.contains('/')
-            || entry.contains('\\')
-            || entry.split('/').any(|c| c == "..")
-            || entry.split('\\').any(|c| c == "..")
-        {
+        if !safe_entry(entry) {
             continue;
         }
         let extensions = index.get(entry, "Extensions").unwrap_or("png,svg,xpm");
@@ -426,7 +428,17 @@ fn lookup_in_theme(name: &str, theme: &str, visited: &mut Vec<String>) -> Option
             }
         }
     }
-    if let Some((_, path)) = best {
+    best.map(|(_, path)| path)
+}
+
+fn lookup_in_theme(name: &str, theme: &str, visited: &mut Vec<String>) -> Option<PathBuf> {
+    if theme.is_empty() || visited.iter().any(|seen| seen == theme) {
+        return None;
+    }
+    visited.push(theme.to_string());
+    let dir = theme_dir(theme)?;
+    let index = Ini::read(&dir.join("index.theme"));
+    if let Some(path) = find_icon_in(&dir, &index, name) {
         return Some(path);
     }
     if let Some(inherits) = index.get("Icon Theme", "Inherits") {
@@ -469,6 +481,39 @@ mod tests {
     #[test]
     fn a_missing_theme_is_not_found() {
         assert!(lookup_icon("folder", "batik-theme-that-does-not-exist", true).is_none());
+    }
+
+    #[test]
+    fn an_icon_of_a_subdirectory_is_found() {
+        // The directories of a theme are named "places/16" and the like, they
+        // must not be skipped.
+        let root = env::temp_dir().join(format!("batik-theme-{}", std::process::id()));
+        let theme = root.join("batik-test-theme");
+        fs::create_dir_all(theme.join("places/16")).unwrap();
+        fs::write(
+            theme.join("index.theme"),
+            "[Icon Theme]\nDirectories=actions/16,places/16\n\n[places/16]\nSize=16\nExtensions=svg\n",
+        )
+        .unwrap();
+        fs::write(theme.join("places/16/folder.svg"), "<svg/>").unwrap();
+        let index = Ini::read(&theme.join("index.theme"));
+        let found = find_icon_in(&theme, &index, "folder");
+        assert_eq!(found, Some(theme.join("places/16/folder.svg")));
+        // An icon that is not in the theme is not found.
+        assert_eq!(find_icon_in(&theme, &index, "document"), None);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_directory_that_leaves_the_theme_is_ignored() {
+        assert!(safe_entry("places/16"));
+        assert!(safe_entry("16"));
+        assert!(!safe_entry(""));
+        assert!(!safe_entry(".."));
+        assert!(!safe_entry("../etc"));
+        assert!(!safe_entry("places/../../etc"));
+        assert!(!safe_entry("places//16"));
+        assert!(!safe_entry("places/./16"));
     }
 
     #[test]
