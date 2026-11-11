@@ -180,7 +180,9 @@ Item {
         for (var i = 0; i < raw.length; i++) {
             var w = (mode.stacked ? mode.nameWidth : raw[i].width) + nameSpace + fieldSpace;
             out.push({
-                "x": mode.stacked ? 0 : offset,
+                "x": mode.stacked
+                    ? (I18n.rtl ? mode.width - w : 0)
+                    : offset,
                 "y": mode.stacked ? y : 0,
                 "width": w,
                 "start": raw[i].start,

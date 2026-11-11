@@ -181,7 +181,7 @@ Rectangle {
             color: Theme.text
             font.pixelSize: Theme.fontSize + 2
             font.bold: true
-            elide: Text.ElideRight
+            elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
         }
 
         AppButton {

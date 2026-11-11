@@ -327,7 +327,10 @@ FloatingWindow {
                 Layout.bottomMargin: Theme.spacing
                 onContextMenuRequested: (entry, point) => {
                     contextEntry = entry;
-                    contextMenu.x = Math.max(4, Math.min(window.width - contextMenu.width - 8, point.x));
+                    // Menus open from the pointer towards the reading
+                    // direction: the right edge sits at the cursor in RTL.
+                    var menuX = I18n.rtl ? point.x - contextMenu.width : point.x;
+                    contextMenu.x = Math.max(4, Math.min(window.width - contextMenu.width - 8, menuX));
                     contextMenu.y = Math.max(4, Math.min(window.height - contextMenu.height - 8, point.y));
                     contextMenu.visible = true;
                 }

@@ -181,7 +181,9 @@ Item {
                 bandX = 0;
             }
             out.push({
-                "x": mode.stacked ? bandX : offset,
+                "x": mode.stacked
+                    ? (I18n.rtl ? mode.width - bandX - w : bandX)
+                    : offset,
                 "y": mode.stacked ? y : 0,
                 "width": w,
                 "start": raw[i].start,

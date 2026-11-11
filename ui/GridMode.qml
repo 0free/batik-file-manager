@@ -275,6 +275,8 @@ Item {
         flow: Config.gridScrollDirection === "horizontal" ? GridView.TopToBottom : GridView.LeftToRight
         flickableDirection: Config.gridScrollDirection === "horizontal"
             ? Flickable.HorizontalFlick : Flickable.VerticalFlick
+        // Tiles flow from the right in RTL.
+        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: Config.gridScrollDirection === "horizontal"
             ? Math.max(width, mode.columnsNeeded * cellWidth) : width

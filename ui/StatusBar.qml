@@ -80,8 +80,8 @@ Item {
                     + (Fs.shownCount !== Fs.totalCount ? " " + I18n.t("status.of", Fs.totalCount) : "")
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignLeft
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                horizontalAlignment: I18n.alignment
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
             }
@@ -96,8 +96,8 @@ Item {
                 text: I18n.t("status.selected", Fs.selectedCount, Format.size(Fs.selectedSize))
                 color: Theme.accent
                 font.pixelSize: Config.statusBarFontSize
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignLeft
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                horizontalAlignment: I18n.alignment
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
             }
@@ -117,8 +117,8 @@ Item {
                 text: I18n.t("status.folderFileCounts", Fs.folderCount, Fs.fileCount)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignLeft
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                horizontalAlignment: I18n.alignment
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
             }
@@ -146,7 +146,7 @@ Item {
                 text: I18n.t("status.totalSize", Format.size(Fs.totalSize))
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: Text.ElideRight
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 horizontalAlignment: Text.AlignRight
                 Layout.alignment: Qt.AlignVCenter
             }
@@ -203,7 +203,7 @@ Item {
                 Layout.minimumWidth: 140
                 Layout.maximumWidth: 200
                 Layout.alignment: Qt.AlignVCenter
-                elide: Text.ElideRight
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 text: diskBox.sizeText + " / " + diskBox.totalText
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize

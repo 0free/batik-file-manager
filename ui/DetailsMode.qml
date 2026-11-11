@@ -294,7 +294,7 @@ Item {
                         color: Config.sortKey === "name" ? Theme.textDim : Theme.textFaint
                         font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
                         horizontalAlignment: I18n.alignment
-                        elide: Text.ElideRight
+                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     }
                 }
 
@@ -355,6 +355,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Config.detailsScrollDirection === "horizontal"
             ? Flickable.HorizontalFlick : Flickable.VerticalFlick
+        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
         contentWidth: Math.max(width, mode.minimumContentWidth)
         spacing: gap
 
@@ -428,7 +429,9 @@ Item {
                 Text {
                     width: parent.width
                     visible: mode.showPath || (modelData.link && modelData.target.length > 0)
-                    text: modelData.link && modelData.target.length > 0 ? "→ " + modelData.target : modelData.path
+                    text: modelData.link && modelData.target.length > 0
+                        ? (I18n.rtl ? "← " : "→ ") + modelData.target
+                        : modelData.path
                     color: parent.parent.selected ? Theme.selectionText : Theme.textFaint
                     font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
                     font.family: Theme.monoFamily

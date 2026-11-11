@@ -108,7 +108,7 @@ Rectangle {
                         color: parent.current ? Theme.text : Theme.textDim
                         font.pixelSize: Theme.fontSize
                         font.bold: parent.current
-                        elide: Text.ElideRight
+                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                         horizontalAlignment: I18n.alignment
                     }
 
@@ -196,7 +196,7 @@ Rectangle {
                         text: modelData.id === "all" ? modelData.label : Config.categoryLabel(modelData)
                         color: Theme.text
                         font.pixelSize: Theme.fontSize
-                        elide: Text.ElideRight
+                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                         horizontalAlignment: I18n.alignment
                     }
 
@@ -298,7 +298,7 @@ Rectangle {
                         font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
                         font.letterSpacing: 0.8
                         horizontalAlignment: I18n.alignment
-                        elide: Text.ElideRight
+                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     }
 
                     Repeater {
@@ -342,7 +342,7 @@ Rectangle {
                                 color: parent.current ? Theme.accent : Theme.textDim
                                 font.pixelSize: Theme.fontSize
                                 font.bold: parent.current
-                                elide: Text.ElideRight
+                                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                                 horizontalAlignment: I18n.alignment
                             }
 
@@ -356,7 +356,7 @@ Rectangle {
                                 text: Config.periodSummary(modelData)
                                 color: Theme.textFaint
                                 font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                elide: Text.ElideRight
+                                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                                 horizontalAlignment: I18n.alignment
                             }
 
@@ -471,7 +471,7 @@ Rectangle {
                                 text: modelData.label
                                 color: Theme.textDim
                                 font.pixelSize: Theme.fontSize
-                                elide: Text.ElideRight
+                                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                                 horizontalAlignment: I18n.alignment
                             }
 
@@ -501,7 +501,7 @@ Rectangle {
                                 text: Format.size(modelData.total - modelData.free) + " / " + Format.size(modelData.total)
                                 color: Theme.textFaint
                                 font.pixelSize: Math.max(8, Theme.fontSizeSmall - 1)
-                                elide: Text.ElideRight
+                                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                                 horizontalAlignment: Text.AlignRight
                             }
                         }

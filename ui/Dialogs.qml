@@ -216,7 +216,7 @@ Item {
                             text: modelData.name
                             color: dialogs.openWithApp === modelData.exec ? Theme.accent : Theme.text
                             font.pixelSize: Theme.fontSize
-                            elide: Text.ElideRight
+                            elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                         }
 
                         MouseArea {
@@ -268,6 +268,7 @@ Item {
                 Row {
                     width: parent.width
                     spacing: Theme.spacingSmall
+                    LayoutMirroring.enabled: I18n.rtl
 
                     Text {
                         width: 70

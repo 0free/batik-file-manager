@@ -283,9 +283,13 @@ Item {
         if (bar.vertical) {
             var rightX = p.x + anchor.width + 4;
             var leftX = p.x - popup.width - 4;
-            popup.x = rightX + popup.width <= bar.overlay.width - 4 || leftX < 4
-                ? Math.max(4, Math.min(bar.overlay.width - popup.width - 4, rightX))
-                : leftX;
+            // In RTL the vertical toolbar usually stands on the right, so the
+            // popup opens towards the inside (left) first.
+            var rightFits = rightX + popup.width <= bar.overlay.width - 4;
+            var leftFits = leftX >= 4;
+            var useRight = I18n.rtl ? (!leftFits && rightFits) : (rightFits || !leftFits);
+            popup.x = Math.max(4, Math.min(bar.overlay.width - popup.width - 4,
+                                       useRight ? rightX : leftX));
             popup.y = Math.max(4, Math.min(bar.overlay.height - popup.height - 4, p.y));
             return;
         }
@@ -393,9 +397,12 @@ Item {
                 // The place of the button along the line of the strip or in
                 // the box.
                 x: {
-                    if (bar.collapsed)
-                        return place.x * (bar.itemSize + bar.gap);
-                    return bar.vertical ? 0 : place.x;
+                    if (bar.collapsed) {
+                        var px = place.x * (bar.itemSize + bar.gap);
+                        return I18n.rtl ? lane.width - px - width : px;
+                    }
+                    return bar.vertical ? 0
+                        : (I18n.rtl ? bar.width - place.x - width : place.x);
                 }
 
                 y: {
@@ -445,7 +452,12 @@ Item {
                         if (!bar.dragging)
                             return;
                         // The strip is dragged along its line.
-                        var globalPos = bar.vertical ? slot.y + localY : slot.x + localX;
+                        var visualPos = bar.vertical ? slot.y + localY : slot.x + localX;
+                        // In a mirrored strip the buttons advance to the
+                        // left, so convert the visual position to the logical
+                        // one used by the order list.
+                        var globalPos = (!bar.vertical && I18n.rtl)
+                            ? bar.width - visualPos : visualPos;
                         var order = bar.dragOrder.slice();
                         var from = order.indexOf(modelData);
                         var target = order.length - 1;
@@ -454,9 +466,13 @@ Item {
                             var other = rep.itemAt(modelIndex);
                             if (!other)
                                 continue;
-                            var middle = bar.vertical
-                                ? other.y + other.height / 2
-                                : other.x + other.width / 2;
+                            var middle;
+                            if (bar.vertical) {
+                                middle = other.y + other.height / 2;
+                            } else {
+                                var otherMiddle = other.x + other.width / 2;
+                                middle = I18n.rtl ? bar.width - otherMiddle : otherMiddle;
+                            }
                             if (globalPos < middle) {
                                 target = i;
                                 break;
@@ -853,7 +869,7 @@ Item {
                 font.pixelSize: Theme.fontSizeSmall
                 leftPadding: 8
                 rightPadding: 8
-                elide: Text.ElideRight
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 width: parent.width - 16
                 visible: Config.toolbarHiddenItems().length === 0
                 horizontalAlignment: I18n.alignment
@@ -904,9 +920,9 @@ Item {
             if (bar.collapsed)
                 // Do not cover the dots button itself so it can still toggle
                 // the box menu open/closed.
-                return Math.max(0, p.x + bar.itemSize);
+                return I18n.rtl ? 0 : Math.max(0, p.x + bar.itemSize);
             if (bar.vertical)
-                return p.x + bar.contentWidth + 4;
+                return I18n.rtl ? 0 : p.x + bar.contentWidth + 4;
             return 0;
         }
         y: {
@@ -922,7 +938,11 @@ Item {
                 return 0;
             var p = bar.mapToItem(bar.overlay, 0, 0);
             if (bar.collapsed)
-                return Math.max(0, bar.overlay.width - (p.x + bar.itemSize));
+                return I18n.rtl
+                    ? Math.max(0, p.x)
+                    : Math.max(0, bar.overlay.width - (p.x + bar.itemSize));
+            if (bar.vertical && I18n.rtl)
+                return Math.max(0, p.x - 4);
             return Math.max(0, bar.overlay.width - x);
         }
         height: bar.overlay ? Math.max(0, bar.overlay.height - y) : 0

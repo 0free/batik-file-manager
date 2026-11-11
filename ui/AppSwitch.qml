@@ -38,7 +38,7 @@ import "../lib"
         text: control.label
         color: Theme.text
         font.pixelSize: Theme.fontSize
-        elide: Text.ElideRight
+        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
         horizontalAlignment: I18n.alignment
     }
 
@@ -53,7 +53,7 @@ import "../lib"
         text: control.description
         color: Theme.textFaint
         font.pixelSize: Theme.fontSizeSmall
-        elide: Text.ElideRight
+        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
         horizontalAlignment: I18n.alignment
     }
 

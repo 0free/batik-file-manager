@@ -367,6 +367,7 @@ Rectangle {
             Row {
                 spacing: 6
                 width: body.width
+                LayoutMirroring.enabled: I18n.rtl
 
                 Text {
                     width: 120
@@ -1031,7 +1032,7 @@ Rectangle {
                             color: Theme.textDim
                             font.pixelSize: Theme.fontSizeSmall
                             font.bold: true
-                            elide: Text.ElideRight
+                            elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                             horizontalAlignment: I18n.alignment
                             verticalAlignment: Text.AlignVCenter
                         }
