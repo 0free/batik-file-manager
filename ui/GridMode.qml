@@ -89,13 +89,8 @@ Item {
     // One notch moves as many rows or columns of tiles as the setting says.
     function scrollWheel(event) {
         return Scroll.flick(grid, Config.gridScrollDirection === "horizontal", event,
-            mode.rowStep, mode.columnStep);
+            mode.cellHeight, mode.cellWidth);
     }
-
-    // The distance one notch of the wheel moves: a row of tiles down or a
-    // column of tiles to the side.
-    readonly property int rowStep: Scroll.step(mode.cellHeight)
-    readonly property int columnStep: Scroll.step(mode.cellWidth)
 
     // Ctrl + wheel changes the size of the tiles.
     function zoom(delta) {
@@ -345,6 +340,10 @@ Item {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
                 if (mode.scrollWheel(event))
+                    event.accepted = true;
+                // The view has the wheel, the flickable must not scroll on
+                // its own.
+                if (Scroll.hasWheel(event))
                     event.accepted = true;
             }
         }

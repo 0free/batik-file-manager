@@ -52,7 +52,7 @@ Item {
     // One notch moves as many rows or columns as the setting says.
     function scrollWheel(event) {
         return Scroll.flick(scroller, mode.horizontalScroll, event,
-            mode.rowStep, mode.columnStep);
+            mode.rowHeight, mode.columnWidth);
     }
 
     // In a right to left language the columns stand from right to left, so
@@ -231,11 +231,6 @@ Item {
         return columnData.length > 0 ? columnData[0].width : 120;
     }
 
-    // The distance one notch of the wheel moves: a row down or a column to
-    // the side.
-    readonly property int rowStep: Scroll.step(mode.rowHeight)
-    readonly property int columnStep: Scroll.step(mode.columnWidth)
-
     readonly property int totalWidth: {
         var w = 0;
         for (var i = 0; i < columnData.length; i++)
@@ -295,10 +290,12 @@ Item {
             acceptedModifiers: Qt.NoModifier
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
-                if (mode.scrollWheel(event)) {
+                if (mode.scrollWheel(event))
                     mode.userScrolled = true;
+                // The view has the wheel, the flickable must not scroll on
+                // its own.
+                if (Scroll.hasWheel(event))
                     event.accepted = true;
-                }
             }
         }
 

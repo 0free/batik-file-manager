@@ -26,78 +26,100 @@ QtObject {
         return Math.max(1, size) * lines;
     }
 
-    // The step of the wheel on one axis, in pixels. A positive step moves the
-    // content up or to the left, a negative step moves it down or to the
-    // right, so that a wheel that is rotated up shows what is above.
+    // How many rows (or columns) the wheel moves on one axis.
+    //
     // The angle of a wheel is given in eighths of a degree, one notch is 15
-    // degrees and so 120 units, which moves the content by the distance of
-    // one step. A touchpad tells the distance of its movement in pixels,
-    // that one is used as it is.
-    function axisDelta(event, axis, distance) {
+    // degrees and so 120 units. A notch moves as many rows as the setting
+    // says.
+    //
+    // A device that sends the movement in pixels as well (a touchpad or a
+    // wheel with a high resolution) sends the pixels of the same movement.
+    // The angle is used then, it tells how many notches it was, the pixels
+    // are the finer movement of a touchpad.
+    //
+    // A device that sends only pixels moves the rows that its pixels are
+    // worth, the setting makes it faster.
+    //
+    // A positive step moves the content up or to the left, a negative step
+    // moves it down or to the right, so that a wheel that is rotated up
+    // shows what is above.
+    function axisSteps(event, axis, size) {
         if (!event)
             return 0;
+        var unit = size > 0 ? size : 1;
         var pixels = 0;
         var angle = 0;
         if (event.pixelDelta)
             pixels = axis === "x" ? event.pixelDelta.x : event.pixelDelta.y;
         if (event.angleDelta)
             angle = axis === "x" ? event.angleDelta.x : event.angleDelta.y;
-        var delta = 0;
-        if (pixels !== 0)
-            delta = pixels;
-        else if (angle !== 0)
-            delta = angle / 120 * (distance > 0 ? distance : 1);
+        var steps = 0;
+        if (angle !== 0)
+            steps = angle / 120 * lines;
+        else if (pixels !== 0)
+            steps = pixels / unit * (lines / 10);
         else
             return 0;
         // Natural scrolling turns the wheel the other way round.
         if (event.inverted)
-            delta = -delta;
-        return delta;
+            steps = -steps;
+        return steps;
+    }
+
+    // The distance of the wheel on one axis, in pixels. The size is the
+    // height of a row or the width of a column.
+    function axisDelta(event, axis, size) {
+        var unit = size > 0 ? size : 1;
+        return axisSteps(event, axis, unit) * unit;
+    }
+
+    // True when the event carries a movement of the wheel.
+    function hasWheel(event) {
+        if (!event)
+            return false;
+        if (event.angleDelta && (event.angleDelta.x !== 0 || event.angleDelta.y !== 0))
+            return true;
+        if (event.pixelDelta && (event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0))
+            return true;
+        return false;
     }
 
     function clamp(value, low, high) {
         return Math.max(low, Math.min(high, value));
     }
 
-    // The distance of a movement, moved to another step size: the same
-    // number of lines on the other axis. A wheel that is turned up moves as
-    // many rows as it moves columns.
-    function scaleDelta(delta, from, to) {
-        if (!delta || !from || !to || from === to)
-            return delta;
-        return delta / from * to;
-    }
-
     // Scroll a flickable with the wheel. The horizontal axis is the wanted
     // one for a view that shows its columns next to each other, the vertical
     // axis for the other views. When the wanted axis cannot scroll, the
     // other one is tried, so that the wheel never gets stuck.
-    // The distance of one notch comes from the view: stepY is a row, stepX
-    // is a column.
+    // The size of a row and of a column comes from the view: sizeY is the
+    // height of a row, sizeX the width of a column.
     // Returns true when the content was moved.
-    function flick(flickable, horizontal, event, stepY, stepX) {
+    function flick(flickable, horizontal, event, sizeY, sizeX) {
         if (!flickable || !event)
             return false;
+        var unitY = sizeY > 0 ? sizeY : 1;
+        var unitX = sizeX > 0 ? sizeX : 1;
         var maxX = Math.max(0, flickable.contentWidth - flickable.width);
         var maxY = Math.max(0, flickable.contentHeight - flickable.height);
-        var deltaX = axisDelta(event, "x", stepX);
-        var deltaY = axisDelta(event, "y", stepY);
+        var stepsX = axisSteps(event, "x", unitX);
+        var stepsY = axisSteps(event, "y", unitY);
         var moved = false;
 
         if (horizontal) {
             // The wheel scrolls to the side, a wheel that is tilted sideways
             // is used for that, a plain wheel uses its vertical movement.
             // A plain wheel moves as many columns as it would move rows.
-            var dx = deltaX !== 0 ? deltaX : scaleDelta(deltaY, stepY, stepX);
-            if (maxX > 0 && dx !== 0) {
-                var x = clamp(flickable.contentX - dx, 0, maxX);
+            var sx = stepsX !== 0 ? stepsX : stepsY;
+            if (maxX > 0 && sx !== 0) {
+                var x = clamp(flickable.contentX - sx * unitX, 0, maxX);
                 if (x !== flickable.contentX) {
                     flickable.contentX = x;
                     moved = true;
                 }
             }
-            if (!moved && maxY > 0 && deltaY !== 0) {
-                var y = clamp(flickable.contentY - deltaY, 0, maxY);
+            if (!moved && maxY > 0 && stepsY !== 0) {
+                var y = clamp(flickable.contentY - stepsY * unitY, 0, maxY);
                 if (y !== flickable.contentY) {
                     flickable.contentY = y;
                     moved = true;
@@ -106,16 +128,16 @@ QtObject {
         } else {
             // A wheel that is tilted sideways scrolls down, it moves as many
             // rows as it would move columns.
-            var dy = deltaY !== 0 ? deltaY : scaleDelta(deltaX, stepX, stepY);
-            if (maxY > 0 && dy !== 0) {
-                var y2 = clamp(flickable.contentY - dy, 0, maxY);
+            var sy = stepsY !== 0 ? stepsY : stepsX;
+            if (maxY > 0 && sy !== 0) {
+                var y2 = clamp(flickable.contentY - sy * unitY, 0, maxY);
                 if (y2 !== flickable.contentY) {
                     flickable.contentY = y2;
                     moved = true;
                 }
             }
-            if (!moved && maxX > 0 && deltaX !== 0) {
-                var x2 = clamp(flickable.contentX - deltaX, 0, maxX);
+            if (!moved && maxX > 0 && stepsX !== 0) {
+                var x2 = clamp(flickable.contentX - stepsX * unitX, 0, maxX);
                 if (x2 !== flickable.contentX) {
                     flickable.contentX = x2;
                     moved = true;

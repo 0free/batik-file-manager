@@ -30,9 +30,6 @@ Item {
     readonly property int indentSize: Config.treeIndentSize
     readonly property int twistySize: Math.max(14, Config.treeArrowSize + 2)
 
-    // The distance one notch of the wheel moves: a row of the tree.
-    readonly property int rowStep: Scroll.step(mode.rowHeight)
-
     // ------------------------------------------------------------- the tree
     // Read the subfolders of a folder.
     function load(path) {
@@ -354,7 +351,11 @@ Item {
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: (event) => {
-                    if (Scroll.flick(treeFlick, false, event, mode.rowStep))
+                    if (Scroll.flick(treeFlick, false, event, mode.rowHeight))
+                        event.accepted = true;
+                    // The tree has the wheel, the flickable must not scroll
+                    // on its own.
+                    else if (Scroll.hasWheel(event))
                         event.accepted = true;
                 }
             }

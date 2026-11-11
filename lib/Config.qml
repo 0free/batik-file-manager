@@ -568,6 +568,7 @@ QtObject {
     onGridScaleChanged: touch()
     onListScrollDirectionChanged: touch()
     onGridScrollDirectionChanged: touch()
+    onScrollRowsChanged: touch()
     onGridTextPositionChanged: touch()
     onCompactScrollDirectionChanged: touch()
     onDetailsScrollDirectionChanged: touch()
