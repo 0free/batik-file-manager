@@ -432,7 +432,7 @@ Item {
                                     : (rowMouse.containsMouse ? Theme.surfaceHover : "transparent"))
                         }
 
-                        Text {
+                        Icon {
                             id: twisty
                             anchors.left: I18n.rtl ? undefined : parent.left
                             anchors.leftMargin: 4 + modelData.depth * mode.indentSize
@@ -440,16 +440,17 @@ Item {
                             anchors.rightMargin: 4 + modelData.depth * mode.indentSize
                             anchors.verticalCenter: parent.verticalCenter
                             width: mode.twistySize
-                            horizontalAlignment: Text.AlignHCenter
-                            text: ">"
-                            // Closed: points right (or left in RTL). Open:
-                            // rotated a quarter turn so it points down.
-                            rotation: modelData.open ? 90 : (I18n.rtl ? 180 : 0)
+                            height: width
+                            iconSize: width
+                            source: Icons.file("forward")
+                            // Closed: points to the side the tree grows to (to
+                            // the left in a right to left language). Open: it
+                            // is turned a quarter so that it points down.
+                            rotation: modelData.open
+                                ? (I18n.rtl ? 270 : 90)
+                                : (I18n.rtl ? 180 : 0)
                             transformOrigin: Item.Center
-                            color: Theme.textFaint
-                            font.pixelSize: Config.treeArrowSize
-                            font.family: Theme.monoFamily
-                            font.bold: true
+                            opacity: 0.75
                         }
 
                         Icon {
