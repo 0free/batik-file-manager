@@ -17,13 +17,14 @@ Item {
     readonly property real scale: Config.viewScale
     readonly property int gap: Config.listSpacing
     readonly property int iconWidth: Math.round(Theme.iconSize * 0.82 * scale)
-    readonly property int fontSize: Math.round(Config.listFontSize * scale)
+    // The text is drawn with the size from the settings, the zoom of the
+    // view only makes the icons bigger or smaller.
+    readonly property int fontSize: Config.listFontSize
     readonly property int nameSpace: 8 + iconWidth + 10 + 12
 
     Measure {
         id: measure
-        // The names are measured with the font they are drawn with, the
-        // zoom of the view changes it.
+        // The names are measured with the font they are drawn with.
         pixelSize: mode.fontSize
     }
 
@@ -34,7 +35,8 @@ Item {
     readonly property bool showSize: width > 520
     readonly property int fieldSpace: showSize ? 76 + 12 : 0
 
-    readonly property int rowHeight: Math.round(Theme.rowHeight * scale) + gap
+    // A row is at least as tall as the text that stands in it.
+    readonly property int rowHeight: Math.max(Math.round(Theme.rowHeight * scale), mode.fontSize + 8) + gap
 
     // Columns are filled from top to bottom, the next column starts when a
     // column is full.

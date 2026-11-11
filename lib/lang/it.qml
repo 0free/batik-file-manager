@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Dimensione carattere vista elenco",
         "settings.gridFontSize": "Dimensione carattere vista griglia",
         "settings.detailsFontSize": "Dimensione carattere vista dettagli",
+        "settings.viewZoom": "Zoom delle viste",
+        "settings.gridZoom": "Zoom della griglia",
         "settings.iconSize": "Dimensione icona",
         "settings.thumbnailSize": "Dimensione anteprima",
         "settings.gridTileWidth": "Larghezza griglia",

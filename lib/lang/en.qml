@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "List view font size",
         "settings.gridFontSize": "Grid view font size",
         "settings.detailsFontSize": "Details view font size",
+        "settings.viewZoom": "View zoom",
+        "settings.gridZoom": "Grid zoom",
         "settings.iconSize": "Icon size",
         "settings.thumbnailSize": "Thumbnail size",
         "settings.gridTileWidth": "Grid tile width",

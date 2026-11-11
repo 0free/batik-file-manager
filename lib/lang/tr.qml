@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Liste görünümü yazı boyutu",
         "settings.gridFontSize": "Izgara görünümü yazı boyutu",
         "settings.detailsFontSize": "Detay görünümü yazı boyutu",
+        "settings.viewZoom": "Görünüm yakınlaştırması",
+        "settings.gridZoom": "Izgara yakınlaştırması",
         "settings.iconSize": "Simge boyutu",
         "settings.thumbnailSize": "Küçük resim boyutu",
         "settings.gridTileWidth": "Kare genişlik",

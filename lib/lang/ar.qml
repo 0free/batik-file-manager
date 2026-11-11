@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "حجم خط القائمة",
         "settings.gridFontSize": "حجم خط الشبكة",
         "settings.detailsFontSize": "حجم خط عرض التفاصيل",
+        "settings.viewZoom": "تكبير العرض",
+        "settings.gridZoom": "تكبير الشبكة",
         "settings.iconSize": "حجم الأيقونة",
         "settings.thumbnailSize": "حجم الصورة المصغرة",
         "settings.gridTileWidth": "عرض بلاطة الشبكة",

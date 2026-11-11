@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "列表视图字体大小",
         "settings.gridFontSize": "网格视图字体大小",
         "settings.detailsFontSize": "详情视图字体大小",
+        "settings.viewZoom": "视图缩放",
+        "settings.gridZoom": "网格缩放",
         "settings.iconSize": "图标大小",
         "settings.thumbnailSize": "缩略图大小",
         "settings.gridTileWidth": "网格宽度",

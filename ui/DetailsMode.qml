@@ -14,9 +14,12 @@ Item {
 
     readonly property real scale: Config.viewScale
     readonly property int gap: Config.detailsSpacing
-    readonly property int rowHeight: Math.max(Math.round((Theme.rowHeight + 6) * scale), 40)
     readonly property int iconWidth: Math.round(Theme.iconSize * 0.85 * scale)
-    readonly property int fontSize: Math.round(Config.detailsFontSize * scale)
+    // The text is drawn with the size from the settings, the zoom of the
+    // view only makes the icons bigger or smaller.
+    readonly property int fontSize: Config.detailsFontSize
+    // A row is at least as tall as the text that stands in it.
+    readonly property int rowHeight: Math.max(Math.round((Theme.rowHeight + 6) * scale), mode.fontSize + 8, 40)
 
     // The columns that are shown, a file type brings its own columns.
     readonly property var visibleColumns: {

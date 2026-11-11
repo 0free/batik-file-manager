@@ -8,11 +8,11 @@ Item {
 
     signal contextMenuRequested(var entry, var point)
 
-    // The font of the names and of the size below them. Both grow with the
-    // zoom of the grid, so the text keeps its size when the tiles get
-    // bigger or smaller.
-    readonly property int nameFontSize: Math.max(9, Math.round(Config.gridFontSize * mode.textScale))
-    readonly property int sizeFontSize: Math.max(8, Math.round(Config.gridFontSize * mode.textScale * 0.85))
+    // The font of the names and of the size below them. The setting is the
+    // size that is drawn, the zoom of the grid only makes the tiles bigger
+    // or smaller.
+    readonly property int nameFontSize: Math.max(9, Config.gridFontSize)
+    readonly property int sizeFontSize: Math.max(8, Math.round(Config.gridFontSize * 0.85))
 
     // A row was clicked, the tree beside the view can use it to know where
     // the keys belong.
@@ -26,8 +26,6 @@ Item {
     // are actually shown larger on screen.
     readonly property real iconScale: Config.gridScale
     readonly property int baseTileWidth: Math.max(64, Math.round(Math.max(Theme.iconSize * 3.4, Config.thumbnailSize * 0.42) * scale * iconScale))
-
-    readonly property real textScale: scale * iconScale
 
     Measure {
         id: measure
@@ -432,6 +430,7 @@ Item {
                     }
 
                     Text {
+                        id: tileSize
                         width: parent.width
                         visible: !modelData.dir
                         text: Format.size(modelData.size)

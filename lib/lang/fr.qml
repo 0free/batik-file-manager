@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Taille de police vue liste",
         "settings.gridFontSize": "Taille de police vue en grille",
         "settings.detailsFontSize": "Taille de police vue détaillée",
+        "settings.viewZoom": "Zoom des vues",
+        "settings.gridZoom": "Zoom de la grille",
         "settings.iconSize": "Taille d'icône",
         "settings.thumbnailSize": "Taille des vignettes",
         "settings.gridTileWidth": "Largeur de la grille",

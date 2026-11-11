@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Schriftgröße Listenansicht",
         "settings.gridFontSize": "Schriftgröße Rasteransicht",
         "settings.detailsFontSize": "Schriftgröße Detailansicht",
+        "settings.viewZoom": "Zoom der Ansichten",
+        "settings.gridZoom": "Zoom der Rasteransicht",
         "settings.iconSize": "Symbolgröße",
         "settings.thumbnailSize": "Vorschaubildgröße",
         "settings.gridTileWidth": "Breite Rasterkachel",

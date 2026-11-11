@@ -355,6 +355,28 @@ Rectangle {
                 onMoved: (v) => Config.detailsFontSize = v
             }
 
+            // The zoom of the views. It makes the icons bigger or smaller,
+            // the text always keeps the size from the settings above.
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.viewZoom")
+                from: 60
+                to: 240
+                suffix: " %"
+                value: Math.round(Config.viewScale * 100)
+                onMoved: (v) => Config.viewScale = v / 100
+            }
+
+            AppSlider {
+                width: body.width
+                label: I18n.t("settings.gridZoom")
+                from: 50
+                to: 250
+                suffix: " %"
+                value: Math.round(Config.gridScale * 100)
+                onMoved: (v) => Config.gridScale = v / 100
+            }
+
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.iconSize")

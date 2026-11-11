@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Tamanho da fonte vista de lista",
         "settings.gridFontSize": "Tamanho da fonte vista em grade",
         "settings.detailsFontSize": "Tamanho da fonte vista de detalhes",
+        "settings.viewZoom": "Zoom das vistas",
+        "settings.gridZoom": "Zoom da grade",
         "settings.iconSize": "Tamanho do ícone",
         "settings.thumbnailSize": "Tamanho da miniatura",
         "settings.gridTileWidth": "Largura da grade",

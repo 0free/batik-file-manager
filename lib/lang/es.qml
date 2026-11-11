@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Tamaño de fuente vista de lista",
         "settings.gridFontSize": "Tamaño de fuente vista de cuadrícula",
         "settings.detailsFontSize": "Tamaño de fuente vista de detalles",
+        "settings.viewZoom": "Zoom de las vistas",
+        "settings.gridZoom": "Zoom de la cuadrícula",
         "settings.iconSize": "Tamaño de icono",
         "settings.thumbnailSize": "Tamaño de la miniatura",
         "settings.gridTileWidth": "Ancho de cuadrícula",

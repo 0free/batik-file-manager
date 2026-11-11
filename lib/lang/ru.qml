@@ -76,6 +76,8 @@ QtObject {
         "settings.listFontSize": "Размер шрифта вида списком",
         "settings.gridFontSize": "Размер шрифта вида сетки",
         "settings.detailsFontSize": "Размер шрифта вида сведений",
+        "settings.viewZoom": "Масштаб вида",
+        "settings.gridZoom": "Масштаб сетки",
         "settings.iconSize": "Размер значка",
         "settings.thumbnailSize": "Размер эскиза",
         "settings.gridTileWidth": "Ширина плитки",
