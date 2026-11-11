@@ -36,6 +36,8 @@ QtObject {
     property int statusBarSpacing: 2
     property int toolbarSize: 42
     property int rowHeight: 32
+    // The distance one notch of the mouse wheel moves the content, in pixels.
+    property int scrollSpeed: 40
     property int radius: 12
     property int statusBarHeight: 26
     property int statusBarFontSize: 13
@@ -700,6 +702,7 @@ QtObject {
             "spacing": spacing,
             "toolbarSize": toolbarSize,
             "rowHeight": rowHeight,
+            "scrollSpeed": scrollSpeed,
             "radius": radius,
             "statusBarHeight": statusBarHeight,
             "statusBarFontSize": statusBarFontSize,
@@ -791,6 +794,7 @@ QtObject {
         spacing = Math.max(2, data["spacing"] !== undefined ? data["spacing"] : spacing);
         toolbarSize = Math.max(32, data["toolbarSize"] !== undefined ? data["toolbarSize"] : toolbarSize);
         rowHeight = Math.max(30, data["rowHeight"] !== undefined ? data["rowHeight"] : rowHeight);
+        scrollSpeed = Math.max(10, Math.min(200, data["scrollSpeed"] !== undefined ? data["scrollSpeed"] : scrollSpeed));
         radius = Math.max(0, data["radius"] !== undefined ? data["radius"] : radius);
         statusBarHeight = Math.max(20, data["statusBarHeight"] !== undefined ? data["statusBarHeight"] : statusBarHeight);
         statusBarFontSize = Math.max(8, data["statusBarFontSize"] !== undefined ? data["statusBarFontSize"] : statusBarFontSize);

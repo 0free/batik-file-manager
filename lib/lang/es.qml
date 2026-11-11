@@ -94,6 +94,7 @@ QtObject {
         "settings.statusBarSpacing": "Espaciado barra de estado",
         "settings.titleBarHeight": "Altura de la barra de título",
         "settings.rowHeight": "Altura de fila",
+        "settings.scrollSpeed": "Velocidad de desplazamiento",
         "settings.cornerRadius": "Radio de esquina",
         "settings.sidebar": "Barra lateral",
         "settings.keyboardShortcuts": "Atajos de teclado",

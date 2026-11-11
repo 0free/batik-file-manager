@@ -94,6 +94,7 @@ QtObject {
         "settings.statusBarSpacing": "Status bar spacing",
         "settings.titleBarHeight": "Title bar height",
         "settings.rowHeight": "Row height",
+        "settings.scrollSpeed": "Scroll speed",
         "settings.cornerRadius": "Corner radius",
         "settings.sidebar": "Sidebar",
         "settings.keyboardShortcuts": "Keyboard shortcuts",

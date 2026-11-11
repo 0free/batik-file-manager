@@ -94,6 +94,7 @@ QtObject {
         "settings.statusBarSpacing": "Abstand Statusleiste",
         "settings.titleBarHeight": "Höhe der Titelleiste",
         "settings.rowHeight": "Zeilenhöhe",
+        "settings.scrollSpeed": "Scrollgeschwindigkeit",
         "settings.cornerRadius": "Eckenradius",
         "settings.sidebar": "Seitenleiste",
         "settings.keyboardShortcuts": "Tastenkürzel",

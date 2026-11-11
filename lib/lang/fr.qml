@@ -94,6 +94,7 @@ QtObject {
         "settings.statusBarSpacing": "Espacement barre d'état",
         "settings.titleBarHeight": "Hauteur de la barre de titre",
         "settings.rowHeight": "Hauteur de ligne",
+        "settings.scrollSpeed": "Vitesse de défilement",
         "settings.cornerRadius": "Rayon du coin",
         "settings.sidebar": "Barre latérale",
         "settings.keyboardShortcuts": "Raccourcis clavier",

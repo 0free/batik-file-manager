@@ -538,6 +538,15 @@ Rectangle {
 
             AppSlider {
                 width: body.width
+                label: I18n.t("settings.scrollSpeed")
+                from: 10
+                to: 200
+                value: Config.scrollSpeed
+                onMoved: (v) => Config.scrollSpeed = v
+            }
+
+            AppSlider {
+                width: body.width
                 label: I18n.t("settings.cornerRadius")
                 from: 0
                 to: 22

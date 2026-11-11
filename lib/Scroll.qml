@@ -13,8 +13,9 @@ import QtQuick
 QtObject {
     id: scroll
 
-    // The distance one notch of the wheel moves the content, in pixels.
-    readonly property int notch: 40
+    // The distance one notch of the wheel moves the content, in pixels. It can
+    // be changed in the settings.
+    readonly property int notch: Math.max(10, Config.scrollSpeed)
 
     // The step of the wheel on one axis, in pixels. A positive step moves the
     // content up or to the left, a negative step moves it down or to the
