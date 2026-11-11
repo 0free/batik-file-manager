@@ -36,8 +36,10 @@ QtObject {
     property int statusBarSpacing: 2
     property int toolbarSize: 42
     property int rowHeight: 32
-    // The distance one notch of the mouse wheel moves the content, in pixels.
-    property int scrollSpeed: 200
+    // How many rows or columns one notch of the mouse wheel moves the
+    // content. The views know how tall a row is and how wide a column is,
+    // they turn the number of lines into the distance of one notch.
+    property int scrollRows: 3
     property int radius: 12
     property int statusBarHeight: 26
     property int statusBarFontSize: 13
@@ -418,7 +420,7 @@ QtObject {
     property int gridTileWidth: 260
     // The version of the settings. It is raised when the meaning of a
     // setting changes, so that the old value can be moved to the new one.
-    property int settingsVersion: 2
+    property int settingsVersion: 3
     // Text and icon size of each folder row in the tree.
     property int treeTextSize: 13
     property int treeIconSize: 16
@@ -711,7 +713,7 @@ QtObject {
             "spacing": spacing,
             "toolbarSize": toolbarSize,
             "rowHeight": rowHeight,
-            "scrollSpeed": scrollSpeed,
+            "scrollRows": scrollRows,
             "radius": radius,
             "statusBarHeight": statusBarHeight,
             "statusBarFontSize": statusBarFontSize,
@@ -805,7 +807,14 @@ QtObject {
         spacing = Math.max(2, data["spacing"] !== undefined ? data["spacing"] : spacing);
         toolbarSize = Math.max(32, data["toolbarSize"] !== undefined ? data["toolbarSize"] : toolbarSize);
         rowHeight = Math.max(30, data["rowHeight"] !== undefined ? data["rowHeight"] : rowHeight);
-        scrollSpeed = Math.max(200, Math.min(1000, data["scrollSpeed"] !== undefined ? data["scrollSpeed"] : scrollSpeed));
+        // The scroll speed used to be the distance that one notch of the
+        // wheel moved the content, in pixels. It is now the number of rows
+        // or columns that one notch moves, the old value is moved with the
+        // height of a row.
+        var lines = data["scrollRows"] !== undefined ? data["scrollRows"] : scrollRows;
+        if (data["scrollRows"] === undefined && data["scrollSpeed"] !== undefined)
+            lines = Math.round(data["scrollSpeed"] / Math.max(20, rowHeight));
+        scrollRows = Math.max(1, Math.min(10, lines));
         radius = Math.max(0, data["radius"] !== undefined ? data["radius"] : radius);
         statusBarHeight = Math.max(20, data["statusBarHeight"] !== undefined ? data["statusBarHeight"] : statusBarHeight);
         statusBarFontSize = Math.max(8, data["statusBarFontSize"] !== undefined ? data["statusBarFontSize"] : statusBarFontSize);

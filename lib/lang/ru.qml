@@ -99,7 +99,7 @@ QtObject {
         "settings.statusBarSpacing": "Интервал строки состояния",
         "settings.titleBarHeight": "Высота строки заголовка",
         "settings.rowHeight": "Высота строки",
-        "settings.scrollSpeed": "Скорость прокрутки",
+        "settings.scrollRows": "Строк за прокрутку",
         "settings.cornerRadius": "Радиус угла",
         "settings.sidebar": "Боковая панель",
         "settings.keyboardShortcuts": "Горячие клавиши",

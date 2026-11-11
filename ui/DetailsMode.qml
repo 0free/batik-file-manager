@@ -110,12 +110,45 @@ Item {
     readonly property int minimumContentWidth: 12 + iconWidth + 10 + 220 + 14
         + columnsWidth + 20
 
+    // The width of the column that stands at the edge of the view, the wheel
+    // scrolls to the side by it. The table has the name in the middle and
+    // the fields at the far end.
+    readonly property int columnWidth: {
+        var content = Math.max(width, mode.minimumContentWidth);
+        var fields = mode.columnsWidth;
+        var x = list.contentX;
+        // The fields stand at the far end of the table.
+        var fieldsStart = I18n.rtl ? 20 : content - 20 - fields;
+        if (x >= fieldsStart) {
+            // Inside the fields: the width of the field at the edge.
+            var offset = x - fieldsStart;
+            for (var i = 0; i < mode.columnWidths.length; i++) {
+                if (offset < mode.columnWidths[i])
+                    return mode.columnWidths[i];
+                offset -= mode.columnWidths[i] + gap;
+            }
+            return mode.columnWidths.length > 0
+                ? mode.columnWidths[mode.columnWidths.length - 1] : 120;
+        }
+        // The name in the middle of the table.
+        var nameLeft = I18n.rtl ? 20 + fields + 14 : 12 + mode.iconWidth + 10;
+        var nameRight = I18n.rtl ? content - 12 - mode.iconWidth - 10 : fieldsStart - 14;
+        return Math.max(120, nameRight - nameLeft);
+    }
+
+    // The distance one notch of the wheel moves: a row down or a column to
+    // the side.
+    readonly property int rowStep: Scroll.step(mode.rowHeight)
+    readonly property int columnStep: Scroll.step(mode.columnWidth)
+
     // Scroll the content with the wheel. When the details are shown in
     // columns next to each other the wheel scrolls to the side, otherwise it
     // scrolls down. When the wanted axis cannot scroll, the other one is
     // used, so that the wheel never gets stuck.
+    // One notch moves as many rows or columns as the setting says.
     function scrollWheel(event) {
-        return Scroll.flick(list, Config.detailsScrollDirection === "horizontal", event);
+        return Scroll.flick(list, Config.detailsScrollDirection === "horizontal", event,
+            mode.rowStep, mode.columnStep);
     }
 
     // In a right to left language the columns of a row stand from right to

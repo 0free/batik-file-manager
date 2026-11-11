@@ -579,11 +579,11 @@ Rectangle {
 
             AppSlider {
                 width: body.width
-                label: I18n.t("settings.scrollSpeed")
-                from: 200
-                to: 1000
-                value: Config.scrollSpeed
-                onMoved: (v) => Config.scrollSpeed = v
+                label: I18n.t("settings.scrollRows")
+                from: 1
+                to: 10
+                value: Config.scrollRows
+                onMoved: (v) => Config.scrollRows = v
             }
 
             AppSlider {

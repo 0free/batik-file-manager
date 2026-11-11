@@ -99,7 +99,7 @@ QtObject {
         "settings.statusBarSpacing": "مسافات شريط الحالة",
         "settings.titleBarHeight": "ارتفاع شريط العنوان",
         "settings.rowHeight": "ارتفاع الصف",
-        "settings.scrollSpeed": "سرعة التمرير",
+        "settings.scrollRows": "عدد الصفوف للتمرير",
         "settings.cornerRadius": "نصف قطر الزاوية",
         "settings.sidebar": "الشريط الجانبي",
         "settings.keyboardShortcuts": "اختصارات لوحة المفاتيح",

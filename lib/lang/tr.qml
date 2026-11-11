@@ -99,7 +99,7 @@ QtObject {
         "settings.statusBarSpacing": "Durum çubuğu aralığı",
         "settings.titleBarHeight": "Başlık çubuğu yüksekliği",
         "settings.rowHeight": "Satır yüksekliği",
-        "settings.scrollSpeed": "Kaydırma hızı",
+        "settings.scrollRows": "Kaydırılacak satır sayısı",
         "settings.cornerRadius": "Köşe yarıçapı",
         "settings.sidebar": "Yan çubuk",
         "settings.keyboardShortcuts": "Klavye kısayolları",

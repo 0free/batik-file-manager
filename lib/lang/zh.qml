@@ -99,7 +99,7 @@ QtObject {
         "settings.statusBarSpacing": "状态栏间距",
         "settings.titleBarHeight": "标题栏高度",
         "settings.rowHeight": "行高",
-        "settings.scrollSpeed": "滚动速度",
+        "settings.scrollRows": "每次滚动的行数",
         "settings.cornerRadius": "圆角半径",
         "settings.sidebar": "侧边栏",
         "settings.keyboardShortcuts": "键盘快捷键",

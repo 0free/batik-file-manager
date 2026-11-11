@@ -49,8 +49,10 @@ Item {
     // other the wheel scrolls to the side, otherwise it scrolls down. When
     // the wanted axis cannot scroll, the other one is used, so that the wheel
     // never gets stuck.
+    // One notch moves as many rows or columns as the setting says.
     function scrollWheel(event) {
-        return Scroll.flick(scroller, mode.horizontalScroll, event);
+        return Scroll.flick(scroller, mode.horizontalScroll, event,
+            mode.rowStep, mode.columnStep);
     }
 
     // In a right to left language the columns stand from right to left, so
@@ -216,6 +218,23 @@ Item {
     function columnHeight(column) {
         return Math.max(column.count * rowHeight, rowHeight);
     }
+
+    // The width of the column that stands at the edge of the view, the wheel
+    // scrolls to the side by it.
+    readonly property int columnWidth: {
+        var x = scroller.contentX;
+        for (var i = 0; i < columnData.length; i++) {
+            var col = columnData[i];
+            if (x >= col.x && x < col.x + col.width)
+                return col.width;
+        }
+        return columnData.length > 0 ? columnData[0].width : 120;
+    }
+
+    // The distance one notch of the wheel moves: a row down or a column to
+    // the side.
+    readonly property int rowStep: Scroll.step(mode.rowHeight)
+    readonly property int columnStep: Scroll.step(mode.columnWidth)
 
     readonly property int totalWidth: {
         var w = 0;

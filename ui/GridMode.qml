@@ -86,9 +86,16 @@ Item {
     // next to each other the wheel scrolls to the side, otherwise it scrolls
     // down. When the wanted axis cannot scroll, the other one is used, so
     // that the wheel never gets stuck.
+    // One notch moves as many rows or columns of tiles as the setting says.
     function scrollWheel(event) {
-        return Scroll.flick(grid, Config.gridScrollDirection === "horizontal", event);
+        return Scroll.flick(grid, Config.gridScrollDirection === "horizontal", event,
+            mode.rowStep, mode.columnStep);
     }
+
+    // The distance one notch of the wheel moves: a row of tiles down or a
+    // column of tiles to the side.
+    readonly property int rowStep: Scroll.step(mode.cellHeight)
+    readonly property int columnStep: Scroll.step(mode.cellWidth)
 
     // Ctrl + wheel changes the size of the tiles.
     function zoom(delta) {

@@ -99,7 +99,7 @@ QtObject {
         "settings.statusBarSpacing": "Spaziatura barra di stato",
         "settings.titleBarHeight": "Altezza barra del titolo",
         "settings.rowHeight": "Altezza riga",
-        "settings.scrollSpeed": "Velocità di scorrimento",
+        "settings.scrollRows": "Righe da scorrere",
         "settings.cornerRadius": "Raggio angolo",
         "settings.sidebar": "Barra laterale",
         "settings.keyboardShortcuts": "Scorciatoie da tastiera",
