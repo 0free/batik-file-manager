@@ -580,8 +580,8 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.scrollRows")
-                from: 5
-                to: 20
+                from: 10
+                to: 50
                 value: Config.scrollRows
                 onMoved: (v) => Config.scrollRows = v
             }
