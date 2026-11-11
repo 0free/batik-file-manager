@@ -239,32 +239,6 @@ Item {
         onFocusPaneChanged: area.forceActiveFocus()
     }
 
-    // Zoom with Ctrl + mouse wheel.
-    WheelHandler {
-        acceptedModifiers: Qt.ControlModifier
-        onWheel: (event) => {
-            var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
-            if (delta === 0) {
-                event.accepted = true;
-                return;
-            }
-            var view = area.activeView();
-            if (view === gridMode) {
-                // Change both the tile scale and the thumbnail resolution so
-                // Ctrl + wheel resizes grid thumbnails in every respect.
-                var scale = Config.gridScale + (delta > 0 ? 0.1 : -0.1);
-                Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
-                var size = Config.thumbnailSize + (delta > 0 ? 32 : -32);
-                Config.thumbnailSize = Math.max(32, Math.min(1024, size));
-            } else {
-                var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
-                Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
-            }
-            event.accepted = true;
-        }
-    }
-
     // The views ---------------------------------------------------------------
     ListMode {
         id: listMode

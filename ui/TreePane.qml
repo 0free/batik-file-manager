@@ -396,16 +396,10 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
 
             WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: (event) => {
-                    var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
-                    if (delta === 0)
-                        return;
-                    var nextY = Math.max(0, Math.min(treeFlick.contentHeight - treeFlick.height,
-                                                     treeFlick.contentY - delta));
-                    if (nextY !== treeFlick.contentY) {
-                        treeFlick.contentY = nextY;
+                    if (Scroll.flick(treeFlick, false, event))
                         event.accepted = true;
-                    }
                 }
             }
 

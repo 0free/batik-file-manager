@@ -46,32 +46,21 @@ Item {
     readonly property int columnsNeeded: Math.max(1, Math.ceil(Fs.visible.length / rowsPerColumn))
     readonly property int rowsNeeded: Math.max(1, Math.ceil(Fs.visible.length / columns))
 
-    function scrollWheel(deltaX, deltaY) {
-        var canScrollX = grid.contentWidth > grid.width;
-        var canScrollY = grid.contentHeight > grid.height;
-        if (Config.gridScrollDirection === "horizontal") {
-            // Horizontal view: the wheel scrolls horizontally only, never
-            // vertically, using the vertical wheel motion when there is no
-            // wheel tilt.
-            if (!canScrollX)
-                return false;
-            var horizontalDelta = deltaX !== 0 ? deltaX : deltaY;
-            var nextX = Math.max(0, Math.min(grid.contentWidth - grid.width,
-                                             grid.contentX - horizontalDelta));
-            if (nextX === grid.contentX)
-                return false;
-            grid.contentX = nextX;
-            return true;
-        }
-        if (!canScrollY)
-            return false;
-        var verticalDelta = deltaY !== 0 ? deltaY : deltaX;
-        var nextY = Math.max(0, Math.min(grid.contentHeight - grid.height,
-                                         grid.contentY - verticalDelta));
-        if (nextY === grid.contentY)
-            return false;
-        grid.contentY = nextY;
-        return true;
+    // Scroll the content with the wheel. When the tiles stand in columns
+    // next to each other the wheel scrolls to the side, otherwise it scrolls
+    // down. When the wanted axis cannot scroll, the other one is used, so
+    // that the wheel never gets stuck.
+    function scrollWheel(event) {
+        return Scroll.flick(grid, Config.gridScrollDirection === "horizontal", event);
+    }
+
+    // Ctrl + wheel changes the size of the tiles and the resolution of the
+    // thumbnails.
+    function zoom(delta) {
+        var scale = Config.gridScale + (delta > 0 ? 0.1 : -0.1);
+        Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
+        var size = Config.thumbnailSize + (delta > 0 ? 32 : -32);
+        Config.thumbnailSize = Math.max(32, Math.min(1024, size));
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -273,8 +262,7 @@ Item {
         // Horizontal scrolling lays tiles out in vertical columns; vertical
         // scrolling fills rows across the available width.
         flow: Config.gridScrollDirection === "horizontal" ? GridView.TopToBottom : GridView.LeftToRight
-        flickableDirection: Config.gridScrollDirection === "horizontal"
-            ? Flickable.HorizontalFlick : Flickable.VerticalFlick
+        flickableDirection: Flickable.HorizontalAndVerticalFlick
         // Tiles flow from the right in RTL.
         layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
         boundsBehavior: Flickable.StopAtBounds
@@ -283,19 +271,26 @@ Item {
         contentHeight: Config.gridScrollDirection === "horizontal"
             ? height : Math.max(height, mode.rowsNeeded * cellHeight)
 
+        // Ctrl + wheel changes the size of the tiles.
         WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
             onWheel: (event) => {
-                var delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
-                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.x !== 0 ? event.angleDelta.x
-                    : event.angleDelta.y));
+                var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
                 if (delta === 0)
                     return;
-                var deltaX = event.pixelDelta.x !== 0 ? event.pixelDelta.x
-                    : (event.angleDelta.x !== 0 ? event.angleDelta.x : 0);
-                var deltaY = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : 0);
-                if (mode.scrollWheel(deltaX, deltaY))
+                mode.zoom(delta);
+                event.accepted = true;
+            }
+        }
+
+        // The wheel scrolls the content. It is handled here and not by the
+        // GridView, because a horizontal layout has to scroll sideways.
+        WheelHandler {
+            acceptedModifiers: Qt.NoModifier
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                if (mode.scrollWheel(event))
                     event.accepted = true;
             }
         }

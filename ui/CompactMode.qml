@@ -9,8 +9,6 @@ Item {
 
     signal contextMenuRequested(var entry, var point)
 
-    LayoutMirroring.enabled: I18n.rtl
-
     // A row was clicked, the tree beside the view can use it to know where
     // the keys belong.
     signal interacted()
@@ -45,32 +43,40 @@ Item {
     // other, otherwise it scrolls down.
     readonly property bool horizontalScroll: !stacked
 
-    function scrollWheel(deltaX, deltaY) {
-        var canScrollX = scroller.contentWidth > scroller.width;
-        var canScrollY = scroller.contentHeight > scroller.height;
-        if (!stacked) {
-            // Horizontal view: the wheel scrolls horizontally only, never
-            // vertically, using the vertical wheel motion when there is no
-            // wheel tilt.
-            if (!canScrollX)
-                return false;
-            var horizontalDelta = deltaX !== 0 ? deltaX : deltaY;
-            var nextX = Math.max(0, Math.min(scroller.contentWidth - scroller.width,
-                                             scroller.contentX - horizontalDelta));
-            if (nextX === scroller.contentX)
-                return false;
-            scroller.contentX = nextX;
-            return true;
+    // Scroll the content with the wheel. When the columns stand next to each
+    // other the wheel scrolls to the side, otherwise it scrolls down. When
+    // the wanted axis cannot scroll, the other one is used, so that the wheel
+    // never gets stuck.
+    function scrollWheel(event) {
+        return Scroll.flick(scroller, mode.horizontalScroll, event);
+    }
+
+    // In a right to left language the columns stand from right to left, so
+    // the view has to start at the right end of the page. The scroll of the
+    // user is not touched after that.
+    property bool userScrolled: false
+
+    function syncRtlScroll() {
+        if (!I18n.rtl || mode.stacked || mode.userScrolled)
+            return;
+        var maxX = Math.max(0, scroller.contentWidth - scroller.width);
+        if (maxX > 0)
+            scroller.contentX = maxX;
+    }
+
+    // A new folder starts at the right again.
+    Connections {
+        target: Fs
+        function onPathChanged() {
+            mode.userScrolled = false;
+            mode.syncRtlScroll();
         }
-        if (!canScrollY)
-            return false;
-        var verticalDelta = deltaY !== 0 ? deltaY : deltaX;
-        var nextY = Math.max(0, Math.min(scroller.contentHeight - scroller.height,
-                                         scroller.contentY - verticalDelta));
-        if (nextY === scroller.contentY)
-            return false;
-        scroller.contentY = nextY;
-        return true;
+    }
+
+    // Ctrl + wheel makes the entries bigger or smaller.
+    function zoom(delta) {
+        var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
+        Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -86,10 +92,13 @@ Item {
                     else if (bottom > scroller.contentY + scroller.height)
                         scroller.contentY = bottom - scroller.height;
                 } else {
-                    if (col.x < scroller.contentX)
+                    if (col.x < scroller.contentX) {
                         scroller.contentX = col.x;
-                    else if (col.x + col.width > scroller.contentX + scroller.width)
+                        mode.userScrolled = true;
+                    } else if (col.x + col.width > scroller.contentX + scroller.width) {
                         scroller.contentX = col.x + col.width - scroller.width;
+                        mode.userScrolled = true;
+                    }
                 }
                 return;
             }
@@ -192,6 +201,13 @@ Item {
             offset += w;
             bandX += w;
         }
+        // In a right to left language the first column stands at the right
+        // and the columns grow to the left.
+        if (I18n.rtl && !mode.stacked) {
+            var total = offset;
+            for (var j = 0; j < out.length; j++)
+                out[j].x = total - out[j].x - out[j].width;
+        }
         return out;
     }
 
@@ -231,25 +247,35 @@ Item {
         contentHeight: mode.totalHeight
         boundsBehavior: Flickable.StopAtBounds
         // The mouse wheel scrolls to the side when the columns stand next to
-        // each other.
-        flickableDirection: mode.horizontalScroll
-            ? Flickable.HorizontalFlick
-            : Flickable.VerticalFlick
+        // each other, down when they are stacked.
+        flickableDirection: Flickable.HorizontalAndVerticalFlick
+        // The columns of a right to left language start at the right end.
+        onContentWidthChanged: mode.syncRtlScroll()
+        onWidthChanged: mode.syncRtlScroll()
 
+        // Ctrl + wheel changes the size of the entries.
         WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
             onWheel: (event) => {
-                var delta = event.pixelDelta.x !== 0 ? event.pixelDelta.x
-                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.x !== 0 ? event.angleDelta.x
-                    : event.angleDelta.y));
+                var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x);
                 if (delta === 0)
                     return;
-                var deltaX = event.pixelDelta.x !== 0 ? event.pixelDelta.x
-                    : (event.angleDelta.x !== 0 ? event.angleDelta.x : 0);
-                var deltaY = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                    : (event.angleDelta.y !== 0 ? event.angleDelta.y : 0);
-                if (mode.scrollWheel(deltaX, deltaY))
+                mode.zoom(delta);
+                event.accepted = true;
+            }
+        }
+
+        // The wheel scrolls the content. It is handled here and not by the
+        // Flickable, because a horizontal layout has to scroll sideways.
+        WheelHandler {
+            acceptedModifiers: Qt.NoModifier
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                if (mode.scrollWheel(event)) {
+                    mode.userScrolled = true;
                     event.accepted = true;
+                }
             }
         }
 
