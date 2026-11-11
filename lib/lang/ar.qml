@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "تكبير الشبكة",
         "settings.iconSize": "حجم الأيقونة",
         "settings.thumbnailSize": "حجم الصورة المصغرة",
-        "settings.gridTileWidth": "عرض بلاطة الشبكة",
+        "settings.gridTileMaxWidth": "أقصى عرض لبلاطة الشبكة",
         "settings.gridTextPosition": "موضع نص الشبكة",
         "settings.gridTextRight": "بجانب الصورة المصغرة",
         "settings.gridTextBelow": "أسفل الصورة المصغرة",

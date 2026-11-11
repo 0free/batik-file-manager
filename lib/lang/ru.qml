@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Масштаб сетки",
         "settings.iconSize": "Размер значка",
         "settings.thumbnailSize": "Размер эскиза",
-        "settings.gridTileWidth": "Ширина плитки",
+        "settings.gridTileMaxWidth": "Максимальная ширина плитки",
         "settings.gridTextPosition": "Положение текста в сетке",
         "settings.gridTextRight": "Рядом с миниатюрой",
         "settings.gridTextBelow": "Под миниатюрой",

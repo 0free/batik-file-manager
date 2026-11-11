@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Izgara yakınlaştırması",
         "settings.iconSize": "Simge boyutu",
         "settings.thumbnailSize": "Küçük resim boyutu",
-        "settings.gridTileWidth": "Kare genişlik",
+        "settings.gridTileMaxWidth": "Maksimum kare genişliği",
         "settings.gridTextPosition": "Izgara metin konumu",
         "settings.gridTextRight": "Küçük resmin yanında",
         "settings.gridTextBelow": "Küçük resmin altında",

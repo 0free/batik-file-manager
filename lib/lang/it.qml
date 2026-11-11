@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Zoom della griglia",
         "settings.iconSize": "Dimensione icona",
         "settings.thumbnailSize": "Dimensione anteprima",
-        "settings.gridTileWidth": "Larghezza griglia",
+        "settings.gridTileMaxWidth": "Larghezza massima della griglia",
         "settings.gridTextPosition": "Posizione del testo nella griglia",
         "settings.gridTextRight": "Accanto alla miniatura",
         "settings.gridTextBelow": "Sotto la miniatura",

@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Zoom der Rasteransicht",
         "settings.iconSize": "Symbolgröße",
         "settings.thumbnailSize": "Vorschaubildgröße",
-        "settings.gridTileWidth": "Breite Rasterkachel",
+        "settings.gridTileMaxWidth": "Maximale Kachelbreite",
         "settings.gridTextPosition": "Textposition im Raster",
         "settings.gridTextRight": "Neben dem Vorschaubild",
         "settings.gridTextBelow": "Unter dem Vorschaubild",

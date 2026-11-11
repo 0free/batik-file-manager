@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Grid zoom",
         "settings.iconSize": "Icon size",
         "settings.thumbnailSize": "Thumbnail size",
-        "settings.gridTileWidth": "Grid tile width",
+        "settings.gridTileMaxWidth": "Maximum tile width",
         "settings.gridTextPosition": "Grid text position",
         "settings.gridTextRight": "Beside the thumbnail",
         "settings.gridTextBelow": "Below the thumbnail",

@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Zoom de la cuadrícula",
         "settings.iconSize": "Tamaño de icono",
         "settings.thumbnailSize": "Tamaño de la miniatura",
-        "settings.gridTileWidth": "Ancho de cuadrícula",
+        "settings.gridTileMaxWidth": "Ancho máximo de la cuadrícula",
         "settings.gridTextPosition": "Posición del texto en la cuadrícula",
         "settings.gridTextRight": "Junto a la miniatura",
         "settings.gridTextBelow": "Debajo de la miniatura",

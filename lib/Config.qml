@@ -412,9 +412,13 @@ QtObject {
     property real mainPanelWidth: 210
     // Width of the tree view panel inside ViewArea.
     property real treeViewWidth: 250
-    // Width of a grid tile, in pixels. Tiles grow to fit long names but never
-    // below this width.
-    property int gridTileWidth: 90
+    // The widest a tile of the grid view may become, in pixels. The width of
+    // a tile follows the size of the thumbnails and the names, this setting
+    // is the upper limit of it.
+    property int gridTileWidth: 260
+    // The version of the settings. It is raised when the meaning of a
+    // setting changes, so that the old value can be moved to the new one.
+    property int settingsVersion: 2
     // Text and icon size of each folder row in the tree.
     property int treeTextSize: 13
     property int treeIconSize: 16
@@ -737,6 +741,7 @@ QtObject {
             "treeArrowSize": treeArrowSize,
             "treeIndentSize": treeIndentSize,
             "gridTileWidth": gridTileWidth,
+            "settingsVersion": settingsVersion,
             "showStatusBar": showStatusBar,
             "previewImages": previewImages,
             "showThumbnails": showThumbnails,
@@ -842,7 +847,14 @@ QtObject {
         treeIndentSize = Math.max(4, Math.min(20,
             data["treeIndentSize"] !== undefined ? data["treeIndentSize"]
                 : Math.max(8, Math.round(treeArrowSize * 0.8))));
-        gridTileWidth = Math.max(60, data["gridTileWidth"] !== undefined ? data["gridTileWidth"] : gridTileWidth);
+        // The width of a grid tile was the minimum width of a tile before,
+        // now it is the maximum width of it. The old value is moved to a
+        // width that holds the tiles of the old size.
+        var tileWidth = data["gridTileWidth"] !== undefined ? data["gridTileWidth"] : gridTileWidth;
+        if (data["gridTileWidth"] !== undefined
+                && (data["settingsVersion"] === undefined || data["settingsVersion"] < 2))
+            tileWidth = Math.max(tileWidth * 3, gridTileWidth);
+        gridTileWidth = Math.max(60, Math.min(1024, tileWidth));
         showStatusBar = data["showStatusBar"] !== undefined ? data["showStatusBar"] : showStatusBar;
         previewImages = data["previewImages"] !== undefined ? data["previewImages"] : previewImages;
         showThumbnails = data["showThumbnails"] !== undefined ? data["showThumbnails"] : showThumbnails;

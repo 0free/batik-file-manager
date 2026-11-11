@@ -80,7 +80,7 @@ QtObject {
         "settings.gridZoom": "Zoom de la grille",
         "settings.iconSize": "Taille d'icône",
         "settings.thumbnailSize": "Taille des vignettes",
-        "settings.gridTileWidth": "Largeur de la grille",
+        "settings.gridTileMaxWidth": "Largeur maximale des tuiles",
         "settings.gridTextPosition": "Position du texte dans la grille",
         "settings.gridTextRight": "À côté de la miniature",
         "settings.gridTextBelow": "Sous la miniature",
