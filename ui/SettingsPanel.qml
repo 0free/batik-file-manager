@@ -539,8 +539,8 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.scrollSpeed")
-                from: 10
-                to: 200
+                from: 200
+                to: 1000
                 value: Config.scrollSpeed
                 onMoved: (v) => Config.scrollSpeed = v
             }
