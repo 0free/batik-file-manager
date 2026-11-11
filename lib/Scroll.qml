@@ -18,7 +18,7 @@ QtObject {
     id: scroll
 
     // How many rows or columns one notch of the wheel moves.
-    readonly property int lines: Math.max(1, Config.scrollRows)
+    readonly property int lines: Math.max(5, Math.min(20, Config.scrollRows))
 
     // The distance one notch of the wheel moves on one axis, in pixels. The
     // size is the height of a row or the width of a column.
