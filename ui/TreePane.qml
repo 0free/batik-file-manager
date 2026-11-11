@@ -447,9 +447,15 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: mode.twistySize
                             horizontalAlignment: Text.AlignHCenter
-                            text: modelData.open ? "▾" : (I18n.rtl ? "◂" : "▸")
+                            text: ">"
+                            // Closed: points right (or left in RTL). Open:
+                            // rotated a quarter turn so it points down.
+                            rotation: modelData.open ? 90 : (I18n.rtl ? 180 : 0)
+                            transformOrigin: Item.Center
                             color: Theme.textFaint
                             font.pixelSize: Config.treeArrowSize
+                            font.family: Theme.monoFamily
+                            font.bold: true
                         }
 
                         Icon {
