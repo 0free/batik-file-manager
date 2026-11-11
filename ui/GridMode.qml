@@ -8,7 +8,11 @@ Item {
 
     signal contextMenuRequested(var entry, var point)
 
-    LayoutMirroring.enabled: I18n.rtl
+    // The font of the names and of the size below them. Both grow with the
+    // zoom of the grid, so the text keeps its size when the tiles get
+    // bigger or smaller.
+    readonly property int nameFontSize: Math.max(9, Math.round(Config.gridFontSize * mode.textScale))
+    readonly property int sizeFontSize: Math.max(8, Math.round(Config.gridFontSize * mode.textScale * 0.85))
 
     // A row was clicked, the tree beside the view can use it to know where
     // the keys belong.
@@ -27,19 +31,27 @@ Item {
 
     Measure {
         id: measure
-        pixelSize: Math.max(9, Math.round(Config.gridFontSize * Config.viewScale))
+        // The names are measured with the font they are drawn with.
+        pixelSize: mode.nameFontSize
     }
 
     readonly property var nameInfo: measure.measure(Fs.visible)
 
     // Width of the preview at the left of every tile.
     readonly property int previewWidth: Math.round(baseTileWidth * 0.78)
-    // The tile is at least wide enough for the preview plus a readable name
-    // column, and grows with long names up to three times that size.
-    readonly property int minimumTileWidth: Math.max(baseTileWidth + 60, Config.gridTileWidth)
-    readonly property int tileWidth: Math.max(minimumTileWidth,
-        Math.min(nameInfo.width + previewWidth + Config.gridSpacing + 20,
+    // The width of a tile. The setting is the base width, long names make
+    // the tiles wider, up to three times the base width.
+    readonly property int minimumTileWidth: Math.max(80, Config.gridTileWidth)
+    // A tile is never wider than the view, otherwise it would be cut off at
+    // the edge of the window.
+    readonly property int maxTileWidth: Math.max(120, Math.round(width - gap))
+    readonly property int wantedTileWidth: Math.max(minimumTileWidth,
+        Math.min(nameInfo.width + previewWidth + Config.tilesSpacing + 20,
                  minimumTileWidth * 3))
+    readonly property int tileWidth: Math.max(80, Math.min(maxTileWidth, wantedTileWidth))
+    // The preview has to fit into the tile next to the names.
+    readonly property int tilePreviewWidth: Math.max(16, Math.min(previewWidth, tileWidth - 50))
+    readonly property int tileTextWidth: Math.max(40, tileWidth - tilePreviewWidth - Config.tilesSpacing)
     readonly property int columns: Math.max(1, Math.floor((width + gap) / (tileWidth + gap)))
     readonly property int cellWidth: Math.floor(width / columns)
     readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / cellHeight))
@@ -238,17 +250,24 @@ Item {
     }
 
     // Names that do not fit into a tile wrap, the row grows to hold them.
+    // The probe uses the font and the width of the name in the tile, so the
+    // number of lines is the same.
     Text {
         id: nameProbe
         visible: false
-        width: Math.max(60, mode.cellWidth - 16)
-        font.pixelSize: Math.max(9, Math.round(Theme.fontSizeSmall * mode.textScale))
+        width: mode.tileTextWidth
+        font.pixelSize: mode.nameFontSize
         wrapMode: Text.Wrap
         text: mode.nameInfo.name
     }
 
-    readonly property int cellHeight: mode.baseTileWidth + 46
-        + Math.max(0, Math.ceil(nameProbe.implicitHeight / Math.max(1, nameProbe.lineHeight)) - 1) * nameProbe.lineHeight
+    // The height of the longest name in a tile and the height of the line
+    // with the size below it. The tile is as tall as they need.
+    readonly property int nameHeight: nameProbe.implicitHeight
+    readonly property int sizeLineHeight: Math.round(mode.sizeFontSize * 1.3)
+
+    readonly property int cellHeight: Math.max(mode.tilePreviewWidth,
+        mode.nameHeight + mode.sizeLineHeight + Config.tilesSpacing) + 10
 
     GridView {
         id: grid
@@ -328,7 +347,7 @@ Item {
 
                 Item {
                     id: preview
-                    width: mode.previewWidth
+                    width: mode.tilePreviewWidth
                     height: width
                     clip: true
 
@@ -356,21 +375,21 @@ Item {
                         anchors.fill: parent
                         visible: (!tileRow.parent.previewable || tileRow.parent.imageLoadFailed)
                             && tileRow.parent.thumbnailSrc.length === 0
-                        iconSize: mode.baseTileWidth * 0.8
+                        iconSize: Math.min(mode.baseTileWidth * 0.8, mode.tilePreviewWidth)
                         source: Icons.forEntry(modelData)
                     }
                 }
 
                 Column {
                     spacing: Config.tilesSpacing
-                    width: Math.max(40, mode.tileWidth - preview.width - Config.tilesSpacing)
+                    width: mode.tileTextWidth
 
                     Text {
                         id: tileName
                         width: parent.width
                         text: Format.fileName(modelData)
                         color: tileRow.parent.selected ? Theme.selectionText : Theme.text
-                        font.pixelSize: Math.max(9, Math.round(Config.gridFontSize * Config.viewScale))
+                        font.pixelSize: mode.nameFontSize
                         wrapMode: Text.Wrap
                         horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
                     }
@@ -380,7 +399,7 @@ Item {
                         visible: !modelData.dir
                         text: Format.size(modelData.size)
                         color: tileRow.parent.selected ? Theme.selectionText : Theme.textFaint
-                        font.pixelSize: Math.max(8, Math.round((Theme.fontSizeSmall - 2) * mode.textScale))
+                        font.pixelSize: mode.sizeFontSize
                         font.family: Theme.monoFamily
                         horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
                     }
