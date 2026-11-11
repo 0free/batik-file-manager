@@ -37,7 +37,11 @@ Item {
 
     readonly property var nameInfo: measure.measure(Fs.visible)
 
-    // Width of the preview at the left of every tile.
+    // Where the name and the size stand in a tile: beside the thumbnail or
+    // below it.
+    readonly property bool textBelow: Config.gridTextPosition === "below"
+
+    // Width of the preview in a tile.
     readonly property int previewWidth: Math.round(baseTileWidth * 0.78)
     // The width of a tile. The setting is the base width, long names make
     // the tiles wider, up to three times the base width.
@@ -45,13 +49,22 @@ Item {
     // A tile is never wider than the view, otherwise it would be cut off at
     // the edge of the window.
     readonly property int maxTileWidth: Math.max(120, Math.round(width - gap))
+    // Beside the preview a tile needs room for the preview and the text,
+    // below it only for the text.
     readonly property int wantedTileWidth: Math.max(minimumTileWidth,
-        Math.min(nameInfo.width + previewWidth + Config.tilesSpacing + 20,
+        Math.min(nameInfo.width + (textBelow ? 20 : previewWidth + Config.tilesSpacing + 20),
                  minimumTileWidth * 3))
     readonly property int tileWidth: Math.max(80, Math.min(maxTileWidth, wantedTileWidth))
     // The preview has to fit into the tile next to the names.
-    readonly property int tilePreviewWidth: Math.max(16, Math.min(previewWidth, tileWidth - 50))
-    readonly property int tileTextWidth: Math.max(40, tileWidth - tilePreviewWidth - Config.tilesSpacing)
+    readonly property int tilePreviewWidth: Math.max(16, Math.min(previewWidth,
+        tileWidth - (textBelow ? 20 : 50)))
+    // The width of the column with the name and the size.
+    readonly property int tileTextWidth: Math.max(40, textBelow
+        ? tileWidth - 20
+        : tileWidth - tilePreviewWidth - Config.tilesSpacing)
+    // The width of the preview and the text together, they stand beside
+    // each other when the text is not below the preview.
+    readonly property int tileRowWidth: tilePreviewWidth + Config.tilesSpacing + tileTextWidth
     readonly property int columns: Math.max(1, Math.floor((width + gap) / (tileWidth + gap)))
     readonly property int cellWidth: Math.floor(width / columns)
     readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / cellHeight))
@@ -266,8 +279,11 @@ Item {
     readonly property int nameHeight: nameProbe.implicitHeight
     readonly property int sizeLineHeight: Math.round(mode.sizeFontSize * 1.3)
 
-    readonly property int cellHeight: Math.max(mode.tilePreviewWidth,
-        mode.nameHeight + mode.sizeLineHeight + Config.tilesSpacing) + 10
+    // A tile is as tall as the preview and the text need. With the text
+    // below the preview both are stacked on top of each other.
+    readonly property int cellHeight: (textBelow
+        ? mode.tilePreviewWidth + Config.tilesSpacing + mode.nameHeight + mode.sizeLineHeight
+        : Math.max(mode.tilePreviewWidth, mode.nameHeight + mode.sizeLineHeight + Config.tilesSpacing)) + 10
 
     GridView {
         id: grid
@@ -316,6 +332,8 @@ Item {
         }
 
         delegate: Item {
+            id: tile
+
             required property int index
             required property var modelData
 
@@ -338,26 +356,35 @@ Item {
                 border.color: Theme.accent
             }
 
-            Row {
-                id: tileRow
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.horizontalCenter: parent.horizontalCenter
-                LayoutMirroring.enabled: I18n.rtl
-                spacing: Config.tilesSpacing
+            // The content of a tile: the preview and the text. The text
+            // stands beside the preview or below it, depending on the
+            // setting.
+            Item {
+                id: tileContent
+                anchors.fill: parent
+                anchors.margins: 3
 
                 Item {
                     id: preview
                     width: mode.tilePreviewWidth
                     height: width
                     clip: true
+                    // With the text below, the preview is on top and in the
+                    // middle, beside it the preview is on the side the text
+                    // is not.
+                    x: mode.textBelow
+                        ? (tileContent.width - width) / 2
+                        : (tileContent.width - mode.tileRowWidth) / 2
+                            + (I18n.rtl ? mode.tileTextWidth + Config.tilesSpacing : 0)
+                    y: mode.textBelow ? 0 : (tileContent.height - height) / 2
 
                     Image {
                         id: tileImage
                         anchors.fill: parent
-                        visible: tileRow.parent.previewable || tileRow.parent.thumbnailSrc.length > 0
-                        source: tileRow.parent.previewable
+                        visible: tile.previewable || tile.thumbnailSrc.length > 0
+                        source: tile.previewable
                             ? mode.fileUrl(modelData.path)
-                            : tileRow.parent.thumbnailSrc
+                            : tile.thumbnailSrc
                         fillMode: Image.PreserveAspectFit
                         sourceSize.width: mode.baseTileWidth
                         sourceSize.height: mode.baseTileWidth
@@ -367,41 +394,53 @@ Item {
                         cache: true
                         onStatusChanged: {
                             if (status === Image.Error)
-                                tileRow.parent.imageLoadFailed = true;
+                                tile.imageLoadFailed = true;
                         }
                     }
 
                     Icon {
                         anchors.fill: parent
-                        visible: (!tileRow.parent.previewable || tileRow.parent.imageLoadFailed)
-                            && tileRow.parent.thumbnailSrc.length === 0
+                        visible: (!tile.previewable || tile.imageLoadFailed)
+                            && tile.thumbnailSrc.length === 0
                         iconSize: Math.min(mode.baseTileWidth * 0.8, mode.tilePreviewWidth)
                         source: Icons.forEntry(modelData)
                     }
                 }
 
                 Column {
+                    id: tileText
                     spacing: Config.tilesSpacing
                     width: mode.tileTextWidth
+                    x: mode.textBelow
+                        ? (tileContent.width - width) / 2
+                        : (tileContent.width - mode.tileRowWidth) / 2
+                            + (I18n.rtl ? 0 : mode.tilePreviewWidth + Config.tilesSpacing)
+                    y: mode.textBelow
+                        ? preview.y + preview.height + Config.tilesSpacing
+                        : (tileContent.height - height) / 2
 
                     Text {
                         id: tileName
                         width: parent.width
                         text: Format.fileName(modelData)
-                        color: tileRow.parent.selected ? Theme.selectionText : Theme.text
+                        color: tile.selected ? Theme.selectionText : Theme.text
                         font.pixelSize: mode.nameFontSize
                         wrapMode: Text.Wrap
-                        horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: mode.textBelow
+                            ? Text.AlignHCenter
+                            : (I18n.rtl ? Text.AlignRight : Text.AlignLeft)
                     }
 
                     Text {
                         width: parent.width
                         visible: !modelData.dir
                         text: Format.size(modelData.size)
-                        color: tileRow.parent.selected ? Theme.selectionText : Theme.textFaint
+                        color: tile.selected ? Theme.selectionText : Theme.textFaint
                         font.pixelSize: mode.sizeFontSize
                         font.family: Theme.monoFamily
-                        horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: mode.textBelow
+                            ? Text.AlignHCenter
+                            : (I18n.rtl ? Text.AlignRight : Text.AlignLeft)
                     }
                 }
             }

@@ -430,6 +430,10 @@ QtObject {
     property string compactScrollDirection: "horizontal"
     property string detailsScrollDirection: "vertical"
 
+    // Where the name and the size of a tile of the grid view stand: beside
+    // the thumbnail ("right") or below it ("below").
+    property string gridTextPosition: "right"
+
     // ------------------------------------------------------------ internal
     property bool loaded: false
     property bool applyingFolderSettings: false
@@ -558,6 +562,7 @@ QtObject {
     onGridScaleChanged: touch()
     onListScrollDirectionChanged: touch()
     onGridScrollDirectionChanged: touch()
+    onGridTextPositionChanged: touch()
     onCompactScrollDirectionChanged: touch()
     onDetailsScrollDirectionChanged: touch()
     onLanguageChanged: {
@@ -757,6 +762,7 @@ QtObject {
             "gridScale": gridScale,
             "listScrollDirection": listScrollDirection,
             "gridScrollDirection": gridScrollDirection,
+            "gridTextPosition": gridTextPosition,
             "compactScrollDirection": compactScrollDirection,
             "detailsScrollDirection": detailsScrollDirection
         };
@@ -894,6 +900,10 @@ QtObject {
         gridScale = data["gridScale"] !== undefined ? data["gridScale"] : gridScale;
         listScrollDirection = data["listScrollDirection"] !== undefined ? data["listScrollDirection"] : listScrollDirection;
         gridScrollDirection = data["gridScrollDirection"] !== undefined ? data["gridScrollDirection"] : gridScrollDirection;
+        gridTextPosition = data["gridTextPosition"] !== undefined ? data["gridTextPosition"] : gridTextPosition;
+        // Only the two known positions are used, an unknown one falls back.
+        if (gridTextPosition !== "right" && gridTextPosition !== "below")
+            gridTextPosition = "right";
         compactScrollDirection = data["compactScrollDirection"] !== undefined ? data["compactScrollDirection"] : compactScrollDirection;
         detailsScrollDirection = data["detailsScrollDirection"] !== undefined ? data["detailsScrollDirection"] : detailsScrollDirection;
         I18n.language = language;
