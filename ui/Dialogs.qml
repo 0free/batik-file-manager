@@ -705,8 +705,12 @@ Item {
         case "openwith":
             if (openWithApp)
                 Fs.openWith(openWithApp, openWithPaths, false);
-            else
+            else {
+                // Without an application nothing can be opened, the user is
+                // told why instead of the click doing nothing.
+                toast.show(I18n.t("openWith.noApps"));
                 ok = false;
+            }
             break;
         case "compress":
             dialogs.acceptCompress();
@@ -784,17 +788,29 @@ Item {
     }
 
     // The application that opens this kind of file by default is picked as
-    // soon as the list of the applications is known.
+    // soon as the list of the applications is known. When the desktop does
+    // not name a default for the kind of the file, the first application
+    // that can open it is used, so that the button always opens the file.
     function selectDefaultApp() {
-        if (openWithApp || !System.defaultApplication)
-            return;
         var list = System.applications || [];
-        for (var i = 0; i < list.length; i++) {
-            if (list[i] && list[i].id === System.defaultApplication) {
+        if (openWithApp || list.length === 0)
+            return;
+        var i;
+        if (System.defaultApplication) {
+            for (i = 0; i < list.length; i++) {
+                if (list[i] && list[i].id === System.defaultApplication) {
+                    openWithApp = list[i];
+                    return;
+                }
+            }
+        }
+        for (i = 0; i < list.length; i++) {
+            if (list[i] && list[i].match) {
                 openWithApp = list[i];
                 return;
             }
         }
+        openWithApp = list[0];
     }
 
     function acceptCompress() {

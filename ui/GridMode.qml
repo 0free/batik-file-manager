@@ -112,6 +112,16 @@ Item {
 
     // Scroll to the entry at the given index in Fs.visible.
     function scrollToIndex(index) {
+        // Only scroll when the tile is not on the page: a click that moves
+        // the grid would pull the tile out from under the cursor and the
+        // second click of a double click would no longer belong to it.
+        var item = grid.itemAtIndex(index);
+        if (item) {
+            var pos = item.mapToItem(grid, 0, 0);
+            if (pos.x < grid.width && pos.x + item.width > 0
+                    && pos.y < grid.height && pos.y + item.height > 0)
+                return;
+        }
         grid.positionViewAtIndex(index, GridView.Center);
     }
 
@@ -136,7 +146,7 @@ Item {
         repeat: false
         onTriggered: {
             if (mode.scrollPendingIndex >= 0)
-                grid.positionViewAtIndex(mode.scrollPendingIndex, GridView.Center);
+                mode.scrollToIndex(mode.scrollPendingIndex);
         }
     }
 

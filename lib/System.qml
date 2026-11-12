@@ -212,12 +212,17 @@ QtObject {
     function loadApplications(path) {
         Helper.exec(path ? ["apps", path] : ["apps"], function (res) {
             if (!res || !res.ok) {
+                applicationMime = "";
+                defaultApplication = "";
                 applications = [];
                 return;
             }
-            applications = res.apps || [];
+            // The kind of the file and the application that opens it are set
+            // before the list, so that the list already knows them. Otherwise
+            // the list would still carry the default of the file of before.
             applicationMime = res.mime || "";
             defaultApplication = res.default || "";
+            applications = res.apps || [];
             loadApplicationIcons();
         });
     }

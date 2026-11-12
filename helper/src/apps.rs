@@ -382,6 +382,54 @@ fn mimeapps_path() -> PathBuf {
     xdg_config_home().join("mimeapps.list")
 }
 
+/// The files of the mime information of the session. They hold the default
+/// of the desktop for every kind of file.
+fn mimeinfo_cache_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut push = |dir: PathBuf| files.push(dir.join("applications").join("mimeinfo.cache"));
+    push(xdg_data_home());
+    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
+    if data_dirs.trim().is_empty() {
+        push(PathBuf::from("/usr/local/share"));
+        push(PathBuf::from("/usr/share"));
+    } else {
+        for dir in data_dirs.split(':') {
+            if !dir.is_empty() {
+                push(PathBuf::from(dir));
+            }
+        }
+    }
+    files
+}
+
+/// The application of the desktop that opens this kind of file, None when
+/// the desktop does not name one. The file of the mime information holds
+/// the applications of a kind of file in one line, the first one is the
+/// default of the desktop.
+fn default_from_cache_file(file: &Path, mime: &str) -> Option<String> {
+    let map = read_ini(file, "MIME Cache");
+    let value = map.get(mime)?;
+    let first = value.split(';').next().unwrap_or("").trim();
+    if first.is_empty() {
+        return None;
+    }
+    Some(first.to_string())
+}
+
+/// The application of the desktop that opens this kind of file, None when
+/// the desktop does not name one.
+fn default_from_cache(mime: &str) -> Option<String> {
+    if mime.is_empty() {
+        return None;
+    }
+    for file in mimeinfo_cache_files() {
+        if let Some(id) = default_from_cache_file(&file, mime) {
+            return Some(id);
+        }
+    }
+    None
+}
+
 /// The application that opens this kind of file, None when the user did not
 /// pick one.
 pub fn default_app_for(ext: &str, mime: Option<&str>) -> Option<String> {
@@ -400,6 +448,13 @@ pub fn default_app_for(ext: &str, mime: Option<&str>) -> Option<String> {
             if !first.is_empty() {
                 return Some(first.to_string());
             }
+        }
+        // The default of the desktop is used when the user did not pick one.
+        // Without it a file of a kind that was never set would open with a
+        // program of the list of the chooser, and not with the program the
+        // other programs of the session use.
+        if let Some(id) = default_from_cache(mime) {
+            return Some(id);
         }
     }
     None
@@ -613,10 +668,34 @@ pub fn cmd_setdefault(id: &str, paths: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::split_exec;
+    use super::default_from_cache_file;
+    use std::fs;
 
     fn split(template: &str) -> Vec<String> {
         let paths = vec!["/tmp/a b.txt".to_string()];
         split_exec(template, &paths).unwrap()
+    }
+
+    #[test]
+    fn the_default_of_the_desktop_is_taken_from_the_mime_cache() {
+        let dir = std::env::temp_dir().join("batik-mime-cache-test");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mimeinfo.cache");
+        fs::write(
+            &file,
+            "[MIME Cache]\ntext/plain=code.desktop;gedit.desktop;\nvideo/mp4=player.desktop;\n",
+        )
+        .unwrap();
+        assert_eq!(
+            default_from_cache_file(&file, "video/mp4"),
+            Some("player.desktop".to_string())
+        );
+        assert_eq!(
+            default_from_cache_file(&file, "text/plain"),
+            Some("code.desktop".to_string())
+        );
+        assert_eq!(default_from_cache_file(&file, "image/png"), None);
+        let _ = fs::remove_file(&file);
     }
 
     #[test]

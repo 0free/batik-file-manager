@@ -88,21 +88,37 @@ Item {
         for (var i = 0; i < mode.columnData.length; i++) {
             var col = mode.columnData[i];
             if (index >= col.start && index < col.start + col.count) {
-                if (mode.stacked) {
-                    var top = col.y + (index - col.start) * mode.rowHeight;
-                    var bottom = top + mode.rowHeight;
-                    if (top < scroller.contentY)
-                        scroller.contentY = top;
-                    else if (bottom > scroller.contentY + scroller.height)
-                        scroller.contentY = bottom - scroller.height;
-                } else {
-                    if (col.x < scroller.contentX) {
-                        scroller.contentX = col.x;
-                        mode.userScrolled = true;
-                    } else if (col.x + col.width > scroller.contentX + scroller.width) {
-                        scroller.contentX = col.x + col.width - scroller.width;
-                        mode.userScrolled = true;
-                    }
+                // Where the row of the entry stands on the page.
+                var top = col.y + (index - col.start) * mode.rowHeight;
+                var bottom = top + mode.rowHeight;
+                // The row is on the page when its column is in sight and the
+                // row itself lies in the visible band. Nothing is scrolled
+                // then: a click that moves the page would pull the row out
+                // from under the cursor and the second click of a double
+                // click would no longer belong to it.
+                var columnInSight = col.x + col.width > scroller.contentX
+                    && col.x < scroller.contentX + scroller.width;
+                var rowInSight = bottom > scroller.contentY
+                    && top < scroller.contentY + scroller.height;
+                if (columnInSight && rowInSight)
+                    return;
+                // The row is above or below the visible band: scroll to it.
+                if (top < scroller.contentY)
+                    scroller.contentY = Math.max(0, top);
+                else if (bottom > scroller.contentY + scroller.height)
+                    scroller.contentY = Math.min(
+                        Math.max(0, scroller.contentHeight - scroller.height),
+                        bottom - scroller.height);
+                if (mode.stacked)
+                    return;
+                // Columns stand next to each other: scroll horizontally
+                // to the column that holds the selected row.
+                if (col.x < scroller.contentX) {
+                    scroller.contentX = col.x;
+                    mode.userScrolled = true;
+                } else if (col.x + col.width > scroller.contentX + scroller.width) {
+                    scroller.contentX = col.x + col.width - scroller.width;
+                    mode.userScrolled = true;
                 }
                 return;
             }

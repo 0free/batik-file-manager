@@ -175,6 +175,16 @@ Item {
 
     // Scroll to the entry at the given index in Fs.visible.
     function scrollToIndex(index) {
+        // Only scroll when the row is not on the page: a click that moves
+        // the list would pull the row out from under the cursor and the
+        // second click of a double click would no longer belong to it.
+        var item = list.itemAtIndex(index);
+        if (item) {
+            var pos = item.mapToItem(list, 0, 0);
+            if (pos.x < list.width && pos.x + item.width > 0
+                    && pos.y < list.height && pos.y + item.height > 0)
+                return;
+        }
         list.positionViewAtIndex(index, ListView.Center);
     }
 
@@ -199,7 +209,7 @@ Item {
         repeat: false
         onTriggered: {
             if (mode.scrollPendingIndex >= 0)
-                list.positionViewAtIndex(mode.scrollPendingIndex, ListView.Center);
+                mode.scrollToIndex(mode.scrollPendingIndex);
         }
     }
 
