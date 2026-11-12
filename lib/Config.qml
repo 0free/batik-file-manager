@@ -39,7 +39,7 @@ QtObject {
     // How many rows or columns one notch of the mouse wheel moves the
     // content. The views know how tall a row is and how wide a column is,
     // they turn the number of lines into the distance of one notch.
-    property int scrollRows: 10
+    property int scrollRows: 3
     property int radius: 12
     property int statusBarHeight: 26
     property int statusBarFontSize: 13
@@ -815,7 +815,7 @@ QtObject {
         var lines = data["scrollRows"] !== undefined ? data["scrollRows"] : scrollRows;
         if (data["scrollRows"] === undefined && data["scrollSpeed"] !== undefined)
             lines = Math.round(data["scrollSpeed"] / Math.max(20, rowHeight));
-        scrollRows = Math.max(10, Math.min(50, lines));
+        scrollRows = Math.max(1, Math.min(15, lines));
         radius = Math.max(0, data["radius"] !== undefined ? data["radius"] : radius);
         statusBarHeight = Math.max(20, data["statusBarHeight"] !== undefined ? data["statusBarHeight"] : statusBarHeight);
         statusBarFontSize = Math.max(8, data["statusBarFontSize"] !== undefined ? data["statusBarFontSize"] : statusBarFontSize);

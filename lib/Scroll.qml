@@ -18,13 +18,13 @@ QtObject {
     id: scroll
 
     // How many rows or columns one notch of the wheel moves.
-    readonly property int lines: Math.max(10, Math.min(50, Config.scrollRows))
+    readonly property int lines: Math.max(1, Math.min(15, Config.scrollRows))
 
-    // The distance one notch of the wheel moves on one axis, in pixels. The
-    // size is the height of a row or the width of a column.
-    function step(size) {
-        return Math.max(1, size) * lines;
-    }
+    // The number of rows that a movement of a touchpad moves, when it moves
+    // as many pixels as a row is tall. It is the value of the setting that
+    // moves the touchpad at its own pace, the setting makes it faster or
+    // slower around it.
+    readonly property int referenceLines: 3
 
     // How many rows (or columns) the wheel moves on one axis.
     //
@@ -38,7 +38,8 @@ QtObject {
     // are the finer movement of a touchpad.
     //
     // A device that sends only pixels moves the rows that its pixels are
-    // worth, the setting makes it faster.
+    // worth. The setting makes it faster or slower around the value of the
+    // reference.
     //
     // A positive step moves the content up or to the left, a negative step
     // moves it down or to the right, so that a wheel that is rotated up
@@ -57,7 +58,7 @@ QtObject {
         if (angle !== 0)
             steps = angle / 120 * lines;
         else if (pixels !== 0)
-            steps = pixels / unit * (lines / 10);
+            steps = pixels / unit * (lines / referenceLines);
         else
             return 0;
         // Natural scrolling turns the wheel the other way round.
