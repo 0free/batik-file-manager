@@ -13,6 +13,9 @@ Item {
     // or smaller.
     readonly property int nameFontSize: Math.max(9, Config.gridFontSize)
     readonly property int sizeFontSize: Math.max(8, Math.round(Config.gridFontSize * 0.85))
+    // How many lines a name in a tile may take. A name that is longer is
+    // cut off, so that a small tile does not become a tall one.
+    readonly property int nameLines: 3
 
     // A row was clicked, the tree beside the view can use it to know where
     // the keys belong.
@@ -51,6 +54,10 @@ Item {
     readonly property int minTileWidth: 60
     // The room around the content of a tile.
     readonly property int tilePadding: 10
+    // The narrowest the column with the name may become. A name that is
+    // narrower than that would break into single letters, the preview gives
+    // up its room instead.
+    readonly property int minTextWidth: Math.max(40, mode.nameFontSize * 3)
     // The width the text of a tile wants: the longest name, but at least
     // enough for a short name and never more than a tile can hold.
     readonly property int wantedTextWidth: Math.max(90,
@@ -65,11 +72,14 @@ Item {
     readonly property int tileWidth: Math.max(minTileWidth,
         Math.min(maxTileWidth, wantedTileWidth))
     // The preview has to fit into the tile next to the names. Beside the
-    // text it may take at most two thirds of the tile, so that the name
-    // keeps room.
+    // text it may take at most two thirds of the tile and it leaves the room
+    // the name needs, so that the name keeps room.
     readonly property int tilePreviewWidth: Math.max(16, Math.min(previewWidth,
-        textBelow ? tileWidth - tilePadding * 2 : Math.round(tileWidth * 0.62)))
-    // The width of the column with the name and the size.
+        textBelow ? tileWidth - tilePadding * 2
+            : Math.min(Math.round(tileWidth * 0.62),
+                Math.max(16, tileWidth - Config.tilesSpacing - minTextWidth))))
+    // The width of the column with the name and the size. The preview gives
+    // up its room for it, so that the name is not too narrow.
     readonly property int tileTextWidth: Math.max(24, textBelow
         ? tileWidth - tilePadding * 2
         : tileWidth - tilePreviewWidth - Config.tilesSpacing)
@@ -94,9 +104,10 @@ Item {
 
     // Ctrl + wheel changes the size of the tiles.
     function zoom(delta) {
-        // The zoom of the grid, it is kept in the settings.
-        var scale = Config.gridScale + (delta > 0 ? 0.15 : -0.15);
-        Config.gridScale = Math.max(0.5, Math.min(2.5, Math.round(scale * 100) / 100));
+        // The zoom of the grid, it is kept in the settings. It moves in steps
+        // of ten percent, like the slider of the settings.
+        var steps = Math.round(Config.gridScale * 10) + (delta > 0 ? 1 : -1);
+        Config.gridScale = Math.max(0.1, Math.min(2.5, steps / 10));
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -276,6 +287,8 @@ Item {
     }
 
     // Names that do not fit into a tile wrap, the row grows to hold them.
+    // A name keeps at most a few lines, a narrow tile would break it into
+    // single letters otherwise.
     // The probe uses the font and the width of the name in the tile, so the
     // number of lines is the same.
     Text {
@@ -284,6 +297,8 @@ Item {
         width: mode.tileTextWidth
         font.pixelSize: mode.nameFontSize
         wrapMode: Text.Wrap
+        maximumLineCount: mode.nameLines
+        elide: Text.ElideRight
         text: mode.nameInfo.name
     }
 
@@ -443,6 +458,8 @@ Item {
                         color: tile.selected ? Theme.selectionText : Theme.text
                         font.pixelSize: mode.nameFontSize
                         wrapMode: Text.Wrap
+                        maximumLineCount: mode.nameLines
+                        elide: Text.ElideRight
                         horizontalAlignment: mode.textBelow
                             ? Text.AlignHCenter
                             : (I18n.rtl ? Text.AlignRight : Text.AlignLeft)
@@ -456,6 +473,8 @@ Item {
                         color: tile.selected ? Theme.selectionText : Theme.textFaint
                         font.pixelSize: mode.sizeFontSize
                         font.family: Theme.monoFamily
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
                         horizontalAlignment: mode.textBelow
                             ? Text.AlignHCenter
                             : (I18n.rtl ? Text.AlignRight : Text.AlignLeft)

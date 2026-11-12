@@ -370,8 +370,9 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.gridZoom")
-                from: 50
+                from: 10
                 to: 250
+                step: 10
                 suffix: " %"
                 value: Math.round(Config.gridScale * 100)
                 onMoved: (v) => Config.gridScale = v / 100

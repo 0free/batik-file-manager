@@ -918,8 +918,11 @@ QtObject {
         language = data["language"] !== undefined ? data["language"] : language;
         timeFormat = data["timeFormat"] !== undefined ? data["timeFormat"] : timeFormat;
         dateFormat = data["dateFormat"] !== undefined ? data["dateFormat"] : dateFormat;
-        viewScale = data["viewScale"] !== undefined ? data["viewScale"] : viewScale;
-        gridScale = data["gridScale"] !== undefined ? data["gridScale"] : gridScale;
+        viewScale = Math.max(0.6, Math.min(2.4,
+            data["viewScale"] !== undefined ? data["viewScale"] : viewScale));
+        // The zoom of the grid moves in steps of ten percent.
+        gridScale = Math.max(0.1, Math.min(2.5, Math.round(
+            (data["gridScale"] !== undefined ? data["gridScale"] : gridScale) * 10) / 10));
         listScrollDirection = data["listScrollDirection"] !== undefined ? data["listScrollDirection"] : listScrollDirection;
         gridScrollDirection = data["gridScrollDirection"] !== undefined ? data["gridScrollDirection"] : gridScrollDirection;
         gridTextPosition = data["gridTextPosition"] !== undefined ? data["gridTextPosition"] : gridTextPosition;

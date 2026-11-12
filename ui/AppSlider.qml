@@ -14,6 +14,8 @@ Item {
     property real current: value
     property string suffix: ""
     property bool integer: true
+    // The size of the steps the value moves by. The value snaps to it.
+    property real step: 1
 
     signal moved(real value)
 
@@ -98,7 +100,9 @@ Item {
                 if (I18n.rtl)
                     ratio = 1 - ratio;
                 var raw = control.from + ratio * (control.to - control.from);
-                var snapped = control.integer ? Math.round(raw) : raw;
+                var snapped = control.integer
+                    ? Math.round(raw / control.step) * control.step
+                    : raw;
                 if (snapped !== control.current) {
                     control.current = snapped;
                     control.moved(snapped);
