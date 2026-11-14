@@ -1673,6 +1673,13 @@ fn config_path() -> PathBuf {
     PathBuf::from(cfg).join("batik").join("settings.json")
 }
 
+/// The file with the view settings of the folders. Every folder that has a
+/// setting of its own is in this one file, nothing is written into the
+/// folders themselves.
+fn folders_path() -> PathBuf {
+    config_path().with_file_name("folders.json")
+}
+
 fn read_config() -> J {
     let path = config_path();
     match fs::read_to_string(&path) {
@@ -1694,6 +1701,51 @@ fn write_config(value: &J) -> Result<(), String> {
     drop(file);
     fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))?;
     Ok(())
+}
+
+/// Read the view settings of the folders from the given file.
+fn read_folders_file(path: &Path) -> J {
+    match fs::read_to_string(path) {
+        Ok(text) => json_parse(text.trim()).unwrap_or(J::Obj(Vec::new())),
+        Err(_) => J::Obj(Vec::new()),
+    }
+}
+
+/// Write the view settings of the folders to the given file. The old file
+/// is kept until the new one is complete.
+fn write_folders_file(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    file.write_all(text.as_bytes())
+        .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    file.sync_all().ok();
+    drop(file);
+    fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(())
+}
+
+/// The view settings of the folders, as they are stored in the file of the
+/// folders.
+fn cmd_folders_get() -> Result<String, String> {
+    let value = read_folders_file(&folders_path());
+    Ok(format!(
+        "{{\"ok\":true,\"folders\":{}}}",
+        value.render()
+    ))
+}
+
+/// Write the view settings of the folders.
+fn cmd_folders_set(raw: &str) -> Result<String, String> {
+    let value = json_parse(raw).ok_or_else(|| "invalid json value".to_string())?;
+    let text = value.render();
+    write_folders_file(&folders_path(), &text)?;
+    Ok(format!(
+        "{{\"ok\":true,\"folders\":{}}}",
+        text
+    ))
 }
 
 /// The keys a settings file of an older version of the helper holds. Such a
@@ -2340,6 +2392,17 @@ fn main() {
             }
             _ => Err("config requires get|set".into()),
         },
+        "folders" => match rest.first().map(|s| s.as_str()) {
+            Some("get") => cmd_folders_get(),
+            Some("set") => {
+                if rest.len() < 2 {
+                    Err("folders set requires <json>".into())
+                } else {
+                    cmd_folders_set(&rest[1])
+                }
+            }
+            _ => Err("folders requires get|set".into()),
+        },
         "places" => cmd_places(),
         "mounts" => cmd_mounts(),
         "thumbnail" => {
@@ -2414,6 +2477,23 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_settings_of_the_folders_are_stored_in_one_file() {
+        let dir = std::env::temp_dir().join("batik-folders-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("folders.json");
+        // A file that is not there yet holds no settings.
+        assert_eq!(read_folders_file(&file).render(), "{}");
+        // The settings of the folders are written to it and read back.
+        write_folders_file(&file, "{\"/home/linux\":{\"viewMode\":\"list\"}}").unwrap();
+        let value = read_folders_file(&file);
+        assert!(value.render().contains("/home/linux"));
+        // Nothing is written beside it.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_mark_of_a_folder_changes_when_a_file_changes() {

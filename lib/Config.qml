@@ -55,7 +55,8 @@ QtObject {
 
     // ---------------------------------------------------------------- view
     // The defaults are global, the effective values below can be overridden
-    // per folder and are stored in folderSettings.
+    // per folder. The overrides of every folder are in one file of their
+    // own, nothing is written into the folders themselves.
     property string defaultViewMode: "list"
     property string defaultSortKey: "type"
     property string defaultSortOrder: "asc"
@@ -82,7 +83,12 @@ QtObject {
     property var filters: []
 
     // View settings that differ from the default are remembered per folder.
+    // They are all in one file of their own, nothing is written into the
+    // folders themselves.
     property var folderSettings: ({})
+    // The view settings of the folders of a settings file of an older
+    // version. They are moved into the file of the folders and dropped.
+    property var legacyFolderSettings: ({})
     property string currentFolder: ""
 
     property var openTabs: []
@@ -450,6 +456,17 @@ QtObject {
         onTriggered: cfg.flush()
     }
 
+    // The view settings of the folders have a file of their own, they are
+    // written with a delay of their own.
+    property Timer foldersTimer: Timer {
+        interval: 350
+        onTriggered: cfg.saveFolderSettings()
+    }
+    // True when the file of the folders has been read. Until then the file
+    // must not be written, an empty file would drop the settings of the
+    // folders.
+    property bool foldersLoaded: false
+
     onFontSizeChanged: touch()
     onCompactFontSizeChanged: touch()
     onGridFontSizeChanged: touch()
@@ -658,6 +675,20 @@ QtObject {
         else
             map[currentFolder] = entry;
         folderSettings = map;
+        if (foldersLoaded)
+            foldersTimer.restart();
+    }
+
+    // Write the view settings of the folders into their own file. Every
+    // folder with a setting of its own is in that one file, the folders
+    // themselves stay untouched.
+    function saveFolderSettings() {
+        if (!loaded || !foldersLoaded)
+            return;
+        Helper.exec(["folders", "set", JSON.stringify(folderSettings)], function (res) {
+            if (!res || !res.ok)
+                console.log("Batik: the view settings of the folders could not be saved");
+        });
     }
 
     // Apply the stored settings of a folder, falling back to the defaults.
@@ -699,6 +730,8 @@ QtObject {
                 map[path] = clean;
         }
         folderSettings = map;
+        if (foldersLoaded)
+            foldersTimer.restart();
     }
 
     function snapshot() {
@@ -736,7 +769,6 @@ QtObject {
             "defaultShowTree": defaultShowTree,
             "defaultSortKey": defaultSortKey,
             "defaultSortOrder": defaultSortOrder,
-            "folderSettings": folderSettings,
             "openTabs": openTabs,
             "shortcuts": shortcuts,
             "activeTabIndex": activeTabIndex,
@@ -844,7 +876,10 @@ QtObject {
         // of the view of a folder and the tree is shown by default.
         defaultShowTree = data["defaultShowTree"] !== undefined ? data["defaultShowTree"] : true;
         showTree = defaultShowTree;
-        folderSettings = data["folderSettings"] !== undefined ? (typeof data["folderSettings"] === "object" ? data["folderSettings"] : {}) : {};
+        // The view settings of the folders live in a file of their own now.
+        // The ones of the settings file are only read to fill that file the
+        // first time.
+        legacyFolderSettings = data["folderSettings"] !== undefined ? (typeof data["folderSettings"] === "object" ? data["folderSettings"] : {}) : {};
         openTabs = data["openTabs"] !== undefined ? (Array.isArray(data["openTabs"]) ? data["openTabs"] : []) : [];
         shortcuts = data["shortcuts"] !== undefined ? (typeof data["shortcuts"] === "object" && data["shortcuts"] !== null ? data["shortcuts"] : {}) : {};
         activeTabIndex = data["activeTabIndex"] !== undefined ? data["activeTabIndex"] : 0;
@@ -973,6 +1008,35 @@ QtObject {
             }
             loaded = true;
             cfg.settingsLoaded();
+            loadFolderSettings();
+        });
+    }
+
+    // Read the view settings of the folders from their own file. The ones
+    // of a settings file of an older version are moved into it, so that
+    // every folder with a setting of its own is in that one file.
+    function loadFolderSettings() {
+        Helper.exec(["folders", "get"], function (res) {
+            var stored = res && res.ok && res.folders && typeof res.folders === "object"
+                ? res.folders : {};
+            var legacy = legacyFolderSettings && typeof legacyFolderSettings === "object"
+                ? legacyFolderSettings : {};
+            var count = Object.keys(stored).length;
+            // The file of the folders is known now, it may be written.
+            foldersLoaded = true;
+            if (count === 0 && Object.keys(legacy).length > 0) {
+                // The settings of an older version are moved into the file
+                // of the folders and are dropped from the settings.
+                stored = legacy;
+                folderSettings = stored;
+                saveFolderSettings();
+            } else {
+                folderSettings = stored;
+            }
+            legacyFolderSettings = {};
+            // The folder that is shown follows its own settings again.
+            if (currentFolder)
+                applyFolderSettings(currentFolder);
         });
     }
 
