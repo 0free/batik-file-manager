@@ -13,6 +13,10 @@ Item {
 
     // The tree is shown on the left of the views.
     readonly property bool treeShown: Config.showTree
+    // The photo viewer takes the place of the files when it stands over the
+    // whole view.
+    readonly property bool photoFullShown: Config.photoViewerMode === "view"
+        && Photos.current.length > 0
 
     Timer {
         id: typeClearTimer
@@ -143,6 +147,9 @@ Item {
         if (key === Qt.Key_Escape) {
             if (typeBuffer.length > 0)
                 typeBuffer = "";
+            else if (area.photoFullShown)
+                // The photo viewer stands over the files, it closes first.
+                Photos.close();
             else
                 Fs.clearSelection();
             event.accepted = true;
@@ -152,6 +159,14 @@ Item {
         // Do not intercept other keys while a text field or editor has focus.
         if (area.Window.activeFocusItem && area.Window.activeFocusItem !== area)
             return;
+
+        // The photo viewer stands over the whole view: it takes the keys and
+        // the files behind it are not touched.
+        if (area.photoFullShown) {
+            if (photoFull.handleKey(key))
+                event.accepted = true;
+            return;
+        }
 
         // Printable character: extend the type-ahead buffer.
         if (text.length === 1 && key !== Qt.Key_Backspace && key !== Qt.Key_Tab
@@ -248,7 +263,7 @@ Item {
         anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
         anchors.leftMargin: treePane.visible ? Theme.spacing : 0
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
-        visible: Config.viewMode === "list"
+        visible: Config.viewMode === "list" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
         onInteracted: {
             treePane.focusPane = "files";
@@ -264,7 +279,7 @@ Item {
         anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
         anchors.leftMargin: treePane.visible ? Theme.spacing : 0
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
-        visible: Config.viewMode === "details"
+        visible: Config.viewMode === "details" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
         onInteracted: {
             treePane.focusPane = "files";
@@ -280,7 +295,7 @@ Item {
         anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
         anchors.leftMargin: treePane.visible ? Theme.spacing : 0
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
-        visible: Config.viewMode === "grid"
+        visible: Config.viewMode === "grid" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
         onInteracted: {
             treePane.focusPane = "files";
@@ -296,12 +311,25 @@ Item {
         anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
         anchors.leftMargin: treePane.visible ? Theme.spacing : 0
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
-        visible: Config.viewMode === "compact"
+        visible: Config.viewMode === "compact" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
         onInteracted: {
             treePane.focusPane = "files";
             area.forceActiveFocus();
         }
+    }
+
+    // The photo viewer over the whole view --------------------------------------
+    PhotoViewer {
+        id: photoFull
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: area.photoFullShown
+        z: 45
     }
 
     // Empty folder state -------------------------------------------------------

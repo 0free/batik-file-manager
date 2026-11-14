@@ -8,5 +8,6 @@ singleton Format 1.0 Format.qml
 singleton I18n 1.0 I18n.qml
 singleton System 1.0 System.qml
 singleton Scroll 1.0 Scroll.qml
+singleton Photos 1.0 Photos.qml
 ClickTracker 1.0 ClickTracker.qml
 Measure 1.0 Measure.qml

@@ -193,6 +193,9 @@ FloatingWindow {
         ];
         if (!contextEntry || !contextEntry.dir)
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
+        // The photo viewer shows the images of the folder.
+        if (Photos.isImage(contextEntry))
+            items.push({ "id": "photoViewer", "label": I18n.t("menu.photoViewer"), "icon": "image" });
         items.push(
             { "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" },
             { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
@@ -339,6 +342,16 @@ FloatingWindow {
                 }
             }
 
+            // The photo viewer as a panel beside the files.
+            PhotoViewer {
+                id: photoPanel
+                Layout.preferredWidth: Config.photoPanelWidth
+                Layout.minimumWidth: Config.photoPanelWidth
+                Layout.maximumWidth: Config.photoPanelWidth
+                Layout.fillHeight: true
+                visible: Config.photoViewerMode === "panel" && Photos.current.length > 0
+            }
+
             // Toolbar on the right side of the folders/files view window.
             Toolbar {
                 id: rightViewToolbar
@@ -447,6 +460,9 @@ FloatingWindow {
                                 break;
                             case "openwith":
                                 dialogs.showOpenWith(contextEntry);
+                                break;
+                            case "photoViewer":
+                                Photos.open(entry);
                                 break;
                             case "copypath":
                                 Helper.exec(["clipboard", entry.path], function (res) {

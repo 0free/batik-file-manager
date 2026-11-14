@@ -82,6 +82,12 @@ QtObject {
     // The file types that are shown, an empty list shows every file.
     property var filters: []
 
+    // The photo viewer: "off", "panel" beside the files, "view" over the
+    // whole view or "window" in a window of its own.
+    property string photoViewerMode: "off"
+    // The width of the panel of the photo viewer.
+    property int photoPanelWidth: 380
+
     // View settings that differ from the default are remembered per folder.
     // They are all in one file of their own, nothing is written into the
     // folders themselves.
@@ -210,6 +216,7 @@ QtObject {
         { "id": "viewcompact", "label": "Compact view", "icon": "compact", "key": "nav.viewCompact" },
         { "id": "sort", "label": "Sort by", "icon": "sort", "key": "nav.sort" },
         { "id": "imagePreview", "label": "Image previews", "icon": "image", "key": "nav.imagePreview" },
+        { "id": "photoViewer", "label": "Photo viewer", "icon": "image", "key": "nav.photoViewer" },
         { "id": "showThumbnails", "label": "Thumbnails", "icon": "image", "key": "nav.showThumbnails" },
         { "id": "showDevices", "label": "Devices", "icon": "drive", "key": "nav.showDevices" },
         { "id": "scrollDirection", "label": "Scroll direction", "icon": "chevdown", "key": "nav.scrollDirection" },
@@ -226,7 +233,7 @@ QtObject {
     property var toolbarOrder: [
         "back", "forward", "up", "home", "refresh",
         "newfolder", "viewtree", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
-        "imagePreview", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
+        "imagePreview", "photoViewer", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
         "sidebar", "settings"
     ]
     property var toolbarHidden: []
@@ -522,6 +529,8 @@ QtObject {
     }
     onShowMainPanelChanged: touch()
     onShowStatusBarChanged: touch()
+    onPhotoViewerModeChanged: touch()
+    onPhotoPanelWidthChanged: touch()
     onPreviewImagesChanged: touch()
     onShowThumbnailsChanged: touch()
     onShowDevicesChanged: touch()
@@ -781,6 +790,8 @@ QtObject {
             "showExtensions": showExtensions,
             "showMainPanel": showMainPanel,
             "mainPanelWidth": mainPanelWidth,
+            "photoViewerMode": photoViewerMode,
+            "photoPanelWidth": photoPanelWidth,
             "treeViewWidth": treeViewWidth,
             "treeTextSize": treeTextSize,
             "treeIconSize": treeIconSize,
@@ -892,6 +903,8 @@ QtObject {
         showExtensions = data["showExtensions"] !== undefined ? data["showExtensions"] : showExtensions;
         showMainPanel = data["showMainPanel"] !== undefined ? data["showMainPanel"] : showMainPanel;
         mainPanelWidth = data["mainPanelWidth"] !== undefined ? data["mainPanelWidth"] : mainPanelWidth;
+        photoViewerMode = data["photoViewerMode"] !== undefined ? data["photoViewerMode"] : photoViewerMode;
+        photoPanelWidth = data["photoPanelWidth"] !== undefined ? data["photoPanelWidth"] : photoPanelWidth;
         treeViewWidth = data["treeViewWidth"] !== undefined ? data["treeViewWidth"] : treeViewWidth;
         var legacyTreeSize = data["treeItemSize"] !== undefined ? data["treeItemSize"] : 12;
         treeTextSize = Math.max(10, Math.min(24,
@@ -954,6 +967,14 @@ QtObject {
         migrateFilter();
         toolbarOrder = (Array.isArray(data["toolbarOrder"]) ? data["toolbarOrder"] : toolbarOrder)
             .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode"; });
+        // A button that came with a newer version is put at the end of the
+        // order of an older one, so that it is there at all.
+        var order = toolbarOrder.slice();
+        for (var t = 0; t < toolbarCatalog.length; t++) {
+            if (order.indexOf(toolbarCatalog[t].id) === -1)
+                order.push(toolbarCatalog[t].id);
+        }
+        toolbarOrder = order;
         toolbarHidden = (Array.isArray(data["toolbarHidden"]) ? data["toolbarHidden"] : toolbarHidden)
             .filter(function (id) { return id !== "datefilter" && id !== "periods"; });
         toolbarPosition = data["toolbarPosition"] !== undefined ? data["toolbarPosition"] : toolbarPosition;
