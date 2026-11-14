@@ -246,6 +246,8 @@ QtObject {
         "menu.edit": "Bearbeiten",
         "menu.openWith": "Öffnen mit",
         "menu.photoViewer": "Fotobetrachter",
+        "menu.view": "Ansicht",
+        "menu.order": "Reihenfolge",
         "photos.previous": "Vorheriges Foto",
         "photos.next": "Nächstes Foto",
         "photos.close": "Fotobetrachter schließen",

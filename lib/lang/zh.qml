@@ -246,6 +246,8 @@ QtObject {
         "menu.edit": "编辑",
         "menu.openWith": "使用…打开",
         "menu.photoViewer": "图片查看器",
+        "menu.view": "视图",
+        "menu.order": "排序",
         "photos.previous": "上一张照片",
         "photos.next": "下一张照片",
         "photos.close": "关闭图片查看器",

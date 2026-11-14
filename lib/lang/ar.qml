@@ -246,6 +246,8 @@ QtObject {
         "menu.edit": "تحرير",
         "menu.openWith": "فتح باستخدام",
         "menu.photoViewer": "عارض الصور",
+        "menu.view": "عرض",
+        "menu.order": "الترتيب",
         "photos.previous": "الصورة السابقة",
         "photos.next": "الصورة التالية",
         "photos.close": "إغلاق عارض الصور",

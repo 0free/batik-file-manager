@@ -246,6 +246,8 @@ QtObject {
         "menu.edit": "Editar",
         "menu.openWith": "Abrir con",
         "menu.photoViewer": "Visor de fotos",
+        "menu.view": "Vista",
+        "menu.order": "Orden",
         "photos.previous": "Foto anterior",
         "photos.next": "Foto siguiente",
         "photos.close": "Cerrar el visor de fotos",

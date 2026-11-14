@@ -246,6 +246,8 @@ QtObject {
         "menu.edit": "Düzenle",
         "menu.openWith": "Şununla aç",
         "menu.photoViewer": "Foto görüntüleyici",
+        "menu.view": "Görünüm",
+        "menu.order": "Sıralama",
         "photos.previous": "Önceki fotoğraf",
         "photos.next": "Sonraki fotoğraf",
         "photos.close": "Foto görüntüleyiciyi kapat",

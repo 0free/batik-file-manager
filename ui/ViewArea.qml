@@ -7,6 +7,9 @@ Item {
     id: area
 
     signal contextMenuRequested(var entry, var point)
+    // The menu of the empty space of the view, with the views, the order and
+    // the other things of the folder.
+    signal backgroundContextMenuRequested(var point)
 
     // Type-ahead buffer: typing characters jumps to matching file/folder names.
     property string typeBuffer: ""
@@ -27,12 +30,17 @@ Item {
 
     // Background click: clicking on empty space (not on any file or folder)
     // clears the selection so that a Ctrl+A selection can be dismissed.
+    // A right click opens the menu of the empty space.
     MouseArea {
         id: backgroundClick
         anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (mouse) => {
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button === Qt.LeftButton) {
                 Fs.clearSelection()
+            } else if (mouse.button === Qt.RightButton) {
+                area.backgroundContextMenuRequested(mapToItem(null, mouse.x, mouse.y))
+            }
         }
     }
 

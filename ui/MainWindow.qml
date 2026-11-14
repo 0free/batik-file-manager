@@ -15,6 +15,12 @@ FloatingWindow {
     title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
+    // The items of the open context menu. The menu of an entry and the menu
+    // of the empty space of the view use the same list.
+    property var menuItems: []
+    // The items of the list beside the menu, for the items that have their
+    // own list.
+    property var subMenuItems: []
 
     // True while a text field or editor has focus. File actions must not fire
     // then, otherwise typing Delete/Ctrl+C would act on the file selection
@@ -210,6 +216,258 @@ FloatingWindow {
         return items;
     }
 
+    // The entries of the menu that opens on the empty space of the view: the
+    // views of the files, the order of them and the other things of the
+    // folder.
+    function backgroundMenuModel() {
+        var items = [
+            {
+                "id": "view", "label": I18n.t("menu.view"), "icon": "grid",
+                "items": [
+                    { "id": "viewlist", "label": I18n.t("nav.viewList"), "icon": "list",
+                        "checked": Config.viewMode === "list" },
+                    { "id": "viewdetails", "label": I18n.t("nav.viewDetails"), "icon": "details",
+                        "checked": Config.viewMode === "details" },
+                    { "id": "viewgrid", "label": I18n.t("nav.viewGrid"), "icon": "grid",
+                        "checked": Config.viewMode === "grid" },
+                    { "id": "viewcompact", "label": I18n.t("nav.viewCompact"), "icon": "compact",
+                        "checked": Config.viewMode === "compact" }
+                ]
+            },
+            {
+                "id": "sort", "label": I18n.t("sort.by"), "icon": "sort",
+                "items": [
+                    { "id": "sortname", "label": I18n.t("sort.name"),
+                        "checked": Config.sortKey === "name" },
+                    { "id": "sortsize", "label": I18n.t("sort.size"),
+                        "checked": Config.sortKey === "size" },
+                    { "id": "sortmtime", "label": I18n.t("sort.mtime"),
+                        "checked": Config.sortKey === "mtime" },
+                    { "id": "sorttype", "label": I18n.t("sort.type"),
+                        "checked": Config.sortKey === "type" },
+                    { "id": "sortext", "label": I18n.t("sort.ext"),
+                        "checked": Config.sortKey === "ext" }
+                ]
+            },
+            {
+                "id": "order", "label": I18n.t("menu.order"), "icon": "sort",
+                "items": [
+                    { "id": "ascending", "label": I18n.t("sort.ascending"),
+                        "checked": Config.sortOrder === "asc" },
+                    { "id": "descending", "label": I18n.t("sort.descending"),
+                        "checked": Config.sortOrder === "desc" }
+                ]
+            }
+        ];
+        items.push(
+            { "id": "showHidden", "label": I18n.t("nav.showHidden"), "icon": "file",
+                "checked": Config.showHidden },
+            { "id": "showExtensions", "label": I18n.t("nav.showExtensions"), "icon": "tag",
+                "checked": Config.showExtensions },
+            { "id": "foldersFirst", "label": I18n.t("nav.foldersFirst"), "icon": "foldernew",
+                "checked": Config.foldersFirst },
+            { "id": "showTree", "label": I18n.t("nav.viewTree"), "icon": "tree",
+                "checked": Config.showTree }
+        );
+        // The photo viewer shows the images of the folder.
+        if (Photos.images.length > 0)
+            items.push({ "id": "photos", "label": I18n.t("menu.photoViewer"), "icon": "image" });
+        items.push(
+            { "id": "refresh", "label": I18n.t("nav.refresh"), "icon": "refresh" },
+            { "id": "newfolder", "label": I18n.t("nav.newFolder"), "icon": "foldernew" }
+        );
+        return items;
+    }
+
+    // What an item of a context menu does. The ids of the two menus do not
+    // collide.
+    function menuAction(id) {
+        switch (id) {
+        case "open":
+            Fs.openEntry(contextEntry);
+            break;
+        case "edit":
+            Fs.editEntry(contextEntry);
+            break;
+        case "openwith":
+            dialogs.showOpenWith(contextEntry);
+            break;
+        case "photoViewer":
+            Photos.open(contextEntry);
+            break;
+        case "copypath":
+            Helper.exec(["clipboard", contextEntry.path], function (res) {
+                if (res && res.ok)
+                    toast.show(I18n.t("menu.copiedPath"));
+                else
+                    toast.show(I18n.t("menu.copyFailed"));
+            });
+            break;
+        case "rename":
+            window.showRename(contextEntry);
+            break;
+        case "copy":
+            // A folder of the tree that was clicked is not part of the
+            // selection of the files.
+            if (Fs.selectedCount === 0)
+                Fs.selectOnly(contextEntry.path);
+            window.showCopy();
+            break;
+        case "move":
+            if (Fs.selectedCount === 0)
+                Fs.selectOnly(contextEntry.path);
+            window.showMove();
+            break;
+        case "compress":
+            dialogs.showCompress(contextEntry);
+            break;
+        case "extract-here":
+            Helper.exec(["extract-here", contextEntry.path], function (res) {
+                if (res && res.ok)
+                    toast.show(I18n.t("menu.extracted"));
+                else
+                    toast.show(I18n.t("menu.extractFailed"));
+            });
+            break;
+        case "extract-to":
+            if (Fs.selectedCount === 0)
+                Fs.selectOnly(contextEntry.path);
+            dialogs.inputValue = Fs.path;
+            dialogs.extractSource = contextEntry.path;
+            dialogs.type = "extract-to";
+            break;
+        case "trash":
+            Fs.trashEntries(Fs.selected.length > 0 ? Fs.selected : [contextEntry.path]);
+            break;
+        case "delete":
+            window.showDelete();
+            break;
+        case "viewlist":
+            Config.viewMode = "list";
+            break;
+        case "viewdetails":
+            Config.viewMode = "details";
+            break;
+        case "viewgrid":
+            Config.viewMode = "grid";
+            break;
+        case "viewcompact":
+            Config.viewMode = "compact";
+            break;
+        case "sortname":
+            Config.sortKey = "name";
+            break;
+        case "sortsize":
+            Config.sortKey = "size";
+            break;
+        case "sortmtime":
+            Config.sortKey = "mtime";
+            break;
+        case "sorttype":
+            Config.sortKey = "type";
+            break;
+        case "sortext":
+            Config.sortKey = "ext";
+            break;
+        case "ascending":
+            Config.sortOrder = "asc";
+            break;
+        case "descending":
+            Config.sortOrder = "desc";
+            break;
+        case "showHidden":
+            Config.showHidden = !Config.showHidden;
+            break;
+        case "showExtensions":
+            Config.showExtensions = !Config.showExtensions;
+            break;
+        case "foldersFirst":
+            Config.foldersFirst = !Config.foldersFirst;
+            break;
+        case "showTree":
+            Config.showTree = !Config.showTree;
+            break;
+        case "photos":
+            if (Photos.images.length > 0)
+                Photos.open(Photos.images[0]);
+            break;
+        case "refresh":
+            Fs.refresh();
+            break;
+        case "newfolder":
+            window.showNewFolder();
+            break;
+        }
+    }
+
+    // Open a context menu at the given place of the window.
+    function openContextMenu(items, point) {
+        menuItems = items;
+        closeSubMenu();
+        menuPoint = point;
+        // The items of the menu are made in the next round, the menu is shown
+        // when they are there.
+        menuShowTimer.restart();
+    }
+
+    // Where the menu of the last open stands.
+    property point menuPoint: Qt.point(0, 0)
+
+    Timer {
+        id: menuShowTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            contextMenu.visible = true;
+            // Menus open from the pointer towards the reading direction: the
+            // right edge sits at the cursor in RTL.
+            var menuX = I18n.rtl ? menuPoint.x - contextMenu.width : menuPoint.x;
+            contextMenu.x = Math.max(4, Math.min(window.width - contextMenu.width - 8, menuX));
+            contextMenu.y = Math.max(4, Math.min(window.height - contextMenu.height - 8, menuPoint.y));
+        }
+    }
+
+    // Show the list of an item beside the menu. The list stands at the place
+    // of the item.
+    function openSubMenu(items, y) {
+        subMenuItems = items;
+        subMenuPoint = y;
+        // The items of the list are made in the next round, the list is shown
+        // when they are there.
+        subMenuShowTimer.restart();
+    }
+
+    // Where the list of an item stands in the menu.
+    property real subMenuPoint: 0
+
+    Timer {
+        id: subMenuShowTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            subMenu.visible = true;
+            subMenu.y = Math.max(4, Math.min(window.height - subMenu.height - 8,
+                contextMenu.y + subMenuPoint));
+            var x = I18n.rtl ? contextMenu.x - subMenu.width : contextMenu.x + contextMenu.width;
+            // When there is no room beside the menu, the list opens over it.
+            if (x < 4)
+                x = contextMenu.x + contextMenu.width;
+            else if (x + subMenu.width > window.width - 4)
+                x = Math.max(4, contextMenu.x - subMenu.width);
+            subMenu.x = x;
+        }
+    }
+
+    function closeSubMenu() {
+        subMenu.visible = false;
+        subMenuItems = [];
+    }
+
+    function closeContextMenus() {
+        contextMenu.visible = false;
+        closeSubMenu();
+    }
+
     function editPeriod(scope, id) {
         settings.editPeriod(scope, id);
     }
@@ -333,12 +591,11 @@ FloatingWindow {
                 Layout.bottomMargin: Theme.spacing
                 onContextMenuRequested: (entry, point) => {
                     contextEntry = entry;
-                    // Menus open from the pointer towards the reading
-                    // direction: the right edge sits at the cursor in RTL.
-                    var menuX = I18n.rtl ? point.x - contextMenu.width : point.x;
-                    contextMenu.x = Math.max(4, Math.min(window.width - contextMenu.width - 8, menuX));
-                    contextMenu.y = Math.max(4, Math.min(window.height - contextMenu.height - 8, point.y));
-                    contextMenu.visible = true;
+                    window.openContextMenu(contextMenuModel(), point);
+                }
+                onBackgroundContextMenuRequested: (point) => {
+                    contextEntry = null;
+                    window.openContextMenu(backgroundMenuModel(), point);
                 }
             }
 
@@ -386,7 +643,7 @@ FloatingWindow {
         visible: contextMenu.visible
         z: 690
         acceptedButtons: Qt.LeftButton
-        onClicked: contextMenu.visible = false
+        onClicked: window.closeContextMenus()
     }
 
     Rectangle {
@@ -399,6 +656,11 @@ FloatingWindow {
         border.color: Theme.border
         visible: false
         z: 700
+        // The menu grows with its items, it must stay inside the window.
+        onHeightChanged: {
+            if (visible)
+                y = Math.max(4, Math.min(window.height - height - 8, y));
+        }
 
         Column {
             id: menuColumn
@@ -409,7 +671,7 @@ FloatingWindow {
             spacing: 1
 
             Repeater {
-                model: contextMenuModel()
+                model: window.menuItems
 
                 delegate: Rectangle {
                     required property var modelData
@@ -431,16 +693,37 @@ FloatingWindow {
                         source: Icons.file(modelData.icon)
                     }
 
+                    // A mark at the other side: a tick for the item that is
+                    // active, a chevron for the item that has its own list.
+                    Icon {
+                        id: menuMark
+                        readonly property bool hasList: !!(modelData.items
+                            && modelData.items.length > 0)
+                        anchors.left: I18n.rtl ? parent.left : undefined
+                        anchors.right: I18n.rtl ? undefined : parent.right
+                        anchors.leftMargin: I18n.rtl ? 6 : 0
+                        anchors.rightMargin: I18n.rtl ? 0 : 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: (modelData.checked === true || hasList) ? 16 : 0
+                        height: 16
+                        iconSize: 16
+                        visible: width > 0
+                        source: modelData.checked === true
+                            ? Icons.file("check") : Icons.file("chevright")
+                        mirrored: I18n.rtl
+                    }
+
                     Text {
-                        anchors.left: I18n.rtl ? parent.left : menuIcon.right
-                        anchors.leftMargin: I18n.rtl ? 8 : 8
-                        anchors.right: I18n.rtl ? menuIcon.left : parent.right
-                        anchors.rightMargin: I18n.rtl ? 8 : 8
+                        anchors.left: I18n.rtl ? menuMark.right : menuIcon.right
+                        anchors.leftMargin: 8
+                        anchors.right: I18n.rtl ? menuIcon.left : menuMark.left
+                        anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.label
                         color: modelData.id === "delete" ? Theme.danger : Theme.text
                         font.pixelSize: Theme.fontSize
                         horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
                     }
 
                     MouseArea {
@@ -448,70 +731,94 @@ FloatingWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        onEntered: {
+                            if (menuMark.hasList)
+                                window.openSubMenu(modelData.items,
+                                    itemMouse.mapToItem(contextMenu, 0, 0).y);
+                            else
+                                window.closeSubMenu();
+                        }
                         onClicked: {
-                            contextMenu.visible = false;
-                            var entry = contextEntry;
-                            switch (modelData.id) {
-                            case "open":
-                                Fs.openEntry(entry);
-                                break;
-                            case "edit":
-                                Fs.editEntry(contextEntry);
-                                break;
-                            case "openwith":
-                                dialogs.showOpenWith(contextEntry);
-                                break;
-                            case "photoViewer":
-                                Photos.open(entry);
-                                break;
-                            case "copypath":
-                                Helper.exec(["clipboard", entry.path], function (res) {
-                                    if (res && res.ok)
-                                        toast.show(I18n.t("menu.copiedPath"));
-                                    else
-                                        toast.show(I18n.t("menu.copyFailed"));
-                                });
-                                break;
-                            case "rename":
-                                window.showRename(entry);
-                                break;
-                            case "copy":
-                                // A folder of the tree that was clicked is
-                                // not part of the selection of the files.
-                                if (Fs.selectedCount === 0)
-                                    Fs.selectOnly(entry.path);
-                                window.showCopy();
-                                break;
-                            case "move":
-                                if (Fs.selectedCount === 0)
-                                    Fs.selectOnly(entry.path);
-                                window.showMove();
-                                break;
-                            case "compress":
-                                dialogs.showCompress(entry);
-                                break;
-                            case "extract-here":
-                                Helper.exec(["extract-here", entry.path], function (res) {
-                                    if (res && res.ok)
-                                        toast.show(I18n.t("menu.extracted"));
-                                    else
-                                        toast.show(I18n.t("menu.extractFailed"));
-                                });
-                                break;
-                            case "extract-to":
-                                if (Fs.selectedCount === 0)
-                                    Fs.selectOnly(entry.path);
-                                dialogs.inputValue = Fs.path;
-                                dialogs.extractSource = entry.path;
-                                dialogs.type = "extract-to";
-                                break;
-                            case "trash":
-                                Fs.trashEntries(Fs.selected.length > 0 ? Fs.selected : [entry.path]);
-                                break;
-                            case "delete":
-                                window.showDelete();
-                                break;
-                            }
+                            // An item with its own list stays open, the list
+                            // beside it holds the choices.
+                            if (menuMark.hasList)
+                                return;
+                            window.closeContextMenus();
+                            window.menuAction(modelData.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The list of an item beside the menu.
+    Rectangle {
+        id: subMenu
+        width: 200
+        height: subMenuColumn.implicitHeight + 10
+        radius: Theme.radiusSmall
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+        visible: false
+        z: 710
+        onHeightChanged: {
+            if (visible)
+                y = Math.max(4, Math.min(window.height - height - 8, y));
+        }
+
+        Column {
+            id: subMenuColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 5
+            spacing: 1
+
+            Repeater {
+                model: window.subMenuItems
+
+                delegate: Rectangle {
+                    required property var modelData
+                    width: subMenuColumn.width
+                    height: 30
+                    radius: Theme.radiusSmall
+                    color: subMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.right: subMark.left
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: modelData.checked === true ? Theme.accent : Theme.text
+                        font.pixelSize: Theme.fontSize
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+
+                    Icon {
+                        id: subMark
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: modelData.checked === true ? 16 : 0
+                        height: 16
+                        iconSize: 16
+                        visible: width > 0
+                        source: Icons.file("check")
+                    }
+
+                    MouseArea {
+                        id: subMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            window.closeContextMenus();
+                            window.menuAction(modelData.id);
                         }
                     }
                 }
@@ -600,7 +907,7 @@ FloatingWindow {
     // new key is waited for.
     Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: {
         if (dialogs.active) dialogs.close();
-        else if (contextMenu.visible) contextMenu.visible = false;
+        else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen) titleBar.closeMenus();
         else if (settings.shown) Config.showSettings = false;
         else Fs.clearSelection();
