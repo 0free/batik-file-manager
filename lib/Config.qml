@@ -671,6 +671,17 @@ QtObject {
         applyingFolderSettings = false;
     }
 
+    // A new tab shows the side panel and the tree, even when the folder of
+    // the tab or the tab before it hides them. The tree belongs to the tab
+    // here, so the setting of the folder is left alone.
+    function newTabView() {
+        showMainPanel = true;
+        applyingFolderSettings = true;
+        showTree = true;
+        applyingFolderSettings = false;
+        touch();
+    }
+
     // Drop overrides that match the defaults again.
     function pruneFolderSettings() {
         var map = {};

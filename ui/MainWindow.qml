@@ -63,6 +63,9 @@ FloatingWindow {
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
         Fs.navigate(tabs[tabs.length - 1].path, false, "");
+        // A new tab starts with the side panel and the tree, whatever the
+        // folder of the tab or the tab before it says.
+        Config.newTabView();
     }
 
     function closeTab(index) {
