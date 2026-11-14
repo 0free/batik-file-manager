@@ -25,11 +25,12 @@ Item {
     // The zoom of the grid, changed with the mouse wheel and the control
     // key while the grid view is shown. It is kept in the settings.
     readonly property real iconScale: Config.gridScale
-    // The width of the tiles without the zoom. The size of the thumbnails
-    // decides it, so a bigger thumbnail is shown bigger, the size of the
-    // icons is the floor for the files without a preview.
-    readonly property int baseTileWidth: Math.max(64, Math.round(
-        Math.max(Theme.iconSize * 3.4, Config.thumbnailSize * 0.42) * iconScale))
+    // The width of the preview in a tile. It follows the size of the
+    // thumbnails of the settings, so that a thumbnail of 256 pixels is
+    // shown with 256 pixels. The zoom of the grid scales it, the size of
+    // the icons is the floor for the files without a preview.
+    readonly property int previewWidth: Math.max(64, Math.round(
+        Math.max(Theme.iconSize * 2.7, Config.thumbnailSize) * iconScale))
 
     Measure {
         id: measure
@@ -43,9 +44,6 @@ Item {
     // below it.
     readonly property bool textBelow: Config.gridTextPosition === "below"
 
-    // Width of the preview in a tile. It follows the size of the thumbnails,
-    // so a bigger thumbnail is shown bigger.
-    readonly property int previewWidth: Math.round(baseTileWidth * 0.78)
     // The widest a tile may become. The setting is the maximum width of a
     // tile, the zoom of the grid scales it and the view can be narrower.
     readonly property int maxTileWidth: Math.max(60, Math.min(
@@ -428,8 +426,8 @@ Item {
                             ? mode.fileUrl(modelData.path)
                             : tile.thumbnailSrc
                         fillMode: Image.PreserveAspectFit
-                        sourceSize.width: mode.baseTileWidth
-                        sourceSize.height: mode.baseTileWidth
+                        sourceSize.width: mode.previewWidth
+                        sourceSize.height: mode.previewWidth
                         asynchronous: true
                         smooth: true
                         mipmap: true
@@ -444,7 +442,7 @@ Item {
                         anchors.fill: parent
                         visible: (!tile.previewable || tile.imageLoadFailed)
                             && tile.thumbnailSrc.length === 0
-                        iconSize: Math.min(mode.baseTileWidth * 0.8, mode.tilePreviewWidth)
+                        iconSize: Math.min(mode.previewWidth * 0.8, mode.tilePreviewWidth)
                         source: Icons.forEntry(modelData)
                     }
                 }
