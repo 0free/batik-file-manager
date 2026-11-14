@@ -417,7 +417,7 @@ QtObject {
     // The widest a tile of the grid view may become, in pixels. The width of
     // a tile follows the size of the thumbnails and the names, this setting
     // is the upper limit of it.
-    property int gridTileWidth: 260
+    property int gridTileWidth: 400
     // The version of the settings. It is raised when the meaning of a
     // setting changes, so that the old value can be moved to the new one.
     property int settingsVersion: 3
