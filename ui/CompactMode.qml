@@ -27,6 +27,14 @@ Item {
         pixelSize: mode.fontSize
     }
 
+    // Keeps the last click of the mouse. The view moves its content when an
+    // entry is selected, so that the column of the entry comes into the
+    // middle of the view. The tracker knows which entry was clicked, even
+    // when the view has moved before the second click of a double click.
+    ClickTracker {
+        id: clicks
+    }
+
     readonly property var nameInfo: measure.measure(Fs.visible)
     readonly property int nameWidth: nameInfo.width
 
@@ -83,8 +91,10 @@ Item {
         Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
     }
 
-    // Scroll to the entry at the given index in Fs.visible.
-    function scrollToIndex(index) {
+    // Scroll to the entry at the given index in Fs.visible. When center is
+    // true the column of the entry comes into the middle of the view, that
+    // is what a click on an entry does.
+    function scrollToIndex(index, center) {
         for (var i = 0; i < mode.columnData.length; i++) {
             var col = mode.columnData[i];
             if (index >= col.start && index < col.start + col.count) {
@@ -100,7 +110,7 @@ Item {
                     && col.x < scroller.contentX + scroller.width;
                 var rowInSight = bottom > scroller.contentY
                     && top < scroller.contentY + scroller.height;
-                if (columnInSight && rowInSight)
+                if (!center && columnInSight && rowInSight)
                     return;
                 // The row is above or below the visible band: scroll to it.
                 if (top < scroller.contentY)
@@ -111,8 +121,13 @@ Item {
                         bottom - scroller.height);
                 if (mode.stacked)
                     return;
-                // Columns stand next to each other: scroll horizontally
-                // to the column that holds the selected row.
+                // The columns stand next to each other: the column that
+                // holds the row comes into the middle of the view.
+                if (center) {
+                    mode.centerColumn(col);
+                    return;
+                }
+                // Scroll horizontally to the column that holds the row.
                 if (col.x < scroller.contentX) {
                     scroller.contentX = col.x;
                     mode.userScrolled = true;
@@ -125,6 +140,18 @@ Item {
         }
     }
 
+    // Bring a column into the middle of the view. The column stands in the
+    // middle when its own middle lies in the middle of the page.
+    function centerColumn(col) {
+        var maxX = Math.max(0, scroller.contentWidth - scroller.width);
+        var x = Math.round(col.x + col.width / 2 - scroller.width / 2);
+        x = Math.max(0, Math.min(x, maxX));
+        if (Math.abs(x - scroller.contentX) < 1)
+            return;
+        scroller.contentX = x;
+        mode.userScrolled = true;
+    }
+
     // Bring the given entry into view after it has been selected. Deferred by
     // one event loop iteration so the view has finalized its layout before
     // scrolling; calling positionViewAtIndex synchronously inside a click
@@ -134,6 +161,9 @@ Item {
         for (var i = 0; i < visible.length; i++) {
             if (visible[i].path === entry.path) {
                 mode.scrollPendingIndex = i;
+                // A click brings the column of the entry into the middle of
+                // the view.
+                mode.scrollPendingCenter = true;
                 scrollTimer.restart();
                 return;
             }
@@ -146,11 +176,13 @@ Item {
         repeat: false
         onTriggered: {
             if (mode.scrollPendingIndex >= 0)
-                mode.scrollToIndex(mode.scrollPendingIndex);
+                mode.scrollToIndex(mode.scrollPendingIndex, mode.scrollPendingCenter);
+            mode.scrollPendingCenter = false;
         }
     }
 
     property int scrollPendingIndex: -1
+    property bool scrollPendingCenter: false
 
     // Arrow key navigation within the visible entries.
     function handleKey(key) {
@@ -182,7 +214,8 @@ Item {
         else
             return false;
         Fs.selectOnly(visible[idx].path);
-        scrollToIndex(idx);
+        // The column of the entry comes into the middle of the view.
+        scrollToIndex(idx, true);
         return true;
     }
 
@@ -477,7 +510,16 @@ Item {
                 property int pressButton: Qt.NoButton
                 property real pressX: 0
                 property real pressY: 0
-                onPressed: (mouse) => { pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button }
+                onPressed: (mouse) => {
+                    pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button;
+                    // Keep the click, so that a double click opens the entry
+                    // that was clicked, even when the view has moved its
+                    // content to bring the column into the middle.
+                    if (mouse.button === Qt.LeftButton) {
+                        var spot = mapToItem(null, mouse.x, mouse.y);
+                        clicks.press(spot.x, spot.y, modelData);
+                    }
+                }
                 onReleased: pressButton = Qt.NoButton
                 Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
                     && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
@@ -507,7 +549,15 @@ Item {
                     scrollToEntry(modelData);
                     mode.interacted();
                 }
-                onDoubleClicked: Fs.openEntry(modelData)
+                onDoubleClicked: {
+                    if (pressButton !== Qt.LeftButton)
+                        return;
+                    // The entry of the first click is opened, the view may
+                    // have moved it away from the cursor since.
+                    var entry = clicks.doubleClick(modelData);
+                    if (entry)
+                        Fs.openEntry(entry);
+                }
             }
         }
             }
