@@ -604,14 +604,37 @@ fn birth_time(path: &Path) -> Option<i64> {
 
 // ------------------------------------------------------------- fs operations
 
-fn cmd_list(dir: &str) -> Result<String, String> {
+/// The time a folder was changed the last time. It changes when a file is
+/// added, removed or renamed in it. It is much cheaper to read than the mark
+/// of all the files in it.
+fn stamp_of(md: &fs::Metadata) -> String {
+    match md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    {
+        Some(d) => format!("{}.{:09}", d.as_secs(), d.subsec_nanos()),
+        None => "0".to_string(),
+    }
+}
+
+/// The time of the last change of a folder.
+fn cmd_stamp(dir: &str) -> Result<String, String> {
     let path = PathBuf::from(dir);
     let md = fs::metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
     if !md.is_dir() {
         return Err(format!("{} is not a directory", path.display()));
     }
+    Ok(format!(
+        "{{\"ok\":true,\"stamp\":{}}}",
+        jstr(&stamp_of(&md))
+    ))
+}
+
+/// Read the entries of a directory.
+fn read_entries(path: &Path) -> Result<Vec<Entry>, String> {
     let mut entries: Vec<Entry> = Vec::new();
-    let rd = fs::read_dir(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let rd = fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?;
     for item in rd {
         let item = match item {
             Ok(i) => i,
@@ -621,12 +644,150 @@ fn cmd_list(dir: &str) -> Result<String, String> {
             entries.push(entry);
         }
     }
+    Ok(entries)
+}
+
+/// The mark of the entries of a folder. It is built from the same things
+/// the program looks at, so that every change of the folder is seen.
+fn fingerprint_of(entries: &[Entry]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut mix = |text: &str| {
+        for byte in text.as_bytes() {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash ^= 0x1f;
+        hash = hash.wrapping_mul(0x100000001b3);
+    };
+    for entry in entries {
+        mix(&entry.path);
+        mix(&entry.name);
+        mix(if entry.is_dir { "d" } else { "f" });
+        mix(if entry.is_link { "l" } else { "-" });
+        mix(&entry.link_target);
+        mix(&entry.size.to_string());
+        mix(&entry.mtime.to_string());
+        mix(&entry.ctime.to_string());
+        mix(&entry.mode.to_string());
+        mix(if entry.hidden { "h" } else { "-" });
+        mix(if entry.broken_link { "b" } else { "-" });
+        mix(&entry.ext);
+        mix(&entry.category);
+        mix(&entry.width.to_string());
+        mix(&entry.height.to_string());
+        mix(&entry.bitrate.to_string());
+        mix(&entry.duration.to_string());
+    }
+    hash
+}
+
+/// The entries of a folder with the mark of them. The order of the reading
+/// is not the same every time, the entries are put in order of their path so
+/// that the mark stays the same.
+fn marked_entries(path: &Path) -> Result<(Vec<Entry>, u64), String> {
+    let mut entries = read_entries(path)?;
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    let mark = fingerprint_of(&entries);
+    Ok((entries, mark))
+}
+
+fn cmd_list(dir: &str) -> Result<String, String> {
+    let path = PathBuf::from(dir);
+    let md = fs::metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", path.display()));
+    }
+    let (entries, mark) = marked_entries(&path)?;
     let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
     Ok(format!(
-        "{{\"ok\":true,\"dir\":{},\"count\":{},\"entries\":[{}]}}",
+        "{{\"ok\":true,\"dir\":{},\"count\":{},\"fingerprint\":\"{:016x}\",\"stamp\":{},\"entries\":[{}]}}",
         jstr(&path.to_string_lossy()),
         entries.len(),
+        mark,
+        jstr(&stamp_of(&md)),
         body.join(",")
+    ))
+}
+
+/// A short mark of the contents of a directory. The program watches the
+/// folder with it: the mark stays the same as long as nothing in the folder
+/// changes, so the whole listing is only read when it really changed.
+fn cmd_fingerprint(dir: &str) -> Result<String, String> {
+    let path = PathBuf::from(dir);
+    let md = fs::metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", path.display()));
+    }
+    let (entries, mark) = marked_entries(&path)?;
+    Ok(format!(
+        "{{\"ok\":true,\"count\":{},\"fingerprint\":\"{:016x}\"}}",
+        entries.len(),
+        mark
+    ))
+}
+
+/// Keep the cache of the thumbnails from growing without end. The oldest
+/// pictures are removed until the cache is smaller than the given number of
+/// bytes.
+fn cmd_thumb_clean(args: &[String]) -> Result<String, String> {
+    let dir = args.get(0).map(|s| s.as_str()).unwrap_or("");
+    if dir.is_empty() {
+        return Err("thumb-clean requires <dir> [max bytes]".into());
+    }
+    let max: u64 = args
+        .get(1)
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(512 * 1024 * 1024);
+    let path = PathBuf::from(dir);
+    let rd = match fs::read_dir(&path) {
+        Ok(rd) => rd,
+        // A cache that is not there needs no cleaning.
+        Err(_) => return Ok("{\"ok\":true,\"removed\":0,\"freed\":0}".into()),
+    };
+    let mut files: Vec<(i64, u64, PathBuf)> = Vec::new();
+    let mut total: u64 = 0;
+    for item in rd.flatten() {
+        let file = item.path();
+        let info = match fs::metadata(&file) {
+            Ok(info) => info,
+            Err(_) => continue,
+        };
+        if !info.is_file() {
+            continue;
+        }
+        let when = info
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        total += info.len();
+        files.push((when, info.len(), file));
+    }
+    if total <= max {
+        return Ok(format!(
+            "{{\"ok\":true,\"removed\":0,\"freed\":0,\"total\":{}}}",
+            total
+        ));
+    }
+    // The oldest pictures go first.
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut removed: u64 = 0;
+    let mut freed: u64 = 0;
+    for (_, size, file) in &files {
+        if total - freed <= max {
+            break;
+        }
+        if fs::remove_file(file).is_ok() {
+            removed += 1;
+            freed += *size;
+        }
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"removed\":{},\"freed\":{},\"total\":{}}}",
+        removed,
+        freed,
+        total - freed
     ))
 }
 
@@ -1882,6 +2043,28 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
 
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
 
+    // A thumbnail that is already there and is not older than the file is
+    // used as it is. Without this every start of the program would decode
+    // every video of the page again, even though the picture is in the
+    // cache already.
+    if let Ok(info) = fs::metadata(output) {
+        if info.len() > 0 {
+            let old = info.modified().ok();
+            let fresh = fs::metadata(file).ok().and_then(|m| m.modified().ok());
+            let usable = match (old, fresh) {
+                (Some(old), Some(fresh)) => old >= fresh,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if usable {
+                return Ok(format!(
+                    "{{\"ok\":true,\"thumb\":{},\"cached\":true}}",
+                    jstr(&output.to_string_lossy())
+                ));
+            }
+        }
+    }
+
     let success = if matches!(ext.as_str(),
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v")
     {
@@ -2166,6 +2349,21 @@ fn main() {
                 cmd_thumbnail(rest)
             }
         }
+        "thumb-clean" => cmd_thumb_clean(rest),
+        "stamp" => {
+            if rest.is_empty() {
+                Err("stamp requires <dir>".into())
+            } else {
+                cmd_stamp(rest[0].as_str())
+            }
+        }
+        "fingerprint" => {
+            if rest.is_empty() {
+                Err("fingerprint requires <dir>".into())
+            } else {
+                cmd_fingerprint(rest[0].as_str())
+            }
+        }
         "home" => cmd_home(),
         "system" => cmd_system(),
         "icons" => cmd_icons(rest),
@@ -2216,6 +2414,43 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mark_of_a_folder_changes_when_a_file_changes() {
+        let dir = std::env::temp_dir().join("batik-fingerprint-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        fs::write(&file, "one").unwrap();
+        let first = cmd_fingerprint(dir.to_str().unwrap()).unwrap();
+        assert!(first.contains("\"ok\":true"));
+        // The same folder gives the same mark.
+        assert_eq!(first, cmd_fingerprint(dir.to_str().unwrap()).unwrap());
+        // A changed file gives another mark.
+        fs::write(&file, "three").unwrap();
+        assert_ne!(first, cmd_fingerprint(dir.to_str().unwrap()).unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_thumbnail_that_is_there_is_used_again() {
+        let dir = std::env::temp_dir().join("batik-thumbnail-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.mp4");
+        let out = dir.join("a.png");
+        fs::write(&file, "video").unwrap();
+        fs::write(&out, "picture").unwrap();
+        let answer = cmd_thumbnail(&[
+            file.to_string_lossy().to_string(),
+            out.to_string_lossy().to_string(),
+        ])
+        .unwrap();
+        assert!(answer.contains("\"cached\":true"));
+        // The picture is not made again.
+        assert_eq!(fs::read_to_string(&out).unwrap(), "picture");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_statvfs_structure_has_the_size_of_the_system() {

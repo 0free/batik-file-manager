@@ -216,7 +216,10 @@ Item {
                 "y": mode.stacked ? y : 0,
                 "width": w,
                 "start": raw[i].start,
-                "count": raw[i].count
+                "count": raw[i].count,
+                // The rows of the column. They are kept here, so that the
+                // rows are not made again when the page is scrolled.
+                "rows": Fs.visible.slice(raw[i].start, raw[i].start + raw[i].count)
             });
             offset += w;
             bandX += w;
@@ -233,6 +236,21 @@ Item {
 
     function columnHeight(column) {
         return Math.max(column.count * rowHeight, rowHeight);
+    }
+
+    // Is the column on the page? The columns that are not on the page do not
+    // make their rows.
+    function columnInView(col) {
+        if (col.x + col.width <= scroller.contentX
+                || col.x >= scroller.contentX + scroller.width)
+            return false;
+        if (mode.stacked) {
+            var h = mode.columnHeight(col);
+            if (col.y + h <= scroller.contentY
+                    || col.y >= scroller.contentY + scroller.height)
+                return false;
+        }
+        return true;
     }
 
     // The width of the column that stands at the edge of the view, the wheel
@@ -334,7 +352,10 @@ Item {
                     : scroller.height
                 cellWidth: modelData.width
                 cellHeight: mode.rowHeight
-                model: Fs.visible.slice(modelData.start, modelData.start + modelData.count)
+                // The rows of a column that is not on the page are not made.
+                // A folder with many files would fill the memory with rows
+                // that cannot be seen.
+                model: mode.columnInView(modelData) ? modelData.rows : []
                 flow: GridView.TopToBottom
                 interactive: false
                 flickableDirection: mode.horizontalScroll

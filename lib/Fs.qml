@@ -35,7 +35,14 @@ QtObject {
     }
     property bool loading: false
     property bool checkingChanges: false
-    property string entrySnapshot: ""
+    // The mark of the contents of the folder that is shown. It stays the
+    // same as long as nothing in the folder changes.
+    property string entryFingerprint: ""
+    // The time of the last change of the folder that is shown.
+    property string folderStamp: ""
+    // How often the folder was looked at. Every fifth time all the files
+    // are read, the other times only the folder itself.
+    property int watchCount: 0
     property int listRequestToken: 0
     property var places: []
     property var mounts: []
@@ -73,24 +80,6 @@ QtObject {
         }
     }
 
-    function snapshotOf(list) {
-        // Cheap change detection: sort once per list, hash in place. This runs
-        // every 2 seconds, so no heavy work is welcome here.
-        var sorted = list.slice().sort(function (a, b) {
-            return a.path.localeCompare(b.path);
-        });
-        var parts = [];
-        for (var i = 0; i < sorted.length; i++) {
-            var entry = sorted[i];
-            parts.push([
-                entry.path, entry.name, entry.dir, entry.link, entry.target, entry.size,
-                entry.mtime, entry.ctime, entry.mode, entry.hidden, entry.broken,
-                entry.width, entry.height, entry.bitrate, entry.duration
-            ].join("\u001f"));
-        }
-        return parts.join("\u001e");
-    }
-
     function checkForChanges() {
         if (!path || loading || checkingChanges)
             return;
@@ -98,16 +87,49 @@ QtObject {
             return;
         checkingChanges = true;
         var target = path;
+        watchCount++;
+        // Every now and then all the files of the folder are looked at, so
+        // that a file that grows is seen too. The other times only the
+        // folder itself is looked at: its time changes when a file is added
+        // or removed, and that is much cheaper than reading every file.
+        if (watchCount % 5 === 0) {
+            Helper.exec(["fingerprint", target], function (res) {
+                if (target !== path || !res || !res.ok) {
+                    checkingChanges = false;
+                    return;
+                }
+                var mark = res.fingerprint || "";
+                if (mark === entryFingerprint) {
+                    checkingChanges = false;
+                    return;
+                }
+                readFolder(target);
+            });
+            return;
+        }
+        Helper.exec(["stamp", target], function (res) {
+            if (target !== path || !res || !res.ok) {
+                checkingChanges = false;
+                return;
+            }
+            var stamp = res.stamp || "";
+            if (stamp === folderStamp) {
+                checkingChanges = false;
+                return;
+            }
+            readFolder(target);
+        });
+    }
+
+    // Read the whole folder and show it.
+    function readFolder(target) {
         Helper.exec(["list", target], function (res) {
             checkingChanges = false;
             if (target !== path || !res || !res.ok)
                 return;
-            var nextEntries = res.entries || [];
-            var nextSnapshot = snapshotOf(nextEntries);
-            if (nextSnapshot === entrySnapshot)
-                return;
-            entrySnapshot = nextSnapshot;
-            entries = nextEntries;
+            entries = res.entries || [];
+            entryFingerprint = res.fingerprint || "";
+            folderStamp = res.stamp || folderStamp;
             var seen = {};
             for (var j = 0; j < entries.length; j++)
                 seen[entries[j].path] = true;
@@ -157,7 +179,8 @@ QtObject {
                 notice(I18n.t("search.truncated", 5000));
             }
             entries = fetched;
-            entrySnapshot = snapshotOf(entries);
+            entryFingerprint = res.fingerprint || "";
+            folderStamp = res.stamp || "";
             applyFilter();
         });
     }

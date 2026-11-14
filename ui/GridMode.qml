@@ -170,11 +170,17 @@ Item {
         return base + "/batik/thumbs";
     }
 
+    // The cache of the thumbnails may grow without end. The oldest pictures
+    // are removed when the cache is bigger than this.
+    readonly property int thumbnailCacheLimit: 512 * 1024 * 1024
+
     Component.onCompleted: {
         thumbnailCache = {};
         thumbnailPending = {};
         thumbnailFailed = {};
         Helper.exec(["mkdir", thumbnailDir], function () {});
+        // Keep the cache of the thumbnails from filling the disk.
+        Helper.exec(["thumb-clean", thumbnailDir, String(thumbnailCacheLimit)], function () {});
     }
 
     function canThumbnail(entry) {
