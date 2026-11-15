@@ -2041,7 +2041,20 @@ fn cmd_mounts() -> Result<String, String> {
             // (e.g. "MyData" instead of "sda1").
             let label = fs_label(&device)
                 .filter(|l| !l.is_empty())
-                .unwrap_or_else(|| mount.rsplit('/').next().unwrap_or(&mount).to_string());
+                .unwrap_or_else(|| {
+                    // The name of the folder where the disk is mounted.
+                    let name = mount.rsplit('/').next().unwrap_or(&mount);
+                    if !name.is_empty() {
+                        return name.to_string();
+                    }
+                    // The root has no folder of its own, the device names it.
+                    device
+                        .rsplit('/')
+                        .next()
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or(&mount)
+                        .to_string()
+                });
             let (total, free) = disk_info(Path::new(&mount)).unwrap_or((0, 0));
             mounts.push(format!(
                 "{{\"label\":{},\"path\":{},\"device\":{},\"total\":{},\"free\":{}}}",
@@ -2062,6 +2075,23 @@ fn fs_label(device: &str) -> Option<String> {
     if !device.starts_with("/dev/") {
         return None;
     }
+    // The labels live in /dev/disk/by-label as links that point at the
+    // device they belong to. That is where the name of the volume of a
+    // disk is kept.
+    if let Ok(target) = fs::canonicalize(device) {
+        if let Ok(entries) = fs::read_dir("/dev/disk/by-label") {
+            for entry in entries.flatten() {
+                let link = entry.path();
+                if fs::canonicalize(&link).ok().as_deref() == Some(target.as_path()) {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if !name.is_empty() {
+                        return Some(name);
+                    }
+                }
+            }
+        }
+    }
+    // Some systems write the label in the uevent of the device.
     let devname = &device[5..];
     let uevent = format!("/sys/class/block/{}/uevent", devname);
     let text = fs::read_to_string(&uevent).ok()?;

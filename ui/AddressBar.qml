@@ -68,16 +68,72 @@ import "../lib"
         var p = Fs.path;
         if (!p)
             return parts;
-        parts.push({ "label": "/", "path": "/", "dir": true });
-        var segs = p.split("/");
-        var acc = "";
-        for (var i = 0; i < segs.length; i++) {
-            if (segs[i] === "")
-                continue;
-            acc = acc + "/" + segs[i];
-            parts.push({ "label": segs[i], "path": acc, "dir": true });
+
+        // The home folder is shown as a little house, the path that leads
+        // to it is not spelled out.
+        var home = Fs.homeDir();
+        if (home && (p === home || p.indexOf(home + "/") === 0)) {
+            parts.push({ "label": home, "path": home, "dir": true, "icon": "home" });
+            bar.addFolders(parts, home, p.substring(home.length));
+            return parts;
         }
+
+        // A folder on a disk shows the name of the volume, not the path of
+        // the place where the disk is mounted.
+        var volume = bar.volumeOf(p);
+        if (volume) {
+            var mount = String(volume.path);
+            var label = String(volume.label || "");
+            if (label.length === 0)
+                label = mount.replace(/\/+$/, "");
+            if (label.length === 0)
+                label = "/";
+            parts.push({ "label": label, "path": mount, "dir": true });
+            bar.addFolders(parts, mount, p.substring(mount.length));
+            return parts;
+        }
+
+        // The list of the disks is not known yet, the root is shown.
+        parts.push({ "label": "/", "path": "/", "dir": true });
+        bar.addFolders(parts, "", p);
         return parts;
+    }
+
+    // The disk that holds the folder.
+    function volumeOf(p) {
+        var found = null;
+        var list = Fs.mounts || [];
+        for (var i = 0; i < list.length; i++) {
+            var m = list[i];
+            var mount = String(m.path || "");
+            var device = String(m.device || "");
+            // Only real disks are worth showing.
+            if (device.indexOf("/dev/") !== 0 || mount.length === 0)
+                continue;
+            if (mount === "/") {
+                if (p !== "/" && p.indexOf("/") !== 0)
+                    continue;
+            } else if (p !== mount && p.indexOf(mount + "/") !== 0) {
+                continue;
+            }
+            if (!found || mount.length > String(found.path).length)
+                found = m;
+        }
+        return found;
+    }
+
+    // The folders that are left of the path.
+    function addFolders(parts, base, rest) {
+        var acc = String(base || "");
+        if (acc === "/")
+            acc = "";
+        var names = String(rest || "").split("/");
+        for (var i = 0; i < names.length; i++) {
+            if (names[i] === "")
+                continue;
+            acc = acc + "/" + names[i];
+            parts.push({ "label": names[i], "path": acc, "dir": true });
+        }
     }
 
     FontMetrics {
@@ -111,8 +167,12 @@ import "../lib"
             required property int index
             required property var modelData
             readonly property bool last: modelData.path === Fs.path
+            // Some parts of the path are shown as a picture, the home
+            // folder is a little house.
+            readonly property bool hasIcon: modelData.icon !== undefined
+                && String(modelData.icon).length > 0
             readonly property int textStartInset: 8
-            readonly property int buttonWidth: Math.max(40,
+            readonly property int buttonWidth: hasIcon ? 30 : Math.max(40,
                 metrics.advanceWidth(modelData.label) + textStartInset + 8)
             width: buttonWidth + (index > 0 ? 14 : 0)
             height: crumbs.height
@@ -131,8 +191,24 @@ import "../lib"
                 opacity: 0.55
             }
 
+            // The house of the home folder.
+            Icon {
+                id: crumbIcon
+                visible: parent.hasIcon
+                anchors.left: I18n.rtl ? undefined : (sepIcon.visible ? sepIcon.right : parent.left)
+                anchors.right: I18n.rtl ? (sepIcon.visible ? sepIcon.left : parent.right) : undefined
+                anchors.leftMargin: I18n.rtl ? 0 : (sepIcon.visible ? 2 : 5)
+                anchors.rightMargin: I18n.rtl ? (sepIcon.visible ? 2 : 5) : 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
+                iconSize: 18
+                source: parent.hasIcon ? Icons.file(parent.modelData.icon) : ""
+            }
+
             Text {
                 id: crumbText
+                visible: !parent.hasIcon
                 anchors.left: I18n.rtl ? parent.left : (sepIcon.visible ? sepIcon.right : parent.left)
                 anchors.leftMargin: I18n.rtl ? 8 : parent.textStartInset
                 anchors.right: I18n.rtl ? (sepIcon.visible ? sepIcon.left : parent.right) : parent.right
@@ -148,7 +224,7 @@ import "../lib"
 
             MouseArea {
                 id: crumbMouse
-                anchors.fill: crumbText
+                anchors.fill: parent.hasIcon ? crumbIcon : crumbText
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
