@@ -25,19 +25,21 @@ QtObject {
         return entry && !entry.dir && I18n.rtl && entry.ext ? Text.AlignLeft : rtlAlignment;
     }
 
+    // The size of a file. The number and the unit are kept together, also
+    // when the text around them is written from right to left.
     function size(bytes) {
         if (bytes === undefined || bytes === null)
             return "";
         var b = Math.max(0, Number(bytes));
         if (b < 1024)
-            return Math.round(b) + " B";
+            return "\u200E" + Math.round(b) + " B\u200E";
         if (b < 1048576)
-            return (b / 1024).toFixed(1) + " KB";
+            return "\u200E" + (b / 1024).toFixed(1) + " KB\u200E";
         if (b < 1073741824)
-            return (b / 1048576).toFixed(1) + " MB";
+            return "\u200E" + (b / 1048576).toFixed(1) + " MB\u200E";
         if (b < 1099511627776)
-            return (b / 1073741824).toFixed(1) + " GB";
-        return (b / 1099511627776).toFixed(1) + " TB";
+            return "\u200E" + (b / 1073741824).toFixed(1) + " GB\u200E";
+        return "\u200E" + (b / 1099511627776).toFixed(1) + " TB\u200E";
     }
 
     function pad(n) {
