@@ -16,7 +16,8 @@ ShellRoot {
         implicitHeight: 720
         minimumSize: Qt.size(420, 320)
         color: Theme.bg
-        title: Photos.title.length > 0 ? Photos.title + " - Batik" : "Batik"
+        title: Photos.title.length > 0 ? Photos.title + " - Batik Photo Viewer"
+            : "Batik Photo Viewer"
         visible: false
 
         // The window follows the mode of the viewer.
@@ -40,6 +41,49 @@ ShellRoot {
         }
 
         PhotoViewer {
+            anchors.fill: parent
+        }
+    }
+
+    // The video player in a window of its own.
+    FloatingWindow {
+        id: videoWindow
+        implicitWidth: 960
+        implicitHeight: 620
+        minimumSize: Qt.size(420, 320)
+        color: Theme.bg
+        title: Videos.title.length > 0 ? Videos.title + " - Batik Video Player"
+            : "Batik Video Player"
+        visible: false
+
+        // The window follows the player.
+        Connections {
+            target: Videos
+            function onWindowOpenChanged() {
+                videoWindow.visible = Videos.windowOpen;
+                if (Videos.windowOpen) {
+                    // Give the keys to the player.
+                    videoPlayer.forceActiveFocus();
+                    focusTimer.restart();
+                }
+            }
+        }
+
+        onVisibleChanged: {
+            // The window was closed: the player goes with it.
+            if (!visible && Videos.windowOpen)
+                Videos.close();
+        }
+
+        // The keys go to the player a moment after the window is up.
+        Timer {
+            id: focusTimer
+            interval: 200
+            onTriggered: videoPlayer.forceActiveFocus()
+        }
+
+        VideoPlayer {
+            id: videoPlayer
             anchors.fill: parent
         }
     }

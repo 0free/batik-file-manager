@@ -239,14 +239,14 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     onPressed: (m) => {
                         player.seeking = true;
-                        seekBar.setFromX(m.x);
+                        player.setFromX(m.x);
                     }
                     onPositionChanged: (m) => {
                         if (pressed)
-                            seekBar.setFromX(m.x);
+                            player.setFromX(m.x);
                     }
                     onReleased: (m) => {
-                        seekBar.setFromX(m.x);
+                        player.setFromX(m.x);
                         player.seeking = false;
                         Videos.seekTo(player.seekValue);
                     }
