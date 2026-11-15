@@ -25,6 +25,14 @@ Rectangle {
     readonly property string position: Photos.count > 0 && Photos.index >= 0
         ? (Photos.index + 1) + " / " + Photos.count : ""
 
+    // The width of the panel beside the files. It is kept between 240 and
+    // 1200 points, so that the panel never vanishes and never takes the
+    // whole window.
+    function setPanelWidth(width) {
+        Config.photoPanelWidth = Math.round(
+            Math.max(240, Math.min(1200, Number(width))));
+    }
+
     color: Theme.bg
 
     // The keyboard ----------------------------------------------------------
@@ -247,6 +255,50 @@ Rectangle {
         text: I18n.t("photos.error")
         color: Theme.textDim
         font.pixelSize: Theme.fontSize
+    }
+
+    // The edge that changes the width ----------------------------------------
+    // The panel stands beside the files, its inner edge is taken with the
+    // mouse to make the panel wider or narrower.
+    Rectangle {
+        id: resizeHandle
+        // Only the panel beside the files can be made wider.
+        visible: Config.photoViewerMode === "panel"
+        width: 7
+        height: parent.height
+        // The edge that lies next to the files. In a right to left language
+        // the panel stands on the other side.
+        x: I18n.rtl ? parent.width - width : 0
+        color: resizeMouse.containsMouse || resizeMouse.pressed
+            ? Theme.accent : "transparent"
+        z: 5
+
+        // The width and the place of the mouse when the drag began.
+        property real startWidth: 0
+        property real startX: 0
+
+        MouseArea {
+            id: resizeMouse
+            anchors.fill: parent
+            // The area of the mouse is a little bigger than the edge, it is
+            // easier to find.
+            anchors.margins: -3
+            hoverEnabled: true
+            cursorShape: Qt.SplitHCursor
+            onPressed: (m) => {
+                resizeHandle.startWidth = Config.photoPanelWidth;
+                resizeHandle.startX = m.x;
+            }
+            onPositionChanged: (m) => {
+                if (!pressed)
+                    return;
+                // Moving the edge away from the files makes the panel wider.
+                var delta = m.x - resizeHandle.startX;
+                if (!I18n.rtl)
+                    delta = -delta;
+                viewer.setPanelWidth(resizeHandle.startWidth + delta);
+            }
+        }
     }
 
     // The strip of the images ------------------------------------------------

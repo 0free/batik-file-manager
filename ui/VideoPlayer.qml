@@ -164,7 +164,11 @@ Rectangle {
                 source: Videos.frameUrl
                 fillMode: player.sizeMode === "fill" ? Image.PreserveAspectCrop
                     : Image.PreserveAspectFit
-                asynchronous: true
+                // The picture is read in the thread of the interface. A
+                // picture that is read in a thread of its own has to wait
+                // for the pictures of the other windows, and then the
+                // video stands still.
+                asynchronous: false
                 cache: false
                 smooth: true
             }

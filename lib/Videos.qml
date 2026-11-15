@@ -88,6 +88,20 @@ QtObject {
     property real pendingSound: -1
     // The decoding is ended by the player itself.
     property bool stopping: false
+    // The time when the last picture came, in milliseconds.
+    property real lastFrameTime: 0
+    // The number of the times that the decoding did not go on and had to be
+    // begun again.
+    property int stalls: 0
+
+    // The pictures are watched. A decoder that gives up or that hangs must
+    // not leave the video without a picture.
+    property Timer watchdog: Timer {
+        interval: 1000
+        repeat: true
+        running: true
+        onTriggered: videos.checkFrames()
+    }
 
     // Where the picture of the frame is written. It is in the cache of the
     // user, never in a folder that is browsed.
@@ -110,9 +124,9 @@ QtObject {
         }
         stderr: SplitParser {
             splitMarker: "\n"
-            onRead: (data) => {}
+            onRead: (data) => videos.frameError(String(data))
         }
-        onExited: (code, status) => videos.frameEnded()
+        onExited: (code, status) => videos.frameExited(code, status)
     }
 
     // The decoder of the sound.
@@ -149,6 +163,11 @@ QtObject {
         videos.error = "";
         videos.windowOpen = true;
         videos.playing = true;
+        // Every video begins as it is, the turn of the last one is gone.
+        videos.rotation = 0;
+        videos.sizeMode = "fit";
+        videos.stalls = 0;
+        videos.lastFrameTime = Date.now();
 
         // The helper tells how long the video is and whether it has a
         // sound.
@@ -315,6 +334,9 @@ QtObject {
         ];
         videos.frameProc.running = true;
         videos.playing = true;
+        // The pictures have time until the watch notices that they do not
+        // come.
+        videos.lastFrameTime = Date.now();
         if (videos.hasAudio && !videos.muted)
             videos.startSound(at);
     }
@@ -361,6 +383,9 @@ QtObject {
             videos.frameSeq = videos.frameSeq + 1;
             // The place in the video follows the pictures.
             videos.position = videos.startOffset + (number - 1) / videos.fps;
+            // The pictures go on, so nothing stands still.
+            videos.lastFrameTime = Date.now();
+            videos.stalls = 0;
             // A video that was turned while it stood still keeps standing
             // still after its first new picture.
             if (videos.pauseWhenReady) {
@@ -379,7 +404,62 @@ QtObject {
         if (answer && answer.ok === false) {
             videos.error = answer.error ? answer.error : "";
             videos.playing = false;
+            // The sound stops too, the picture and the sound must never
+            // disagree.
+            videos.stopSound();
         }
+    }
+
+    // A word from the decoder of the pictures. It is kept, so that a
+    // decoder that gives up says why.
+    function frameError(text) {
+        var line = String(text).trim();
+        if (line.length === 0)
+            return;
+        console.warn("batik: the decoder of the pictures says: " + line);
+        if (videos.error.length === 0)
+            videos.error = line;
+    }
+
+    // The decoder of the pictures is gone.
+    function frameExited(code, status) {
+        console.warn("batik: the decoder of the pictures ended: " + code
+            + " " + status);
+        videos.frameEnded();
+    }
+
+    // The pictures are watched. When they do not come for a while, the
+    // decoding is begun again.
+    function checkFrames() {
+        if (!videos.playing || videos.current.length === 0)
+            return;
+        // A new decoding is already on its way, it must not be begun again.
+        if (videos.pendingStart >= 0)
+            return;
+        if (!videos.frameProc.running) {
+            // The decoder is gone, the video goes on.
+            videos.restartDecoder();
+            return;
+        }
+        if (Date.now() - videos.lastFrameTime < 2500)
+            return;
+        videos.restartDecoder();
+    }
+
+    // The decoding begins again at the place where it stopped.
+    function restartDecoder() {
+        videos.stalls = videos.stalls + 1;
+        console.warn("batik: the pictures do not come, the decoding begins"
+            + " again (" + videos.stalls + ")");
+        if (videos.stalls >= 3) {
+            // The video does not want to play.
+            videos.playing = false;
+            videos.stopSound();
+            if (videos.error.length === 0)
+                videos.error = I18n.t("videos.stalled");
+            return;
+        }
+        videos.startAt(videos.position);
     }
 
     // The decoding is over.
@@ -393,6 +473,15 @@ QtObject {
         }
         if (wasStopping || videos.current.length === 0)
             return;
+        // The video is at its end when the pictures came near the end of
+        // it. A decoder that gives up in the middle is a different thing.
+        if (videos.duration > 0 && videos.position < videos.duration - 2) {
+            if (videos.error.length === 0)
+                videos.error = I18n.t("videos.stalled");
+            videos.playing = false;
+            videos.stopSound();
+            return;
+        }
         // The video is at its end.
         videos.playing = false;
         if (videos.duration > 0)

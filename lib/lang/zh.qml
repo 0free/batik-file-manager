@@ -272,6 +272,7 @@ QtObject {
         "videos.hdr": "宽动态范围的色彩",
         "videos.fullScreen": "全屏",
         "videos.exitFullScreen": "退出全屏",
+        "videos.stalled": "视频画面没有出现。视频已停止。",
         "openWith.noApps": "未找到应用程序",
         "openWith.search": "搜索应用程序",
         "openWith.open": "打开",

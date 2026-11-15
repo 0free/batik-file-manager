@@ -25,6 +25,10 @@ extern "C" {
 const MAX_WIDTH: u32 = 960;
 const MAX_HEIGHT: u32 = 540;
 
+/// The most room that the picture of one frame may take in the memory of
+/// the helper. A video whose picture is bigger than that is not played.
+const MAX_PICTURE: usize = 64 << 20;
+
 /// Start ffmpeg. The child dies with the helper, so that no decoder stays
 /// behind when the player is closed.
 fn spawn(args: &[String]) -> std::io::Result<Child> {
@@ -350,8 +354,13 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
 
     let mut ffmpeg_args = decoder_args(&file, start);
     ffmpeg_args.push("-an".into());
-    ffmpeg_args.push("-vf".into());
-    ffmpeg_args.push(video_filter(max_width, max_height, rotation, tonemap));
+    // The filter is only given to the decoder when there is one. A filter
+    // that is empty makes the decoder give up at once.
+    let filter = video_filter(max_width, max_height, rotation, tonemap);
+    if !filter.is_empty() {
+        ffmpeg_args.push("-vf".into());
+        ffmpeg_args.push(filter);
+    }
     ffmpeg_args.push("-r".into());
     ffmpeg_args.push(fps.to_string());
     ffmpeg_args.push("-q:v".into());
@@ -376,6 +385,7 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
     let mut buf: Vec<u8> = Vec::with_capacity(1 << 18);
     let mut chunk = [0u8; 1 << 16];
     let mut frames: u64 = 0;
+    let begun = std::time::Instant::now();
 
     let result = 'pictures: loop {
         let read = match pipe.read(&mut chunk) {
@@ -386,6 +396,11 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
             break 'pictures Ok(());
         }
         buf.extend_from_slice(&chunk[..read]);
+        // A picture that is not there would let the memory grow without
+        // end, so the decoder gives up when the buffer is too big.
+        if buf.len() > MAX_PICTURE {
+            break 'pictures Err("the picture of the video is too big".into());
+        }
         loop {
             // Everything that is not the start of a picture is skipped.
             if buf.len() >= 2 && !(buf[0] == JPEG_START[0] && buf[1] == JPEG_START[1]) {
@@ -413,13 +428,19 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
                 break 'pictures Err(format!("rename error: {}", e));
             }
             frames += 1;
-            println!("f {}", frames);
+            // The number of the picture and the time it took, so that a
+            // slow decoder can be seen.
+            println!(
+                "f {} {}",
+                frames,
+                begun.elapsed().as_millis()
+            );
             let _ = std::io::stdout().flush();
             buf.drain(..length);
         }
     };
 
-    let _ = child.wait();
+    let status = child.wait();
     let message = errors.join().unwrap_or_default();
     result?;
 
@@ -430,6 +451,17 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
         } else {
             reason
         });
+    }
+    // The decoder that gave up in the middle of the video says why.
+    if let Ok(status) = status {
+        if !status.success() {
+            let reason = last_line(&message);
+            return Err(if reason.is_empty() {
+                "the decoder gave up".into()
+            } else {
+                reason
+            });
+        }
     }
     Ok(format!("{{\"ok\":true,\"frames\":{}}}", frames))
 }

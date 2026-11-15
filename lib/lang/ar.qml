@@ -272,6 +272,7 @@ QtObject {
         "videos.hdr": "ألوان نطاق سطوع واسع",
         "videos.fullScreen": "الشاشة كاملة",
         "videos.exitFullScreen": "مغادرة ملء الشاشة",
+        "videos.stalled": "صورة الفيديو لا تظهر. تم إيقاف الفيديو.",
         "openWith.noApps": "لم يتم العثور على تطبيقات",
         "openWith.search": "البحث عن التطبيقات",
         "openWith.open": "فتح",

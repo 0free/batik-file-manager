@@ -272,6 +272,7 @@ QtObject {
         "videos.hdr": "Цвета широкого диапазона яркости",
         "videos.fullScreen": "Весь экран",
         "videos.exitFullScreen": "Выйти из полноэкранного режима",
+        "videos.stalled": "Картинка видео не появляется. Видео остановлено.",
         "openWith.noApps": "Приложения не найдены",
         "openWith.search": "Поиск приложений",
         "openWith.open": "Открыть",

@@ -605,12 +605,13 @@ FloatingWindow {
                 }
             }
 
-            // The photo viewer as a panel beside the files.
+            // The photo viewer as a panel beside the files. Its width can be
+            // changed with the edge that lies next to the files.
             PhotoViewer {
                 id: photoPanel
                 Layout.preferredWidth: Config.photoPanelWidth
-                Layout.minimumWidth: Config.photoPanelWidth
-                Layout.maximumWidth: Config.photoPanelWidth
+                Layout.minimumWidth: 240
+                Layout.maximumWidth: 1200
                 Layout.fillHeight: true
                 visible: Config.photoViewerMode === "panel" && Photos.current.length > 0
             }

@@ -272,6 +272,7 @@ QtObject {
         "videos.hdr": "I colori di un'ampia gamma di luminosità",
         "videos.fullScreen": "Tutto lo schermo",
         "videos.exitFullScreen": "Esci da tutto lo schermo",
+        "videos.stalled": "L'immagine del video non arriva. Il video è fermo.",
         "openWith.noApps": "Nessuna applicazione trovata",
         "openWith.search": "Cerca applicazioni",
         "openWith.open": "Apri",

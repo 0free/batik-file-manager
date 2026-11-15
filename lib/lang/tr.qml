@@ -272,6 +272,7 @@ QtObject {
         "videos.hdr": "Geniş parlaklık aralığındaki renkler",
         "videos.fullScreen": "Tüm ekran",
         "videos.exitFullScreen": "Tam ekrandan çık",
+        "videos.stalled": "Videonun görüntüsü gelmiyor. Video durduruldu.",
         "openWith.noApps": "Uygulama bulunamadı",
         "openWith.search": "Uygulama ara",
         "openWith.open": "Aç",
