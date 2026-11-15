@@ -58,6 +58,30 @@ QtObject {
     readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.18 : 0.14)
     readonly property color accentText: readableTextOn(accent)
 
+    // The colours of the pieces of a program. The name of a piece is the one
+    // that the helper gives to it: plain, keyword, type, number, string,
+    // comment, function, operator, punctuation, tag, attribute, heading,
+    // emphasis, code, link, key, constant.
+    readonly property var syntax: ({
+        "plain": text,
+        "keyword": dark ? "#b083f0" : "#7c3aed",
+        "type": dark ? "#4ecdc4" : "#0f766e",
+        "number": dark ? "#f0883e" : "#b45309",
+        "string": dark ? "#7ee787" : "#1a7f37",
+        "comment": dark ? "#8b98a9" : "#6e7781",
+        "function": dark ? "#79c0ff" : "#0969da",
+        "operator": dark ? "#c9d1d9" : "#57606c",
+        "punctuation": dark ? "#6b7688" : "#8b949e",
+        "tag": dark ? "#79c0ff" : "#0969da",
+        "attribute": dark ? "#e3b341" : "#9a6700",
+        "heading": dark ? "#e07ad6" : "#bf3989",
+        "emphasis": dark ? "#c9d1d9" : "#57606c",
+        "code": dark ? "#ffa657" : "#953800",
+        "link": dark ? "#79c0ff" : "#0969da",
+        "key": dark ? "#4ecdc4" : "#0f766e",
+        "constant": dark ? "#b083f0" : "#7c3aed"
+    })
+
     // -------------------------------------------------------------- metrics
     readonly property int radius: Config.radius
     readonly property int radiusSmall: Math.max(0, Math.round(Config.radius * 0.6))

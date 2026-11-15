@@ -1,0 +1,407 @@
+import QtQuick
+import Quickshell.Io
+import "../lib"
+
+pragma Singleton
+
+// The editor of batik.
+//
+// The file is kept line by line in a model, so that a change of one line
+// does not move the view. Every line is coloured with the pieces that the
+// helper found in it. The line that is written is shown in a text field of
+// its own, the colours of the pieces are kept there.
+QtObject {
+    id: editor
+
+    // The file that is open.
+    property string path: ""
+    property string name: ""
+    property string language: "txt"
+    property bool opened: false
+    property bool dirty: false
+    property string errorText: ""
+
+    // The lines of the file.
+    property ListModel lines: ListModel { }
+
+    // The pieces of every line and the state of the scanner before every
+    // line. The number of the version is raised when the pieces change, so
+    // that the lines are coloured again.
+    property var pieces: []
+    property var states: []
+    property int pieceVersion: 0
+
+    // The line that is written and the place of the cursor in it.
+    property int activeLine: -1
+    property int caretColumn: 0
+
+    // The steps that can be taken back.
+    property var undoStack: []
+    property var redoStack: []
+
+    // The names of the pieces, in the order that the helper gives them.
+    readonly property var pieceNames: [
+        "plain", "keyword", "type", "number", "string", "comment", "function",
+        "operator", "punctuation", "tag", "attribute", "heading", "emphasis",
+        "code", "link", "key", "constant"
+    ]
+
+    // The file that is written when the file is saved.
+    property FileView file: FileView {
+        path: editor.path
+        blockLoading: true
+        printErrors: true
+        onSaved: editor.dirty = false
+        onSaveFailed: (error) => {
+            editor.errorText = I18n.t("editor.saveFailed");
+        }
+    }
+
+    // The file in the cache that holds the text while it is made ready.
+    property FileView cache: FileView {
+        path: Fs.env("HOME") + "/.cache/batik/editor.tmp"
+        blockLoading: true
+        printErrors: true
+        onSaved: editor.formatFile()
+    }
+
+    // --------------------------------------------------------------- the file
+
+    // The editor can show this file.
+    function canOpen(entry) {
+        if (!entry || entry.dir)
+            return false;
+        var cat = entry.cat;
+        return cat === "code" || cat === "config" || cat === "document";
+    }
+
+    // Open a file in the editor.
+    function open(entry) {
+        if (!entry || entry.dir)
+            return;
+        editor.path = entry.path;
+        editor.name = entry.name;
+        editor.errorText = "";
+        editor.opened = false;
+        editor.dirty = false;
+        Helper.exec(["text-read", entry.path], function (res) {
+            if (!res || !res.ok) {
+                editor.errorText = res && res.error ? res.error : I18n.t("editor.readFailed");
+                return;
+            }
+            editor.language = res.lang || "txt";
+            editor.setContent(res.content || "", res.tokens || [], res.states || []);
+            editor.opened = true;
+        });
+    }
+
+    // Close the file.
+    function close() {
+        editor.lines.clear();
+        editor.pieces = [];
+        editor.states = [];
+        editor.pieceVersion++;
+        editor.activeLine = -1;
+        editor.caretColumn = 0;
+        editor.undoStack = [];
+        editor.redoStack = [];
+        editor.opened = false;
+        editor.dirty = false;
+        editor.path = "";
+        editor.name = "";
+        editor.errorText = "";
+    }
+
+    // Put the text of a file into the model.
+    function setContent(content, tokens, states) {
+        var list = String(content).split("\n");
+        // A file that ends with a newline ends with an empty line, that line
+        // is not a line of its own.
+        if (list.length > 0 && list[list.length - 1] === "")
+            list.pop();
+        editor.lines.clear();
+        editor.pieces = [];
+        editor.states = [];
+        for (var i = 0; i < list.length; i++) {
+            editor.lines.append({ "text": list[i] });
+            editor.pieces.push(tokens[i] ? tokens[i] : []);
+            editor.states.push(states[i] ? states[i] : 0);
+        }
+        editor.pieceVersion++;
+        editor.activeLine = -1;
+        editor.caretColumn = 0;
+        editor.undoStack = [];
+        editor.redoStack = [];
+    }
+
+    // The whole text of the file.
+    function content() {
+        var list = [];
+        for (var i = 0; i < editor.lines.count; i++)
+            list.push(String(editor.lines.get(i).text));
+        return list.join("\n") + "\n";
+    }
+
+    // The number of the lines of the file.
+    readonly property int lineCount: lines.count
+
+    // Save the file.
+    function save() {
+        if (!editor.opened || editor.path.length === 0)
+            return;
+        editor.errorText = "";
+        file.setText(editor.content());
+    }
+
+    // Make the text ready and let the helper put it in order.
+    function format() {
+        if (!editor.opened)
+            return;
+        editor.errorText = "";
+        cache.setText(editor.content());
+    }
+
+    // The helper has put the text in order.
+    function formatFile() {
+        Helper.exec(["text-format", cache.path, editor.language], function (res) {
+            if (!res || !res.ok) {
+                editor.errorText = res && res.error ? res.error : I18n.t("editor.formatFailed");
+                return;
+            }
+            var at = editor.activeLine;
+            editor.setContent(res.content || "", res.tokens || [], res.states || []);
+            editor.dirty = true;
+            editor.activeLine = at < editor.lines.count ? at : editor.lines.count - 1;
+        });
+    }
+
+    // --------------------------------------------------------------- the colour
+
+    // The colour of a piece of a program.
+    function colourOf(cls) {
+        var name = editor.pieceNames[cls];
+        if (!name || Theme.syntax[name] === undefined)
+            return Theme.syntax["plain"];
+        return "" + Theme.syntax[name];
+    }
+
+    // The text of a line, ready to be shown with colours.
+    function richText(index) {
+        var text = index >= 0 && index < editor.lines.count
+            ? String(editor.lines.get(index).text) : "";
+        var list = editor.pieces[index] || [];
+        if (list.length === 0)
+            return editor.escapeText(text);
+        var out = "";
+        var at = 0;
+        for (var i = 0; i < list.length; i++) {
+            var start = list[i][0];
+            var len = list[i][1];
+            if (start > at)
+                out += editor.escapeText(text.substring(at, start));
+            out += "<span style=\"color:" + editor.colourOf(list[i][2]) + "\">"
+                + editor.escapeText(text.substring(start, start + len)) + "</span>";
+            at = start + len;
+        }
+        if (at < text.length)
+            out += editor.escapeText(text.substring(at));
+        return out;
+    }
+
+    // The text without the marks of the colours.
+    function escapeText(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // ----------------------------------------------------------------- writing
+
+    // Set the text of a line.
+    function setLineText(index, text) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        if (String(editor.lines.get(index).text) === text)
+            return;
+        editor.lines.setProperty(index, "text", text);
+        editor.dirty = true;
+    }
+
+    // The line that is written takes the keyboard.
+    function setActiveLine(index, column) {
+        if (index === editor.activeLine) {
+            editor.caretColumn = column;
+            return;
+        }
+        editor.commitLine();
+        // The place of the cursor is known before the line changes, the
+        // line that takes the keyboard needs it.
+        editor.caretColumn = column;
+        editor.activeLine = index;
+    }
+
+    // The cursor is placed in the line.
+    function setCaretColumn(column) {
+        editor.caretColumn = column;
+    }
+
+    // The line is left, its colours are made again.
+    function commitLine() {
+        if (editor.activeLine < 0)
+            return;
+        var index = editor.activeLine;
+        editor.refreshPieces(index);
+    }
+
+    // The colours of a line are made again.
+    function refreshPieces(index) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        var text = String(editor.lines.get(index).text);
+        var state = editor.states[index] ? editor.states[index] : 0;
+        Helper.exec(["text-tokens", editor.language, text, state], function (res) {
+            if (!res || !res.ok)
+                return;
+            editor.pieces[index] = res.tokens || [];
+            editor.pieceVersion++;
+        });
+    }
+
+    // The colours of all the lines are made again.
+    function refreshAll() {
+        for (var i = 0; i < editor.lines.count; i++)
+            editor.refreshPieces(i);
+    }
+
+    // ----------------------------------------------------------------- the keys
+
+    // The line is cut in two.
+    function splitLine() {
+        var index = editor.activeLine;
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        var text = String(editor.lines.get(index).text);
+        var column = Math.max(0, Math.min(text.length, editor.caretColumn));
+        var before = text.substring(0, column);
+        var after = text.substring(column);
+        editor.pushUndo(index, [text], [before, after]);
+        editor.lines.setProperty(index, "text", before);
+        editor.lines.insert(index + 1, { "text": after });
+        editor.pieces.splice(index, 1, editor.pieces[index] || [], []);
+        editor.states.splice(index, 1, editor.states[index] || 0, 0);
+        editor.pieceVersion++;
+        editor.dirty = true;
+        // The cursor goes to the beginning of the new line.
+        editor.activeLine = index + 1;
+        editor.caretColumn = 0;
+    }
+
+    // The line is joined with the line above it.
+    function joinLine() {
+        var index = editor.activeLine;
+        if (index <= 0 || index >= editor.lines.count)
+            return;
+        var text = String(editor.lines.get(index).text);
+        var above = String(editor.lines.get(index - 1).text);
+        editor.pushUndo(index - 1, [above, text], [above + text]);
+        editor.lines.setProperty(index - 1, "text", above + text);
+        editor.lines.remove(index);
+        editor.pieces.splice(index - 1, 2, editor.pieces[index - 1] || []);
+        editor.states.splice(index - 1, 2, editor.states[index - 1] || 0);
+        editor.pieceVersion++;
+        editor.dirty = true;
+        editor.activeLine = index - 1;
+        editor.caretColumn = above.length;
+    }
+
+    // The line is moved to the right.
+    function indentLine() {
+        var index = editor.activeLine;
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        var text = String(editor.lines.get(index).text);
+        var room = editor.indentUnit();
+        var spaces = 0;
+        while (spaces < text.length && text.charAt(spaces) === " ")
+            spaces++;
+        if (spaces >= room) {
+            editor.setLineText(index, text.substring(0, spaces - room) + text.substring(spaces));
+        } else {
+            editor.setLineText(index, text.substring(0, spaces) + " ".repeat(room - spaces)
+                + text.substring(spaces));
+        }
+        editor.caretColumn = Math.min(text.length + room, editor.caretColumn + room);
+        editor.dirty = true;
+    }
+
+    // The room of one step of the indentation.
+    function indentUnit() {
+        return editor.language === "py" ? 4 : 4;
+    }
+
+    // The cursor goes to the line above or below.
+    function moveCaret(delta, column) {
+        var index = editor.activeLine + delta;
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        editor.setActiveLine(index, column > 0 ? column : editor.caretColumn);
+    }
+
+    // The number of the letters of the longest line.
+    function longestLine() {
+        var longest = 0;
+        for (var i = 0; i < editor.lines.count; i++) {
+            var length = String(editor.lines.get(i).text).length;
+            if (length > longest)
+                longest = length;
+        }
+        return longest;
+    }
+
+    // ------------------------------------------------------------------ undo
+
+    // A step of the undo is kept.
+    function pushUndo(at, before, after) {
+        editor.undoStack.push({ "at": at, "before": before, "after": after });
+        if (editor.undoStack.length > 80)
+            editor.undoStack.shift();
+        editor.redoStack = [];
+    }
+
+    // Take a step back.
+    function undo() {
+        if (editor.undoStack.length === 0)
+            return;
+        var step = editor.undoStack.pop();
+        editor.redoStack.push(step);
+        editor.applyStep(step.at, step.after, step.before);
+    }
+
+    // Take a step forward.
+    function redo() {
+        if (editor.redoStack.length === 0)
+            return;
+        var step = editor.redoStack.pop();
+        editor.undoStack.push(step);
+        editor.applyStep(step.at, step.before, step.after);
+    }
+
+    // The lines of a step are put in place.
+    function applyStep(at, remove, texts) {
+        for (var i = 0; i < remove.length; i++)
+            editor.lines.remove(at);
+        for (var j = 0; j < texts.length; j++)
+            editor.lines.insert(at + j, { "text": texts[j] });
+        editor.pieces.splice(at, remove.length);
+        editor.states.splice(at, remove.length);
+        for (var k = 0; k < texts.length; k++) {
+            editor.pieces.splice(at + k, 0, []);
+            editor.states.splice(at + k, 0, 0);
+        }
+        editor.pieceVersion++;
+        editor.dirty = true;
+        editor.activeLine = at;
+        editor.caretColumn = 0;
+        editor.refreshPieces(at);
+        if (texts.length > 1)
+            editor.refreshPieces(at + 1);
+    }
+}

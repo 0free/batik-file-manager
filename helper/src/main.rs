@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod apps;
+mod editor;
 mod media;
 mod theme;
 mod video;
@@ -2405,6 +2406,29 @@ fn main() {
             }
         }
         "apps" => apps::cmd_apps(rest.first().map(|s| s.as_str())),
+        "text-read" => {
+            if rest.is_empty() {
+                Err("text-read requires a path".into())
+            } else {
+                editor::cmd_text_read(&rest[0])
+            }
+        }
+        "text-tokens" => {
+            if rest.len() < 2 {
+                Err("text-tokens requires <language> <text>".into())
+            } else {
+                let state = rest.get(2).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+                editor::cmd_text_tokens(&rest[0], &rest[1], state)
+            }
+        }
+        "text-format" => {
+            if rest.is_empty() {
+                Err("text-format requires a path".into())
+            } else {
+                let lang = rest.get(1).map(|s| s.as_str()).unwrap_or("");
+                editor::cmd_text_format(&rest[0], lang)
+            }
+        }
         "setdefault" => {
             if rest.len() < 2 {
                 Err("setdefault requires <application> <path>".into())

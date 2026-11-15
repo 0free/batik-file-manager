@@ -10,5 +10,6 @@ singleton System 1.0 System.qml
 singleton Scroll 1.0 Scroll.qml
 singleton Photos 1.0 Photos.qml
 singleton Videos 1.0 Videos.qml
+singleton Editor 1.0 Editor.qml
 ClickTracker 1.0 ClickTracker.qml
 Measure 1.0 Measure.qml

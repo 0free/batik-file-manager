@@ -13,6 +13,7 @@ QtObject {
     property int gridFontSize: 13
     property int listFontSize: 13
     property int detailsFontSize: 13
+    property int editorFontSize: 13
     property int iconSize: 22
     property int toolbarIconSize: 32
     // Thumbnail size in pixels for video/PDF previews.
@@ -488,6 +489,7 @@ QtObject {
     onCompactFontSizeChanged: touch()
     onGridFontSizeChanged: touch()
     onListFontSizeChanged: touch()
+    onEditorFontSizeChanged: touch()
     onIconSizeChanged: touch()
     onToolbarIconSizeChanged: touch()
     onSpacingChanged: touch()
@@ -762,6 +764,7 @@ QtObject {
             "compactFontSize": compactFontSize,
             "gridFontSize": gridFontSize,
             "listFontSize": listFontSize,
+            "editorFontSize": editorFontSize,
             "detailsFontSize": detailsFontSize,
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
@@ -860,6 +863,7 @@ QtObject {
         compactFontSize = Math.max(10, data["compactFontSize"] !== undefined ? data["compactFontSize"] : compactFontSize);
         gridFontSize = Math.max(10, data["gridFontSize"] !== undefined ? data["gridFontSize"] : gridFontSize);
         listFontSize = Math.max(10, data["listFontSize"] !== undefined ? data["listFontSize"] : listFontSize);
+        editorFontSize = Math.max(8, data["editorFontSize"] !== undefined ? data["editorFontSize"] : editorFontSize);
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
         toolbarIconSize = Math.min(48, Math.max(32, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));

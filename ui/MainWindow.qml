@@ -199,6 +199,10 @@ FloatingWindow {
         ];
         if (!contextEntry || !contextEntry.dir)
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
+        // The editor of the file manager shows the text of a program and of a
+        // file of settings.
+        if (Editor.canOpen(contextEntry))
+            items.push({ "id": "editor", "label": I18n.t("menu.openInEditor"), "icon": "code" });
         // The photo viewer shows the images of the folder.
         if (Photos.isImage(contextEntry))
             items.push({ "id": "photoViewer", "label": I18n.t("menu.photoViewer"), "icon": "image" });
@@ -294,6 +298,9 @@ FloatingWindow {
             break;
         case "openwith":
             dialogs.showOpenWith(contextEntry);
+            break;
+        case "editor":
+            Editor.open(contextEntry);
             break;
         case "photoViewer":
             Photos.open(contextEntry);

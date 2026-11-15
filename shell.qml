@@ -213,4 +213,39 @@ ShellRoot {
             anchors.fill: parent
         }
     }
+
+    // The editor in a window of its own.
+    FloatingWindow {
+        id: editorWindow
+        implicitWidth: 900
+        implicitHeight: 640
+        minimumSize: Qt.size(480, 320)
+        color: Theme.bg
+        title: (Editor.dirty ? "* " : "") + (Editor.name.length > 0 ? Editor.name : "")
+            + " - Batik Editor"
+        visible: false
+
+        // The window comes up when a file is opened in the editor.
+        Connections {
+            target: Editor
+            function onOpenedChanged() {
+                if (Editor.opened)
+                    editorWindow.visible = true;
+            }
+        }
+
+        onVisibleChanged: {
+            // The window was closed: the file goes with it.
+            if (!visible && Editor.opened)
+                Editor.close();
+        }
+
+        EditorWindow {
+            anchors.fill: parent
+            onCloseRequested: {
+                Editor.close();
+                editorWindow.visible = false;
+            }
+        }
+    }
 }
