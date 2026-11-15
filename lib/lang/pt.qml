@@ -263,6 +263,7 @@ QtObject {
         "videos.mute": "Tirar o som",
         "videos.unmute": "Pôr o som",
         "videos.error": "Não é possível mostrar o vídeo",
+        "videos.broken": "O ficheiro de vídeo está incompleto ou danificado. Não contém informações de vídeo.",
         "openWith.noApps": "Nenhum aplicativo encontrado",
         "openWith.search": "Procurar aplicações",
         "openWith.open": "Abrir",

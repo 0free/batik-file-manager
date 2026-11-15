@@ -263,6 +263,7 @@ QtObject {
         "videos.mute": "静音",
         "videos.unmute": "取消静音",
         "videos.error": "无法显示视频",
+        "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "openWith.noApps": "未找到应用程序",
         "openWith.search": "搜索应用程序",
         "openWith.open": "打开",

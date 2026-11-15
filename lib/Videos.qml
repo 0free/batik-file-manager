@@ -36,6 +36,21 @@ QtObject {
     // The message that says that the video cannot be played.
     property string error: ""
 
+    // The message that is shown. The reason of the decoder is kept, but a
+    // file that holds no video information at all gets a clear word: it is
+    // broken or the download of it was never finished.
+    readonly property string errorText: {
+        if (error.length === 0)
+            return "";
+        var text = error.toLowerCase();
+        if (text.indexOf("invalid data found") !== -1
+                || text.indexOf("moov atom not found") !== -1
+                || text.indexOf("could not find codec parameters") !== -1
+                || text.indexOf("no video information") !== -1)
+            return I18n.t("videos.broken");
+        return error;
+    }
+
     // The number in the address of the picture. It grows with every picture,
     // so that the picture is read again.
     property int frameSeq: 0

@@ -263,6 +263,7 @@ QtObject {
         "videos.mute": "كتم الصوت",
         "videos.unmute": "تشغيل الصوت",
         "videos.error": "لا يمكن عرض الفيديو",
+        "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "openWith.noApps": "لم يتم العثور على تطبيقات",
         "openWith.search": "البحث عن التطبيقات",
         "openWith.open": "فتح",

@@ -398,10 +398,17 @@ fn walk_boxes<'a>(b: &[u8], mut pos: usize, end: usize, f: &mut BoxFn<'a>) {
         } else {
             (pos + 8, pos + size)
         };
-        if next > end || next <= pos || start > end {
+        if next <= pos || start > end {
             return;
         }
-        f(b, typ, start, next);
+        // A box that is not complete in the buffer is walked with the part
+        // of it that is there: the header of a movie can be bigger than the
+        // part of the file that was read.
+        let stop = if next > end { end } else { next };
+        f(b, typ, start, stop);
+        if next > end {
+            return;
+        }
         pos = next;
     }
 }
@@ -556,6 +563,100 @@ fn mp4_sample(b: &[u8], start: usize, end: usize, info: &mut MediaInfo) {
     }
 }
 
+/// The part of the movie header that is read. The beginning of it holds the
+/// length of the video and the size of its pictures.
+const MOOV_HEAD: usize = 1 << 16;
+
+/// Read a part of a file that stands at a given place.
+fn read_at(file: &mut File, place: u64, len: usize) -> Option<Vec<u8>> {
+    file.seek(SeekFrom::Start(place)).ok()?;
+    let mut buf = vec![0u8; len];
+    let mut filled = 0;
+    while filled < len {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(_) => return None,
+        }
+    }
+    buf.truncate(filled);
+    Some(buf)
+}
+
+/// The place and the length of the movie header of a mp4 file.
+///
+/// The boxes of the file are walked with seeks, only the head of every box
+/// is read. The walk stops when the boxes do not make sense any more.
+fn mp4_moov_place(file: &mut File, size: u64) -> Option<(u64, u64)> {
+    let mut place: u64 = 0;
+    for _ in 0..64 {
+        if place + 8 > size {
+            return None;
+        }
+        let head = match read_at(file, place, 16) {
+            Some(head) => head,
+            None => return None,
+        };
+        if head.len() < 8 {
+            return None;
+        }
+        let mut box_size = be32(&head, 0) as u64;
+        let kind = &head[4..8];
+        if box_size == 1 {
+            // The size is in the bytes that follow the marker.
+            if head.len() < 16 {
+                return None;
+            }
+            box_size = be64(&head, 8);
+        }
+        if box_size == 0 {
+            // The box goes to the end of the file.
+            box_size = size - place;
+        }
+        if kind == b"moov" {
+            return Some((place, box_size));
+        }
+        if box_size < 8 {
+            return None;
+        }
+        place += box_size;
+    }
+    None
+}
+
+/// The information of a movie header. The buffer holds the box of the header
+/// and the beginning of it.
+fn mp4_moov_parse(b: &[u8]) -> Option<MediaInfo> {
+    if b.len() < 8 {
+        return None;
+    }
+    // The children of the header start after the box of it.
+    let start = if be32(b, 0) == 1 { 16 } else { 8 };
+    if start >= b.len() {
+        return None;
+    }
+    let mut state = Mp4State {
+        info: MediaInfo::default(),
+        movie_time: (0, 0),
+        media_time: (0, 0),
+    };
+    mp4_moov(b, start, b.len(), &mut state);
+
+    let (scale, duration) = if state.media_time.1 > 0 {
+        state.media_time
+    } else {
+        state.movie_time
+    };
+    if scale > 0 && duration > 0 {
+        state.info.duration = duration / scale;
+    }
+    let info = state.info;
+    if info.width == 0 || info.height == 0 {
+        return None;
+    }
+    Some(info)
+}
+
 fn mp4_info(path: &Path, size: u64) -> Option<MediaInfo> {
     let mut info = mp4_info_at(path, size)?;
     if info.duration > 0 {
@@ -568,11 +669,27 @@ fn mp4_info(path: &Path, size: u64) -> Option<MediaInfo> {
 }
 
 fn mp4_info_at(path: &Path, size: u64) -> Option<MediaInfo> {
+    // The movie header is read where it stands. It is often at the end of
+    // the file and it can be bigger than the part of the file that is read
+    // at the beginning, so the boxes of the file are walked with seeks.
+    if let Some(mut file) = File::open(path).ok() {
+        if let Some((place, _len)) = mp4_moov_place(&mut file, size) {
+            // Only the beginning of the header is read: it holds the length
+            // of the video and the size of its pictures, the tables of the
+            // pictures are of no use here.
+            if let Some(buf) = read_at(&mut file, place, MOOV_HEAD) {
+                if let Some(info) = mp4_moov_parse(&buf) {
+                    return Some(info);
+                }
+            }
+        }
+    }
+    // The header may also be in the part of the file that is read at the
+    // beginning or at its end.
     let head = read_head(path, 1 << 16)?;
     if let Some(info) = mp4_parse(&head) {
         return Some(info);
     }
-    // The movie header is often at the end of the file.
     if size > (1 << 17) {
         if let Some(tail) = read_tail(path, 1 << 17) {
             if let Some(info) = mp4_parse(&tail) {
@@ -694,11 +811,14 @@ fn mkv_walk(b: &[u8], mut pos: usize, end: usize, state: &mut MkvState, depth: u
         let stop = if unknown {
             end
         } else {
-            let s = start + size as usize;
+            let s = start.saturating_add(size as usize);
             if s > end {
-                return;
+                // The element is bigger than the part of the file that was
+                // read: it is walked with the part of it that is there.
+                end
+            } else {
+                s
             }
-            s
         };
         match id {
             MKV_INFO | MKV_TRACKS | MKV_TRACK_ENTRY | MKV_VIDEO | MKV_SEGMENT => {

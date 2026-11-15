@@ -749,8 +749,10 @@ FloatingWindow {
                             // beside it holds the choices.
                             if (menuMark.hasList)
                                 return;
-                            window.closeContextMenus();
+                            // The choice is taken before the menu is closed,
+                            // the delegate is gone then.
                             window.menuAction(modelData.id);
+                            window.closeContextMenus();
                         }
                     }
                 }
@@ -823,8 +825,11 @@ FloatingWindow {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            window.closeContextMenus();
+                            // The list of the item is emptied when the menu
+                            // closes, the delegate and the scope of it are
+                            // gone then. The choice is therefore taken first.
                             window.menuAction(modelData.id);
+                            window.closeContextMenus();
                         }
                     }
                 }

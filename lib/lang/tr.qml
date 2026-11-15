@@ -263,6 +263,7 @@ QtObject {
         "videos.mute": "Sesi kapat",
         "videos.unmute": "Sesi aç",
         "videos.error": "Video gösterilemiyor",
+        "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "openWith.noApps": "Uygulama bulunamadı",
         "openWith.search": "Uygulama ara",
         "openWith.open": "Aç",

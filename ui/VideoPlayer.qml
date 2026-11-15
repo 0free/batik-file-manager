@@ -129,8 +129,8 @@ Rectangle {
             width: Math.max(40, parent.width - Theme.spacingLarge * 2)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            visible: Videos.error.length > 0
-            text: Videos.error.length > 0 ? Videos.error : I18n.t("videos.error")
+            visible: Videos.errorText.length > 0
+            text: Videos.errorText.length > 0 ? Videos.errorText : I18n.t("videos.error")
             color: Theme.textDim
             font.pixelSize: Theme.fontSize
         }
