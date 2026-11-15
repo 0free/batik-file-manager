@@ -236,6 +236,8 @@ QtObject {
         loadDiskSpace(target);
         locationChanged();
         selected = [];
+        // The pictures of the folder that is left are not wanted any more.
+        Helper.clearPictures();
         Config.currentFolder = target;
         Config.applyFolderSettings(target);
     }
@@ -331,6 +333,30 @@ QtObject {
         var value = String(name || "");
         return value.length > 0 && value !== "." && value !== ".."
             && value.indexOf("/") === -1 && value.indexOf("\u0000") === -1;
+    }
+
+    // The name of a new folder may be a path with several folders in it,
+    // "a/b/c" or "/a/b/c". Every part of it must be a name of its own.
+    function validFolderPath(name) {
+        var value = String(name || "");
+        if (value.length === 0 || value.indexOf("\u0000") !== -1)
+            return false;
+        // A path that ends with a slash is the same path.
+        while (value.length > 1 && value.charAt(value.length - 1) === "/")
+            value = value.substring(0, value.length - 1);
+        var parts = value.split("/");
+        for (var i = 0; i < parts.length; i++) {
+            var part = parts[i];
+            // The first part of an absolute path is empty, that is the root.
+            if (part.length === 0) {
+                if (i === 0 && value.charAt(0) === "/")
+                    continue;
+                return false;
+            }
+            if (part === "." || part === "..")
+                return false;
+        }
+        return true;
     }
 
     // ------------------------------------------------------- filter / sort
@@ -663,14 +689,17 @@ QtObject {
     }
 
     function createFolder(name) {
-        if (!validLeafName(name)) {
+        if (!validFolderPath(name)) {
             error("Enter a folder name without path separators");
             return;
         }
-        var target = joinPath(path, name);
+        var value = String(name);
+        // A path that begins with a slash is a path of its own, the other
+        // ones are inside the folder that is shown.
+        var target = value.charAt(0) === "/" ? value : joinPath(path, value);
         Helper.exec(["mkdir", target], function (res) {
             if (res && res.ok) {
-                notice("Created folder " + name);
+                notice("Created folder " + value);
                 refresh();
             } else {
                 error(res && res.error ? res.error : "could not create folder");

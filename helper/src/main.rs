@@ -1596,13 +1596,27 @@ fn cmd_open(target: &str) -> Result<String, String> {
     ))
 }
 
-/// Open a file in the user's editor ($EDITOR / $VISUAL, otherwise the desktop
-/// handler is used for anything that is not plain text).
+/// Open a file in an editor. The application that the desktop uses for this
+/// kind of file opens it, the editor of the user ($EDITOR / $VISUAL) comes
+/// next when the desktop has no application for it.
 fn cmd_edit(target: &str) -> Result<String, String> {
     let path = PathBuf::from(target);
     if !path.exists() {
         return Err(format!("{} does not exist", path.display()));
     }
+
+    // The application of the desktop for this kind of file.
+    if let Some(exec) = apps::default_command_for(&path) {
+        let paths = vec![path.to_string_lossy().to_string()];
+        if apps::run_exec(&exec, &paths).is_ok() {
+            return Ok(format!(
+                "{{\"ok\":true,\"editing\":{},\"editor\":{}}}",
+                jstr(&path.to_string_lossy()),
+                jstr(&exec)
+            ));
+        }
+    }
+
     let editor = env::var("EDITOR")
         .or_else(|_| env::var("VISUAL"))
         .unwrap_or_else(|_| "nano".to_string());

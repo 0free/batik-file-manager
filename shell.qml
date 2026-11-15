@@ -50,7 +50,12 @@ ShellRoot {
         id: videoWindow
         implicitWidth: 960
         implicitHeight: 620
-        minimumSize: Qt.size(420, 320)
+        // The window is never smaller than the picture of the video with the
+        // room around it.
+        minimumSize: {
+            var size = videoWindow.videoFrameSize();
+            return size ? Qt.size(size.width, size.height) : Qt.size(420, 320);
+        }
         color: Theme.bg
         title: Videos.title.length > 0 ? Videos.title + " - Batik Video Player"
             : "Batik Video Player"
@@ -148,31 +153,41 @@ ShellRoot {
             onTriggered: videoWindow.rememberSize()
         }
 
-        // The size that the user chose last time.
+        // The size that the user chose last time. The window is never
+        // smaller than the picture of the video.
         function useChosenSize() {
-            if (Config.videoWindowWidth <= 0 || Config.videoWindowHeight <= 0)
-                return;
+            var size = videoWindow.videoFrameSize();
+            var width = Config.videoWindowWidth;
+            var height = Config.videoWindowHeight;
+            if (width <= 0 || height <= 0) {
+                if (!size)
+                    return;
+                width = size.width;
+                height = size.height;
+            } else if (size) {
+                width = Math.max(width, size.width);
+                height = Math.max(height, size.height);
+            }
             videoWindow.fitting = true;
-            videoWindow.fittedWidth = Config.videoWindowWidth;
-            videoWindow.fittedHeight = Config.videoWindowHeight;
-            videoWindow.implicitWidth = Config.videoWindowWidth;
-            videoWindow.implicitHeight = Config.videoWindowHeight;
+            videoWindow.fittedWidth = width;
+            videoWindow.fittedHeight = height;
+            videoWindow.implicitWidth = width;
+            videoWindow.implicitHeight = height;
             videoWindow.fitting = false;
         }
 
-        // The window takes the size of the video, a pixel of the picture is
-        // a pixel of the screen. It is only done when the user has never
-        // chosen a size of their own, unless the user asks for it.
-        function fitToVideo(remember) {
+        // The size of the picture of the video with the room around it. The
+        // window must be at least that big, a pixel of the picture is a
+        // pixel of the screen.
+        function videoFrameSize() {
             var width = Videos.videoWidth;
             var height = Videos.videoHeight;
             if (width <= 0 || height <= 0)
-                return;
-            if (!remember && Config.videoWindowWidth > 0 && Config.videoWindowHeight > 0)
-                return;
+                return null;
+            var padding = videoPlayer.framePadding;
+            var wantWidth = width + padding * 2;
             // The room that the header and the bar of the controls need.
-            var wantWidth = width;
-            var wantHeight = height + videoPlayer.chromeHeight;
+            var wantHeight = height + padding * 2 + videoPlayer.chromeHeight;
             // The window must fit on the screen, when the screen is known.
             var screen = videoWindow.screen;
             // qmllint disable missing-property
@@ -189,15 +204,28 @@ ShellRoot {
                     wantHeight = screenHeight;
                 }
             }
+            return { "width": wantWidth, "height": wantHeight };
+        }
+
+        // The window takes the size of the video, a pixel of the picture is
+        // a pixel of the screen. It is only done when the user has never
+        // chosen a size of their own, unless the user asks for it.
+        function fitToVideo(remember) {
+            // A size that the user chose is not thrown away.
+            if (!remember && Config.videoWindowWidth > 0 && Config.videoWindowHeight > 0)
+                return;
+            var size = videoWindow.videoFrameSize();
+            if (!size)
+                return;
             videoWindow.fitting = true;
-            videoWindow.fittedWidth = wantWidth;
-            videoWindow.fittedHeight = wantHeight;
-            videoWindow.implicitWidth = wantWidth;
-            videoWindow.implicitHeight = wantHeight;
+            videoWindow.fittedWidth = size.width;
+            videoWindow.fittedHeight = size.height;
+            videoWindow.implicitWidth = size.width;
+            videoWindow.implicitHeight = size.height;
             videoWindow.fitting = false;
             if (remember) {
-                Config.videoWindowWidth = wantWidth;
-                Config.videoWindowHeight = wantHeight;
+                Config.videoWindowWidth = size.width;
+                Config.videoWindowHeight = size.height;
             }
         }
 

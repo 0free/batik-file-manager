@@ -256,9 +256,19 @@ Rectangle {
                 height: 28
                 showClear: false
                 placeholder: I18n.t("periods.name")
-                text: editor.period ? editor.period.name : ""
                 onEdited: (value) => editor.updateName(value)
                 visible: !editor.temporaryMode
+            }
+
+            // The name is filled by hand, so that the field keeps what the
+            // user types.
+            Connections {
+                target: editor
+                function onPeriodChanged() {
+                    var name = editor.period ? editor.period.name : "";
+                    if (nameInput.text !== name)
+                        nameInput.setValue(name);
+                }
             }
 
             DateFilterRow {

@@ -20,6 +20,8 @@ import "../lib"
             locationText = Fs.path;
             locationSuggestions = [];
             locationEditing = true;
+            // The field shows the path that is shown now.
+            locationInput.setValue(locationText);
             Qt.callLater(function () { locationInput.focusInput(); });
         }
 
@@ -262,7 +264,6 @@ import "../lib"
         width: Math.max(0, bar.width - 80)
         height: 30
         placeholder: I18n.t("address.pathPlaceholder")
-        text: bar.locationText
         showClear: false
         visible: bar.locationEditing
         onEdited: (value) => {
@@ -310,8 +311,13 @@ import "../lib"
     Connections {
         target: Fs
         function onLocationChanged() {
-            if (!bar.locationEditing)
+            if (!bar.locationEditing) {
                 bar.locationText = Fs.path;
+                // The field of the path is not bound to the path, it is
+                // filled by hand, otherwise a path that was written by
+                // hand would stay in the field for good.
+                locationInput.setValue(bar.locationText);
+            }
             Qt.callLater(function () {
                 if (crumbs.count > 0)
                     crumbs.positionViewAtIndex(crumbs.count - 1, ListView.Contain);

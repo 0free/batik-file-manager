@@ -232,7 +232,7 @@ Item {
         thumbnailPending[key] = true;
         var base = entry.name.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-48);
         var out = thumbnailDir + "/" + pathHash(key) + "-" + base + ".png";
-        Helper.exec(["thumbnail", entry.path, out, Config.thumbnailSize.toString()], function (res) {
+        Helper.execPicture(["thumbnail", entry.path, out, Config.thumbnailSize.toString()], function (res) {
             delete thumbnailPending[key];
             if (res && res.ok && res.thumb) {
                 thumbnailCache[key] = res.thumb;

@@ -6,6 +6,9 @@ pragma Singleton
 
 // Thin bridge to the batik-helper binary. Commands are queued so that a
 // listing request is never dropped by a concurrently running one-shot command.
+//
+// The commands that take their time, the pictures of the files for example,
+// get a process of their own. They never hold up the listing of a folder.
 QtObject {
     id: helper
 
@@ -36,6 +39,30 @@ QtObject {
         onExited: (exitCode, exitStatus) => helper.finish(exitCode)
     }
 
+    // The pictures of the files. They are made one after the other, but they
+    // wait in a queue of their own.
+    property var pictureQueue: []
+    property bool pictureBusy: false
+    property var pictureCallback: null
+    property string _pictureOut: ""
+    property string _pictureErr: ""
+
+    property Process pictureProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._pictureOut += data;
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._pictureErr += data;
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishPicture(exitCode)
+    }
+
     // Watchdog: a hung helper (or slow-blocking listing) must not deadlock the
     // whole queue. Kill the process after 120s so callbacks still fire.
     property Timer watchdog: Timer {
@@ -46,6 +73,19 @@ QtObject {
             if (helper.proc.running)
                 helper.proc.running = false;
             helper.finish(-1);
+        }
+    }
+
+    // The same for the pictures. A picture that takes a long time must not
+    // hold up the ones that come after it for ever.
+    property Timer pictureWatchdog: Timer {
+        interval: 120000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.pictureProc.running)
+                helper.pictureProc.running = false;
+            helper.finishPicture(-1);
         }
     }
 
@@ -79,6 +119,19 @@ QtObject {
             pump();
     }
 
+    // A command that takes its time, it does not wait for the other commands.
+    function execPicture(args, callback) {
+        pictureQueue.push({ "args": args, "cb": callback ? callback : null });
+        if (!pictureBusy)
+            pumpPicture();
+    }
+
+    // The pictures that are wanted no more are dropped, the one that is
+    // running is left alone.
+    function clearPictures() {
+        pictureQueue = [];
+    }
+
     function pump() {
         if (queue.length === 0) {
             busy = false;
@@ -94,6 +147,23 @@ QtObject {
         proc.command = [binary].concat(job.args);
         proc.running = true;
         watchdog.restart();
+    }
+
+    function pumpPicture() {
+        if (pictureQueue.length === 0) {
+            pictureBusy = false;
+            pictureCallback = null;
+            pictureWatchdog.stop();
+            return;
+        }
+        pictureBusy = true;
+        var job = pictureQueue.shift();
+        pictureCallback = job.cb;
+        _pictureOut = "";
+        _pictureErr = "";
+        pictureProc.command = [binary].concat(job.args);
+        pictureProc.running = true;
+        pictureWatchdog.restart();
     }
 
     function finish(exitCode) {
@@ -124,6 +194,35 @@ QtObject {
             console.warn("helper callback threw:", e);
         } finally {
             pump();
+        }
+    }
+
+    function finishPicture(exitCode) {
+        pictureWatchdog.stop();
+        var text = _pictureOut.trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = JSON.parse(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": exitCode === 0 ? "empty helper output"
+                    : (_pictureErr.trim() || ("helper exited with " + exitCode))
+            };
+        }
+        var cb = pictureCallback;
+        pictureCallback = null;
+        try {
+            if (cb)
+                cb(parsed);
+        } catch (e) {
+            console.warn("helper callback threw:", e);
+        } finally {
+            pumpPicture();
         }
     }
 }

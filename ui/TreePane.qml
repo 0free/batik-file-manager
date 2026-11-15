@@ -207,18 +207,20 @@ Item {
         return out;
     }
 
-    function rebuild(pickCurrent) {
+    // The tree is built again. The folder that is shown is always the one
+    // that is selected, so the tree follows the place of the file manager.
+    function rebuild() {
         nodes = buildNodes();
-        if (pickCurrent) {
-            selected = -1;
-            for (var i = 0; i < nodes.length; i++) {
-                if (nodes[i].path === Fs.path) {
-                    selected = i;
-                    break;
-                }
+        var found = -1;
+        for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i].path === Fs.path) {
+                found = i;
+                break;
             }
         }
-        if (selected < 0 || selected >= nodes.length)
+        if (found >= 0)
+            selected = found;
+        else if (selected < 0 || selected >= nodes.length)
             selected = nodes.length > 0 ? 0 : -1;
         Qt.callLater(function () { mode.ensureVisible(mode.selected); });
     }
@@ -301,16 +303,16 @@ Item {
         target: Fs
         function onPathChanged() {
             mode.forceOpenAncestors();
-            mode.rebuild(true);
+            mode.rebuild();
         }
         function onEntriesChanged() {
-            mode.rebuild(false);
+            mode.rebuild();
         }
     }
 
     Component.onCompleted: {
         mode.forceOpenAncestors();
-        mode.rebuild(true);
+        mode.rebuild();
     }
 
     // The tree ----------------------------------------------------------------

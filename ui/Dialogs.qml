@@ -378,9 +378,18 @@ Item {
                     placeholder: Fs.path
                     basePath: Fs.path
                     directoriesOnly: true
-                    text: dialogs.compressLocation
                     onTextChanged: dialogs.compressLocation = text
                     onAccepted: dialogs.acceptCompress()
+                }
+
+                // The place of the archive is filled by hand, so that the
+                // field keeps what the user types.
+                Connections {
+                    target: dialogs
+                    function onCompressLocationChanged() {
+                        if (compressPathInput.text !== dialogs.compressLocation)
+                            compressPathInput.setValue(dialogs.compressLocation);
+                    }
                 }
             }
 
@@ -664,6 +673,11 @@ Item {
         return value.indexOf("/") === -1;
     }
 
+    // The name of a new folder may be a path with several folders in it.
+    function validFolderName(value) {
+        return Fs.validFolderPath(value);
+    }
+
     function accept() {
         var value = type === "move" || type === "copy" || type === "extract-to" ? pathInput.text : nameInput.text;
         var ok = true;
@@ -681,7 +695,7 @@ Item {
             Fs.rename(target, value);
             break;
         case "newfolder":
-            if (!validName(value)) {
+            if (!validFolderName(value)) {
                 nameError = I18n.t("dialog.badName");
                 ok = false;
                 break;
