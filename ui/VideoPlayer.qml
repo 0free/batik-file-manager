@@ -14,6 +14,16 @@ Rectangle {
     property real seekValue: 0
     // The bar is moved by the mouse.
     property bool seeking: false
+    // The picture is shown in the size of the video, a pixel is a pixel.
+    readonly property bool naturalSize: Videos.sizeMode === "actual"
+    // The name of the way the picture is shown.
+    readonly property string sizeName: {
+        if (Videos.sizeMode === "fill")
+            return I18n.t("videos.sizeFill");
+        if (Videos.sizeMode === "actual")
+            return I18n.t("videos.sizeActual");
+        return I18n.t("videos.sizeFit");
+    }
 
     color: Theme.bg
     focus: true
@@ -27,11 +37,31 @@ Rectangle {
             return true;
         }
         if (key === Qt.Key_Escape) {
-            Videos.close();
+            // In the full screen the escape key only leaves it.
+            if (Videos.fullScreen)
+                Videos.fullScreen = false;
+            else
+                Videos.close();
             return true;
         }
         if (key === Qt.Key_M) {
             Videos.toggleMute();
+            return true;
+        }
+        if (key === Qt.Key_R) {
+            Videos.rotate();
+            return true;
+        }
+        if (key === Qt.Key_S) {
+            Videos.cycleSize();
+            return true;
+        }
+        if (key === Qt.Key_H) {
+            Videos.toggleToneMap();
+            return true;
+        }
+        if (key === Qt.Key_F || key === Qt.Key_F11) {
+            Videos.toggleFullScreen();
             return true;
         }
         var forward = Qt.Key_Right;
@@ -113,14 +143,31 @@ Rectangle {
         color: "#000000"
         clip: true
 
-        Image {
-            id: frame
+        // The picture can be bigger than the stage, then it is moved around.
+        Flickable {
+            id: area
             anchors.fill: parent
-            source: Videos.frameUrl
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            cache: false
-            smooth: true
+            clip: true
+            contentWidth: Math.max(width, frame.width)
+            contentHeight: Math.max(height, frame.height)
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: frame.width > width || frame.height > height
+
+            Image {
+                id: frame
+                // In the size of the video the picture is not made bigger
+                // than it is, a pixel is a pixel.
+                width: player.naturalSize ? Math.max(1, frame.sourceSize.width) : area.width
+                height: player.naturalSize ? Math.max(1, frame.sourceSize.height) : area.height
+                x: Math.max(0, (area.contentWidth - width) / 2)
+                y: Math.max(0, (area.contentHeight - height) / 2)
+                source: Videos.frameUrl
+                fillMode: player.sizeMode === "fill" ? Image.PreserveAspectCrop
+                    : Image.PreserveAspectFit
+                asynchronous: true
+                cache: false
+                smooth: true
+            }
         }
 
         // A video that cannot be shown says so.
@@ -258,6 +305,39 @@ Rectangle {
                 buttonSize: Theme.toolbarIconSize
                 tooltip: Videos.muted ? I18n.t("videos.unmute") : I18n.t("videos.mute")
                 onClicked: Videos.toggleMute()
+            }
+
+            AppButton {
+                icon: "rotate"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("videos.rotate")
+                onClicked: Videos.rotate()
+            }
+
+            AppButton {
+                icon: "fitsize"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("videos.size") + ": " + player.sizeName
+                onClicked: Videos.cycleSize()
+            }
+
+            AppButton {
+                icon: "hdr"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("videos.hdr")
+                // The button is only of use in a video with a wide range of
+                // brightness.
+                visible: Videos.hdrVideo
+                checked: Videos.toneMap
+                onClicked: Videos.toggleToneMap()
+            }
+
+            AppButton {
+                icon: "fullscreen"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: Videos.fullScreen ? I18n.t("videos.exitFullScreen")
+                    : I18n.t("videos.fullScreen")
+                onClicked: Videos.toggleFullScreen()
             }
         }
     }

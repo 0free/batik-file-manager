@@ -36,6 +36,28 @@ QtObject {
     // The message that says that the video cannot be played.
     property string error: ""
 
+    // The turn of the video, in degrees. The pictures are turned by the
+    // decoder, so that they stand the right way up.
+    property int rotation: 0
+    // The size of the picture: "fit" (the whole picture is seen), "fill"
+    // (the picture covers the stage) or "actual" (a pixel is a pixel).
+    property string sizeMode: "fit"
+    // The video is in the high dynamic range.
+    property bool hdrVideo: false
+    // The colours of a high dynamic range video are brought down to the
+    // ordinary range.
+    property bool toneMap: true
+    // The window of the player is in the full screen.
+    property bool fullScreen: false
+    // The decoding is ended as soon as it gives its first picture, so that
+    // a paused video stays paused when it is turned.
+    property bool pauseWhenReady: false
+
+    // The size of the pictures that are decoded. Zero means that the video
+    // keeps its own size.
+    readonly property int decodeWidth: sizeMode === "actual" ? 0 : 960
+    readonly property int decodeHeight: sizeMode === "actual" ? 0 : 540
+
     // The message that is shown. The reason of the decoder is kept, but a
     // file that holds no video information at all gets a clear word: it is
     // broken or the download of it was never finished.
@@ -141,8 +163,58 @@ QtObject {
             if (res.duration > 0)
                 videos.duration = res.duration;
             videos.hasAudio = res.audio === true;
+            videos.hdrVideo = res.hdr === true;
+            // A video that was recorded on a phone can ask to be turned.
+            if (res.rotation === 90 || res.rotation === 180 || res.rotation === 270)
+                videos.rotation = res.rotation;
             videos.startAt(0);
         });
+    }
+
+    // Turn the video a quarter.
+    function rotate() {
+        if (videos.current.length === 0)
+            return;
+        videos.rotation = (videos.rotation + 90) % 360;
+        videos.restart();
+    }
+
+    // The next size of the picture.
+    function cycleSize() {
+        if (videos.current.length === 0)
+            return;
+        if (videos.sizeMode === "fit")
+            videos.sizeMode = "fill";
+        else if (videos.sizeMode === "fill")
+            videos.sizeMode = "actual";
+        else
+            videos.sizeMode = "fit";
+        videos.restart();
+    }
+
+    // The colours of a high dynamic range video are brought down or not.
+    function toggleToneMap() {
+        if (videos.current.length === 0)
+            return;
+        videos.toneMap = !videos.toneMap;
+        videos.restart();
+    }
+
+    // The window of the player is in the full screen or not.
+    function toggleFullScreen() {
+        videos.fullScreen = !videos.fullScreen;
+    }
+
+    // The decoding begins again at the place where the video is now.
+    function restart() {
+        if (videos.current.length === 0)
+            return;
+        var wasPlaying = videos.playing;
+        videos.startAt(videos.position);
+        if (!wasPlaying) {
+            // A video that stands still keeps standing still.
+            videos.pauseWhenReady = true;
+        }
     }
 
     // Close the player.
@@ -157,6 +229,8 @@ QtObject {
         videos.pausedAt = 0;
         videos.duration = 0;
         videos.error = "";
+        videos.fullScreen = false;
+        videos.pauseWhenReady = false;
     }
 
     // Play or pause the video.
@@ -234,7 +308,10 @@ QtObject {
         videos.startOffset = at;
         videos.frameProc.command = [
             Helper.binary, "video-frames", videos.current,
-            videos.frameFile, at.toFixed(3), String(videos.fps)
+            videos.frameFile, at.toFixed(3), String(videos.fps),
+            String(videos.decodeWidth), String(videos.decodeHeight),
+            String(videos.rotation),
+            videos.toneMap && videos.hdrVideo ? "1" : "0"
         ];
         videos.frameProc.running = true;
         videos.playing = true;
@@ -284,6 +361,12 @@ QtObject {
             videos.frameSeq = videos.frameSeq + 1;
             // The place in the video follows the pictures.
             videos.position = videos.startOffset + (number - 1) / videos.fps;
+            // A video that was turned while it stood still keeps standing
+            // still after its first new picture.
+            if (videos.pauseWhenReady) {
+                videos.pauseWhenReady = false;
+                videos.pause();
+            }
             return;
         }
         // The last line of the helper is the answer.

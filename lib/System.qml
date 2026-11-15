@@ -176,7 +176,11 @@ QtObject {
         "play": ["media-playback-start", "media-playback-start-symbolic"],
         "pause": ["media-playback-pause", "media-playback-pause-symbolic"],
         "volume": ["audio-volume-high", "audio-volume-medium"],
-        "muted": ["audio-volume-muted", "audio-volume-muted-symbolic"]
+        "muted": ["audio-volume-muted", "audio-volume-muted-symbolic"],
+        "rotate": ["object-rotate-right", "object-rotate-left", "view-refresh"],
+        "fitsize": ["zoom-fit-best-fit", "zoom-fit", "object-fit"],
+        "hdr": ["video-display", "preferences-desktop-display", "display-brightness"],
+        "fullscreen": ["view-fullscreen", "fullscreen", "window-fullscreen"]
     })
 
     // The names of the icons of the file types.

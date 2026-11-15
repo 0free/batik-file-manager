@@ -67,6 +67,10 @@ ShellRoot {
                     focusTimer.restart();
                 }
             }
+            function onFullScreenChanged() {
+                // The player takes the whole screen when it asks for it.
+                videoWindow.fullscreen = Videos.fullScreen;
+            }
         }
 
         onVisibleChanged: {

@@ -156,6 +156,32 @@ fn find_start(data: &[u8]) -> Option<usize> {
     (0..=data.len() - 2).find(|&i| data[i] == JPEG_START[0] && data[i + 1] == JPEG_START[1])
 }
 
+/// The colours that tell that a video is in the high dynamic range.
+fn is_hdr(transfer: &str, primaries: &str) -> bool {
+    transfer == "smpte2084" || transfer == "arib-std-b67" || primaries == "bt2020"
+}
+
+/// The turn that the file itself asks for, in degrees.
+fn file_rotation(root: &crate::J) -> i32 {
+    let mut turn = 0i32;
+    if let Some(crate::J::Arr(streams)) = crate::jget(root, "streams") {
+        for stream in streams {
+            if let Some(crate::J::Arr(parts)) = crate::jget(stream, "side_data_list") {
+                for part in parts {
+                    if let Some(crate::J::Num(value)) = crate::jget(part, "rotation") {
+                        let mut angle = *value as i32;
+                        while angle < 0 {
+                            angle += 360;
+                        }
+                        turn = angle % 360;
+                    }
+                }
+            }
+        }
+    }
+    turn
+}
+
 /// The length and the streams of a video.
 pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
@@ -166,7 +192,7 @@ pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
             "-v",
             "error",
             "-show_entries",
-            "format=duration:stream=codec_type,width,height",
+            "format=duration:stream=codec_type,width,height,color_transfer,color_primaries:stream_side_data_list",
             "-of",
             "json",
         ])
@@ -193,6 +219,8 @@ pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
     let mut width = 0u32;
     let mut height = 0u32;
     let mut audio = false;
+    let mut transfer = String::new();
+    let mut primaries = String::new();
     if let Some(crate::J::Arr(streams)) = crate::jget(&root, "streams") {
         for stream in streams {
             let kind = match crate::jget(stream, "codec_type") {
@@ -212,16 +240,54 @@ pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
             if let Some(crate::J::Num(value)) = crate::jget(stream, "height") {
                 height = *value as u32;
             }
+            if let Some(crate::J::Str(value)) = crate::jget(stream, "color_transfer") {
+                transfer = value.clone();
+            }
+            if let Some(crate::J::Str(value)) = crate::jget(stream, "color_primaries") {
+                primaries = value.clone();
+            }
         }
     }
 
     Ok(format!(
-        "{{\"ok\":true,\"duration\":{},\"width\":{},\"height\":{},\"audio\":{}}}",
+        "{{\"ok\":true,\"duration\":{},\"width\":{},\"height\":{},\"audio\":{},\"hdr\":{},\"rotation\":{}}}",
         duration,
         width,
         height,
-        crate::jbool(audio)
+        crate::jbool(audio),
+        crate::jbool(is_hdr(&transfer, &primaries)),
+        file_rotation(&root)
     ))
+}
+
+/// The filter that makes the pictures of a video.
+///
+/// The video is turned first, then it is made smaller, and the colours are
+/// brought down to the ordinary range at the end when the video is a high
+/// dynamic range one.
+fn video_filter(max_width: u32, max_height: u32, rotation: u32, tonemap: bool) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    match rotation {
+        90 => parts.push("transpose=1".to_string()),
+        180 => parts.push("transpose=1,transpose=1".to_string()),
+        270 => parts.push("transpose=2".to_string()),
+        _ => {}
+    }
+    if max_width > 0 && max_height > 0 {
+        parts.push(format!(
+            "scale=w='min({},iw)':h='min({},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+            max_width, max_height
+        ));
+    }
+    if tonemap {
+        parts.push("zscale=t=linear:npl=100".to_string());
+        parts.push("format=gbrpf32le".to_string());
+        parts.push("zscale=p=bt709".to_string());
+        parts.push("tonemap=tonemap=hable:desat=0".to_string());
+        parts.push("zscale=t=bt709:m=bt709:r=tv".to_string());
+        parts.push("format=yuv420p".to_string());
+    }
+    parts.join(",")
 }
 
 /// The arguments of the decoder, the part that is the same for every video.
@@ -256,6 +322,27 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
     let output = PathBuf::from(&args[1]);
     let start: f64 = args[2].parse().unwrap_or(0.0);
     let fps: u32 = args[3].parse().unwrap_or(25).clamp(1, 60);
+    // The size of the pictures, the turn and the tone mapping are optional.
+    let mut max_width: u32 = args
+        .get(4)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(MAX_WIDTH);
+    let mut max_height: u32 = args
+        .get(5)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(MAX_HEIGHT);
+    let rotation: u32 = args
+        .get(6)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+        % 360;
+    let tonemap = args.get(7).map(|s| s == "1").unwrap_or(false);
+
+    // A video that is turned stands the other way round, its width and its
+    // height change places.
+    if rotation == 90 || rotation == 270 {
+        std::mem::swap(&mut max_width, &mut max_height);
+    }
 
     if let Some(parent) = output.parent() {
         let _ = fs::create_dir_all(parent);
@@ -264,10 +351,7 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
     let mut ffmpeg_args = decoder_args(&file, start);
     ffmpeg_args.push("-an".into());
     ffmpeg_args.push("-vf".into());
-    ffmpeg_args.push(format!(
-        "scale=w='min({},iw)':h='min({},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-        MAX_WIDTH, MAX_HEIGHT
-    ));
+    ffmpeg_args.push(video_filter(max_width, max_height, rotation, tonemap));
     ffmpeg_args.push("-r".into());
     ffmpeg_args.push(fps.to_string());
     ffmpeg_args.push("-q:v".into());
@@ -406,5 +490,31 @@ mod tests {
         data.extend_from_slice(&[0xFF, 0xD9]);
         data.extend_from_slice(&[0xFF, 0xD9]);
         assert_eq!(jpeg_length(&data), Some(data.len()));
+    }
+
+    #[test]
+    fn the_pictures_are_turned_and_made_smaller() {
+        // No turn, no tone mapping: the video is only made smaller.
+        let plain = video_filter(960, 540, 0, false);
+        assert!(plain.contains("scale="));
+        assert!(!plain.contains("transpose"));
+        assert!(!plain.contains("tonemap"));
+        // A quarter turn and a half turn.
+        assert!(video_filter(960, 540, 90, false).contains("transpose=1"));
+        assert!(video_filter(960, 540, 180, false).contains("transpose=1,transpose=1"));
+        assert!(video_filter(960, 540, 270, false).contains("transpose=2"));
+        // The colours of a high dynamic range video are brought down.
+        let mapped = video_filter(960, 540, 0, true);
+        assert!(mapped.contains("tonemap"));
+        // A video without a limit keeps its own size.
+        assert_eq!(video_filter(0, 0, 0, false), "");
+    }
+
+    #[test]
+    fn a_high_dynamic_range_video_is_told_by_its_colours() {
+        assert!(is_hdr("smpte2084", "bt2020"));
+        assert!(is_hdr("arib-std-b67", "bt2020"));
+        assert!(is_hdr("bt709", "bt2020"));
+        assert!(!is_hdr("bt709", "bt709"));
     }
 }
