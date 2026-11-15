@@ -234,11 +234,15 @@ Item {
         var out = thumbnailDir + "/" + pathHash(key) + "-" + base + ".png";
         Helper.execPicture(["thumbnail", entry.path, out, Config.thumbnailSize.toString()], function (res) {
             delete thumbnailPending[key];
-            if (res && res.ok && res.thumb) {
+            if (!res)
+                return;
+            if (res.ok && res.thumb) {
                 thumbnailCache[key] = res.thumb;
                 thumbnailVersion++;
                 delete thumbnailFailed[key];
-            } else {
+            } else if (res.error !== "cancelled") {
+                // A picture that was dropped is not a failure, it is asked
+                // for again the next time.
                 thumbnailFailed[key] = Date.now();
             }
         });

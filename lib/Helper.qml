@@ -127,9 +127,21 @@ QtObject {
     }
 
     // The pictures that are wanted no more are dropped, the one that is
-    // running is left alone.
+    // running is left alone. The ones that are dropped say so, so that the
+    // caller does not wait for them.
     function clearPictures() {
+        var dropped = pictureQueue;
         pictureQueue = [];
+        for (var i = 0; i < dropped.length; i++) {
+            var cb = dropped[i].cb;
+            if (!cb)
+                continue;
+            try {
+                cb({ "ok": false, "error": "cancelled" });
+            } catch (e) {
+                console.warn("picture callback threw:", e);
+            }
+        }
     }
 
     function pump() {
