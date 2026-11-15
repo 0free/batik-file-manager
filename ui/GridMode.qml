@@ -636,6 +636,8 @@ Item {
                         Photos.open(modelData, "view");
                     else if (Videos.isVideo(modelData))
                         Videos.open(modelData);
+                    else if (Audios.isAudio(modelData))
+                        Audios.open(modelData);
                     else
                         Fs.openEntry(modelData);
                 }

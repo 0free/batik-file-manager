@@ -248,6 +248,7 @@ QtObject {
         "menu.openInEditor": "Apri nell'editor",
         "menu.photoViewer": "Visualizzatore di foto",
         "menu.videoPlayer": "Lettore video",
+        "menu.audioPlayer": "Lettore audio",
         "menu.view": "Vista",
         "menu.order": "Ordine",
         "photos.previous": "Foto precedente",

@@ -564,6 +564,8 @@ Item {
                         Photos.open(entry, "view");
                     else if (Videos.isVideo(entry))
                         Videos.open(entry);
+                    else if (Audios.isAudio(entry))
+                        Audios.open(entry);
                     else
                         Fs.openEntry(entry);
                 }

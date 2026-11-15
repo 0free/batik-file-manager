@@ -276,4 +276,34 @@ ShellRoot {
             }
         }
     }
+
+    // The player of the files of sound in a window of its own.
+    FloatingWindow {
+        id: audioWindow
+        implicitWidth: 520
+        implicitHeight: 220
+        minimumSize: Qt.size(380, 180)
+        color: Theme.bg
+        title: Audios.title.length > 0 ? Audios.title + " - Batik Audio Player"
+            : "Batik Audio Player"
+        visible: false
+
+        // The window comes up when a file of sound is played.
+        Connections {
+            target: Audios
+            function onWindowOpenChanged() {
+                audioWindow.visible = Audios.windowOpen;
+            }
+        }
+
+        onVisibleChanged: {
+            // The window was closed: the sound goes with it.
+            if (!visible && Audios.windowOpen)
+                Audios.close();
+        }
+
+        AudioPlayer {
+            anchors.fill: parent
+        }
+    }
 }

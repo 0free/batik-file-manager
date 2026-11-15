@@ -248,6 +248,7 @@ QtObject {
         "menu.openInEditor": "在编辑器中打开",
         "menu.photoViewer": "图片查看器",
         "menu.videoPlayer": "视频播放器",
+        "menu.audioPlayer": "音频播放器",
         "menu.view": "视图",
         "menu.order": "排序",
         "photos.previous": "上一张照片",

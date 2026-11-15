@@ -209,6 +209,9 @@ FloatingWindow {
         // The player of the file manager shows the video.
         if (Videos.isVideo(contextEntry))
             items.push({ "id": "videoPlayer", "label": I18n.t("menu.videoPlayer"), "icon": "play" });
+        // The player of the file manager shows the sound.
+        if (Audios.isAudio(contextEntry))
+            items.push({ "id": "audioPlayer", "label": I18n.t("menu.audioPlayer"), "icon": "volume" });
         items.push(
             { "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" },
             { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
@@ -307,6 +310,9 @@ FloatingWindow {
             break;
         case "videoPlayer":
             Videos.open(contextEntry);
+            break;
+        case "audioPlayer":
+            Audios.open(contextEntry);
             break;
         case "copypath":
             Helper.exec(["clipboard", contextEntry.path], function (res) {

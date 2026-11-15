@@ -248,6 +248,7 @@ QtObject {
         "menu.openInEditor": "فتح في المحرر",
         "menu.photoViewer": "عارض الصور",
         "menu.videoPlayer": "مشغل الفيديو",
+        "menu.audioPlayer": "مشغل الصوت",
         "menu.view": "عرض",
         "menu.order": "الترتيب",
         "photos.previous": "الصورة السابقة",

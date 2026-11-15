@@ -2496,9 +2496,9 @@ fn main() {
                 video::cmd_video_frames(rest)
             }
         }
-        "video-audio" => {
+        "video-audio" | "audio-play" => {
             if rest.is_empty() {
-                Err("video-audio requires <path> [start]".into())
+                Err("video-audio requires <path> [start] [volume]".into())
             } else {
                 video::cmd_video_audio(rest)
             }

@@ -248,6 +248,7 @@ QtObject {
         "menu.openInEditor": "Düzenleyicide aç",
         "menu.photoViewer": "Foto görüntüleyici",
         "menu.videoPlayer": "Video oynatıcı",
+        "menu.audioPlayer": "Ses oynatıcı",
         "menu.view": "Görünüm",
         "menu.order": "Sıralama",
         "photos.previous": "Önceki fotoğraf",

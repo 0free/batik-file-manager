@@ -466,16 +466,26 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
     Ok(format!("{{\"ok\":true,\"frames\":{}}}", frames))
 }
 
-/// The sound of a video.
+/// The sound of a video, or of a file of sound alone.
+///
+/// The sound is played through the sound server of the desktop. The volume
+/// is a factor, one is the ordinary loudness.
 pub fn cmd_video_audio(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("video-audio requires <file>".into());
     }
     let file = args[0].clone();
     let start: f64 = args.get(1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+    let volume: Option<f64> = args.get(2).and_then(|s| s.parse::<f64>().ok());
 
     let mut ffmpeg_args = decoder_args(&file, start);
     ffmpeg_args.push("-vn".into());
+    if let Some(level) = volume {
+        if level.is_finite() && (level - 1.0).abs() > 0.01 && level > 0.0 {
+            ffmpeg_args.push("-af".into());
+            ffmpeg_args.push(format!("volume={:.2}", level));
+        }
+    }
     ffmpeg_args.push("-f".into());
     ffmpeg_args.push("pulse".into());
     ffmpeg_args.push("-".into());
