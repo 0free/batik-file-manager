@@ -16,6 +16,9 @@ Rectangle {
     property bool seeking: false
     // The picture is shown in the size of the video, a pixel is a pixel.
     readonly property bool naturalSize: Videos.sizeMode === "actual"
+    // The room that the header and the bar of the controls take. The
+    // window of the player needs it when it takes the size of the video.
+    readonly property int chromeHeight: header.height + controls.height
     // The name of the way the picture is shown.
     readonly property string sizeName: {
         if (Videos.sizeMode === "fill")
@@ -162,7 +165,7 @@ Rectangle {
                 x: Math.max(0, (area.contentWidth - width) / 2)
                 y: Math.max(0, (area.contentHeight - height) / 2)
                 source: Videos.frameUrl
-                fillMode: player.sizeMode === "fill" ? Image.PreserveAspectCrop
+                fillMode: Videos.sizeMode === "fill" ? Image.PreserveAspectCrop
                     : Image.PreserveAspectFit
                 // The picture is read in the thread of the interface. A
                 // picture that is read in a thread of its own has to wait
@@ -323,6 +326,13 @@ Rectangle {
                 buttonSize: Theme.toolbarIconSize
                 tooltip: I18n.t("videos.size") + ": " + player.sizeName
                 onClicked: Videos.cycleSize()
+            }
+
+            AppButton {
+                icon: "window"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("videos.fitWindow")
+                onClicked: Videos.fitWindow()
             }
 
             AppButton {

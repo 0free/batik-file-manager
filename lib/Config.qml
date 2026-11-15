@@ -88,6 +88,16 @@ QtObject {
     // The width of the panel of the photo viewer.
     property int photoPanelWidth: 380
 
+    // The video player: the way the picture is shown, "fit" (the whole
+    // picture is seen), "fill" (the picture covers the stage) or "actual"
+    // (a pixel is a pixel). The player shows the video the way the last
+    // one was shown.
+    property string videoSizeMode: "actual"
+    // The size of the window of the video player. Zero means that the
+    // window has no size of its own yet and takes the size of the video.
+    property int videoWindowWidth: 0
+    property int videoWindowHeight: 0
+
     // View settings that differ from the default are remembered per folder.
     // They are all in one file of their own, nothing is written into the
     // folders themselves.
@@ -531,6 +541,9 @@ QtObject {
     onShowStatusBarChanged: touch()
     onPhotoViewerModeChanged: touch()
     onPhotoPanelWidthChanged: touch()
+    onVideoSizeModeChanged: touch()
+    onVideoWindowWidthChanged: touch()
+    onVideoWindowHeightChanged: touch()
     onPreviewImagesChanged: touch()
     onShowThumbnailsChanged: touch()
     onShowDevicesChanged: touch()
@@ -792,6 +805,9 @@ QtObject {
             "mainPanelWidth": mainPanelWidth,
             "photoViewerMode": photoViewerMode,
             "photoPanelWidth": photoPanelWidth,
+            "videoSizeMode": videoSizeMode,
+            "videoWindowWidth": videoWindowWidth,
+            "videoWindowHeight": videoWindowHeight,
             "treeViewWidth": treeViewWidth,
             "treeTextSize": treeTextSize,
             "treeIconSize": treeIconSize,
@@ -905,6 +921,14 @@ QtObject {
         mainPanelWidth = data["mainPanelWidth"] !== undefined ? data["mainPanelWidth"] : mainPanelWidth;
         photoViewerMode = data["photoViewerMode"] !== undefined ? data["photoViewerMode"] : photoViewerMode;
         photoPanelWidth = data["photoPanelWidth"] !== undefined ? data["photoPanelWidth"] : photoPanelWidth;
+        // The way the video is shown and the size of its window.
+        videoSizeMode = data["videoSizeMode"] !== undefined ? data["videoSizeMode"] : videoSizeMode;
+        if (videoSizeMode !== "fit" && videoSizeMode !== "fill" && videoSizeMode !== "actual")
+            videoSizeMode = "actual";
+        videoWindowWidth = Math.max(0, Math.min(16384,
+            data["videoWindowWidth"] !== undefined ? data["videoWindowWidth"] : videoWindowWidth));
+        videoWindowHeight = Math.max(0, Math.min(16384,
+            data["videoWindowHeight"] !== undefined ? data["videoWindowHeight"] : videoWindowHeight));
         treeViewWidth = data["treeViewWidth"] !== undefined ? data["treeViewWidth"] : treeViewWidth;
         var legacyTreeSize = data["treeItemSize"] !== undefined ? data["treeItemSize"] : 12;
         treeTextSize = Math.max(10, Math.min(24,

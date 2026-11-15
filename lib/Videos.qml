@@ -14,6 +14,12 @@ pragma Singleton
 QtObject {
     id: videos
 
+    // The size of the video is known now, the window of the player may
+    // take it.
+    signal videoSizeChanged()
+    // The window of the player shall take the size of the video.
+    signal windowFitRequested()
+
     // The video that is played now.
     property string current: ""
     // The entry of the video, it holds the size and the length of it.
@@ -33,6 +39,10 @@ QtObject {
     property bool hasAudio: false
     // The window of the player is open.
     property bool windowOpen: false
+    // The size of the video is known, the window of the player may take
+    // it. The window waits for this, so that it comes up in the right
+    // size.
+    property bool ready: false
     // The message that says that the video cannot be played.
     property string error: ""
 
@@ -41,7 +51,12 @@ QtObject {
     property int rotation: 0
     // The size of the picture: "fit" (the whole picture is seen), "fill"
     // (the picture covers the stage) or "actual" (a pixel is a pixel).
-    property string sizeMode: "fit"
+    // A video is shown the way the last one was shown.
+    property string sizeMode: "actual"
+    // The size of the video in pixels, as it stands after the turn. A
+    // picture of it is a pixel is a pixel.
+    property int videoWidth: 0
+    property int videoHeight: 0
     // The video is in the high dynamic range.
     property bool hdrVideo: false
     // The colours of a high dynamic range video are brought down to the
@@ -103,6 +118,17 @@ QtObject {
         onTriggered: videos.checkFrames()
     }
 
+    // The window of the player waits for the size of the video. When the
+    // helper is slow, the window comes up anyway.
+    property Timer readyTimer: Timer {
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (!videos.ready)
+                videos.ready = true;
+        }
+    }
+
     // Where the picture of the frame is written. It is in the cache of the
     // user, never in a folder that is browsed.
     readonly property string frameFile: {
@@ -161,11 +187,18 @@ QtObject {
         videos.position = 0;
         videos.pausedAt = 0;
         videos.error = "";
+        // The size of the video is not known yet, the window of the player
+        // waits for it.
+        videos.ready = false;
+        videos.readyTimer.restart();
         videos.windowOpen = true;
         videos.playing = true;
         // Every video begins as it is, the turn of the last one is gone.
         videos.rotation = 0;
-        videos.sizeMode = "fit";
+        // The picture is shown the way the last video was shown.
+        videos.sizeMode = Config.videoSizeMode;
+        videos.videoWidth = 0;
+        videos.videoHeight = 0;
         videos.stalls = 0;
         videos.lastFrameTime = Date.now();
 
@@ -177,6 +210,8 @@ QtObject {
             if (!res || res.ok !== true) {
                 videos.error = res && res.error ? res.error : "";
                 videos.playing = false;
+                // The window may come up now, it shows the message.
+                videos.ready = true;
                 return;
             }
             if (res.duration > 0)
@@ -186,6 +221,20 @@ QtObject {
             // A video that was recorded on a phone can ask to be turned.
             if (res.rotation === 90 || res.rotation === 180 || res.rotation === 270)
                 videos.rotation = res.rotation;
+            // The size of the video, a turned video stands the other way
+            // round.
+            if (res.width > 0 && res.height > 0) {
+                if (videos.rotation === 90 || videos.rotation === 270) {
+                    videos.videoWidth = res.height;
+                    videos.videoHeight = res.width;
+                } else {
+                    videos.videoWidth = res.width;
+                    videos.videoHeight = res.height;
+                }
+                videos.videoSizeChanged();
+            }
+            // The window may come up now, it knows the size of the video.
+            videos.ready = true;
             videos.startAt(0);
         });
     }
@@ -195,6 +244,12 @@ QtObject {
         if (videos.current.length === 0)
             return;
         videos.rotation = (videos.rotation + 90) % 360;
+        // A turned video stands the other way round.
+        var width = videos.videoWidth;
+        videos.videoWidth = videos.videoHeight;
+        videos.videoHeight = width;
+        if (videos.videoWidth > 0)
+            videos.videoSizeChanged();
         videos.restart();
     }
 
@@ -208,7 +263,16 @@ QtObject {
             videos.sizeMode = "actual";
         else
             videos.sizeMode = "fit";
+        // The next video is shown the same way.
+        Config.videoSizeMode = videos.sizeMode;
         videos.restart();
+    }
+
+    // The window of the player shall take the size of the video.
+    function fitWindow() {
+        if (videos.current.length === 0)
+            return;
+        videos.windowFitRequested();
     }
 
     // The colours of a high dynamic range video are brought down or not.
@@ -240,6 +304,7 @@ QtObject {
     function close() {
         videos.stop();
         videos.windowOpen = false;
+        videos.ready = false;
         videos.playing = false;
         videos.current = "";
         videos.entry = null;
@@ -250,6 +315,8 @@ QtObject {
         videos.error = "";
         videos.fullScreen = false;
         videos.pauseWhenReady = false;
+        videos.videoWidth = 0;
+        videos.videoHeight = 0;
     }
 
     // Play or pause the video.

@@ -2283,7 +2283,7 @@ fn cmd_icons(args: &[String]) -> Result<String, String> {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        println!("{{\"ok\":false,\"error\":\"no command given\"}}");
+        say("{\"ok\":false,\"error\":\"no command given\"}");
         std::process::exit(2);
     }
     let cmd = args[1].as_str();
@@ -2518,12 +2518,20 @@ fn main() {
     };
 
     match result {
-        Ok(body) => println!("{}", body),
+        Ok(body) => say(&body),
         Err(err) => {
-            println!("{{\"ok\":false,\"error\":{}}}", jstr(&err));
+            say(&format!("{{\"ok\":false,\"error\":{}}}", jstr(&err)));
             std::process::exit(1);
         }
     }
+}
+
+/// Write a line to the output. An output that is closed is no reason to
+/// give up: the caller has gone away, the work is done.
+fn say(line: &str) {
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{}", line);
+    let _ = out.flush();
 }
 
 #[cfg(test)]

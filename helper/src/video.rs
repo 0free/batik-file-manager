@@ -429,13 +429,13 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
             }
             frames += 1;
             // The number of the picture and the time it took, so that a
-            // slow decoder can be seen.
-            println!(
-                "f {} {}",
-                frames,
-                begun.elapsed().as_millis()
-            );
-            let _ = std::io::stdout().flush();
+            // slow decoder can be seen. The caller may have gone away, then
+            // the line goes nowhere, but that is no reason to give up.
+            {
+                let mut out = std::io::stdout();
+                let _ = writeln!(out, "f {} {}", frames, begun.elapsed().as_millis());
+                let _ = out.flush();
+            }
             buf.drain(..length);
         }
     };
