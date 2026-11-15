@@ -57,7 +57,7 @@ QtObject {
     // The defaults are global, the effective values below can be overridden
     // per folder. The overrides of every folder are in one file of their
     // own, nothing is written into the folders themselves.
-    property string defaultViewMode: "list"
+    property string defaultViewMode: "compact"
     property string defaultSortKey: "type"
     property string defaultSortOrder: "asc"
 
