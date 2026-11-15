@@ -202,6 +202,9 @@ FloatingWindow {
         // The photo viewer shows the images of the folder.
         if (Photos.isImage(contextEntry))
             items.push({ "id": "photoViewer", "label": I18n.t("menu.photoViewer"), "icon": "image" });
+        // The player of the file manager shows the video.
+        if (Videos.isVideo(contextEntry))
+            items.push({ "id": "videoPlayer", "label": I18n.t("menu.videoPlayer"), "icon": "play" });
         items.push(
             { "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" },
             { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
@@ -294,6 +297,9 @@ FloatingWindow {
             break;
         case "photoViewer":
             Photos.open(contextEntry);
+            break;
+        case "videoPlayer":
+            Videos.open(contextEntry);
             break;
         case "copypath":
             Helper.exec(["clipboard", contextEntry.path], function (res) {

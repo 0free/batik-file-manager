@@ -564,10 +564,12 @@ Item {
                     if (!entry)
                         return;
                     // A picture opens in the photo viewer of the file
-                    // manager, every other file with the program of the
-                    // desktop.
+                    // manager, a video in the player of the file manager,
+                    // every other file with the program of the desktop.
                     if (Photos.isImage(entry))
                         Photos.open(entry, "view");
+                    else if (Videos.isVideo(entry))
+                        Videos.open(entry);
                     else
                         Fs.openEntry(entry);
                 }

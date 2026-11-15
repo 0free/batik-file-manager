@@ -616,10 +616,12 @@ Item {
                 }
                 onDoubleClicked: {
                     // A picture opens in the photo viewer of the file
-                    // manager, every other file with the program of the
-                    // desktop.
+                    // manager, a video in the player of the file manager,
+                    // every other file with the program of the desktop.
                     if (Photos.isImage(modelData))
                         Photos.open(modelData, "view");
+                    else if (Videos.isVideo(modelData))
+                        Videos.open(modelData);
                     else
                         Fs.openEntry(modelData);
                 }

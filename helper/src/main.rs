@@ -23,6 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod apps;
 mod media;
 mod theme;
+mod video;
 
 // ---------------------------------------------------------------- json utils
 
@@ -2413,6 +2414,27 @@ fn main() {
             }
         }
         "thumb-clean" => cmd_thumb_clean(rest),
+        "video-info" => {
+            if rest.is_empty() {
+                Err("video-info requires a path".into())
+            } else {
+                video::cmd_video_info(rest)
+            }
+        }
+        "video-frames" => {
+            if rest.len() < 4 {
+                Err("video-frames requires <path> <output> <start> <fps>".into())
+            } else {
+                video::cmd_video_frames(rest)
+            }
+        }
+        "video-audio" => {
+            if rest.is_empty() {
+                Err("video-audio requires <path> [start]".into())
+            } else {
+                video::cmd_video_audio(rest)
+            }
+        }
         "stamp" => {
             if rest.is_empty() {
                 Err("stamp requires <dir>".into())

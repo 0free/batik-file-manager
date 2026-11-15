@@ -172,7 +172,11 @@ QtObject {
         "chevdown": ["pan-down-symbolic", "go-down", "arrow-down"],
         "chevright": ["pan-end-symbolic", "go-next", "arrow-right"],
         "down": ["go-down", "arrow-down", "pan-down-symbolic"],
-        "window": ["window-maximize", "view-fullscreen", "preferences-desktop-display"]
+        "window": ["window-maximize", "view-fullscreen", "preferences-desktop-display"],
+        "play": ["media-playback-start", "media-playback-start-symbolic"],
+        "pause": ["media-playback-pause", "media-playback-pause-symbolic"],
+        "volume": ["audio-volume-high", "audio-volume-medium"],
+        "muted": ["audio-volume-muted", "audio-volume-muted-symbolic"]
     })
 
     // The names of the icons of the file types.

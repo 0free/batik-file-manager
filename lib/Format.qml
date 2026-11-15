@@ -148,7 +148,12 @@ QtObject {
     function duration(seconds) {
         if (!seconds)
             return "—";
-        var total = Math.round(Number(seconds));
+        return timecode(seconds);
+    }
+
+    // A length of time as minutes and seconds, an empty time is 0:00.
+    function timecode(seconds) {
+        var total = Math.max(0, Math.round(Number(seconds) || 0));
         var hours = Math.floor(total / 3600);
         var minutes = Math.floor((total % 3600) / 60);
         var rest = total % 60;

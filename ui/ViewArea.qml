@@ -205,7 +205,9 @@ Item {
             return;
         }
 
-        // Enter / Space: open the selected entry.
+        // Enter / Space: open the selected entry. A picture opens in the
+        // photo viewer and a video in the player of the file manager, every
+        // other file with the program of the desktop.
         if ((key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space)
                 && !(event.modifiers & Qt.ControlModifier)
                 && !(event.modifiers & Qt.AltModifier)
@@ -213,7 +215,12 @@ Item {
                 && !(event.modifiers & Qt.ShiftModifier)) {
             var entry = Fs.selectedEntries()[0];
             if (entry) {
-                Fs.openEntry(entry);
+                if (Photos.isImage(entry))
+                    Photos.open(entry, "view");
+                else if (Videos.isVideo(entry))
+                    Videos.open(entry);
+                else
+                    Fs.openEntry(entry);
                 event.accepted = true;
                 return;
             }
