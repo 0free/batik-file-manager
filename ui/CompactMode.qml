@@ -555,7 +555,14 @@ Item {
                     // The entry of the first click is opened, the view may
                     // have moved it away from the cursor since.
                     var entry = clicks.doubleClick(modelData);
-                    if (entry)
+                    if (!entry)
+                        return;
+                    // A picture opens in the photo viewer of the file
+                    // manager, every other file with the program of the
+                    // desktop.
+                    if (Photos.isImage(entry))
+                        Photos.open(entry, "view");
+                    else
                         Fs.openEntry(entry);
                 }
             }

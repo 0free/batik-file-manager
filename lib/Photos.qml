@@ -56,12 +56,15 @@ QtObject {
     }
 
     // Show the given image. The viewer comes to the front when it was
-    // closed.
-    function open(entry) {
+    // closed. The mode says where the picture is shown: as a panel beside
+    // the files or as the whole view.
+    function open(entry, mode) {
         if (!isImage(entry))
             return;
         current = entry.path;
-        if (Config.photoViewerMode === "off")
+        if (mode)
+            Config.photoViewerMode = mode;
+        else if (Config.photoViewerMode === "off")
             Config.photoViewerMode = "panel";
     }
 

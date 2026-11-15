@@ -254,6 +254,8 @@ QtObject {
         "photos.panel": "Yan panelde göster",
         "photos.fullView": "Tam görünümde göster",
         "photos.window": "Kendi penceresinde göster",
+        "photos.none": "Bu klasörde resim yok",
+        "photos.error": "Resim gösterilemiyor",
         "openWith.noApps": "Uygulama bulunamadı",
         "openWith.search": "Uygulama ara",
         "openWith.open": "Aç",

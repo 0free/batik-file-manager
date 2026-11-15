@@ -628,7 +628,15 @@ Item {
                     scrollToEntry(modelData);
                     mode.interacted();
                 }
-                onDoubleClicked: Fs.openEntry(modelData)
+                onDoubleClicked: {
+                    // A picture opens in the photo viewer of the file
+                    // manager, every other file with the program of the
+                    // desktop.
+                    if (Photos.isImage(modelData))
+                        Photos.open(modelData, "view");
+                    else
+                        Fs.openEntry(modelData);
+                }
             }
         }
 

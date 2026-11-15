@@ -236,6 +236,19 @@ Rectangle {
         }
     }
 
+    // A picture that cannot be read says so, instead of leaving an empty
+    // place behind.
+    Text {
+        anchors.centerIn: imageArea
+        width: Math.max(40, imageArea.width - Theme.spacingLarge * 2)
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        visible: bigImage.status === Image.Error && Photos.current.length > 0
+        text: I18n.t("photos.error")
+        color: Theme.textDim
+        font.pixelSize: Theme.fontSize
+    }
+
     // The strip of the images ------------------------------------------------
     Rectangle {
         id: strip

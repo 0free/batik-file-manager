@@ -254,6 +254,8 @@ QtObject {
         "photos.panel": "Mostrar como panel lateral",
         "photos.fullView": "Mostrar en la vista completa",
         "photos.window": "Mostrar en una ventana propia",
+        "photos.none": "No hay imágenes en esta carpeta",
+        "photos.error": "No se puede mostrar la imagen",
         "openWith.noApps": "No se encontraron aplicaciones",
         "openWith.search": "Buscar aplicaciones",
         "openWith.open": "Abrir",

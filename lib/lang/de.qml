@@ -254,6 +254,8 @@ QtObject {
         "photos.panel": "Als Seitenleiste zeigen",
         "photos.fullView": "In der ganzen Ansicht zeigen",
         "photos.window": "In einem eigenen Fenster zeigen",
+        "photos.none": "In diesem Ordner sind keine Bilder",
+        "photos.error": "Das Bild kann nicht angezeigt werden",
         "openWith.noApps": "Keine Anwendungen gefunden",
         "openWith.search": "Anwendungen suchen",
         "openWith.open": "Öffnen",

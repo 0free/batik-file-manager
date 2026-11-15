@@ -254,6 +254,8 @@ QtObject {
         "photos.panel": "Показать сбоку",
         "photos.fullView": "Показать во всём окне",
         "photos.window": "Показать в отдельном окне",
+        "photos.none": "В этой папке нет изображений",
+        "photos.error": "Не удалось показать изображение",
         "openWith.noApps": "Приложения не найдены",
         "openWith.search": "Поиск приложений",
         "openWith.open": "Открыть",

@@ -239,6 +239,9 @@ Item {
                 else
                     Photos.goTo(0);
                 Config.photoViewerMode = "panel";
+            } else {
+                // There are no pictures in this folder.
+                Fs.notice(I18n.t("photos.none"));
             }
             break;
         case "showThumbnails":

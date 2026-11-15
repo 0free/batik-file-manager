@@ -254,6 +254,8 @@ QtObject {
         "photos.panel": "显示在侧边栏",
         "photos.fullView": "显示在整个视图",
         "photos.window": "显示在独立窗口",
+        "photos.none": "此文件夹中没有图片",
+        "photos.error": "无法显示图片",
         "openWith.noApps": "未找到应用程序",
         "openWith.search": "搜索应用程序",
         "openWith.open": "打开",
