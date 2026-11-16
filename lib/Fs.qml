@@ -693,7 +693,7 @@ QtObject {
 
     function createFolder(name) {
         if (!validFolderPath(name)) {
-            error("Enter a folder name without path separators");
+            error(I18n.t("op.badFolderName"));
             return;
         }
         var value = String(name);
@@ -702,26 +702,26 @@ QtObject {
         var target = value.charAt(0) === "/" ? value : joinPath(path, value);
         Helper.exec(["mkdir", target], function (res) {
             if (res && res.ok) {
-                notice("Created folder " + value);
+                notice(I18n.t("op.folderCreated", value));
                 refresh();
             } else {
-                error(res && res.error ? res.error : "could not create folder");
+                error(res && res.error ? res.error : I18n.t("op.cannotCreateFolder"));
             }
         });
     }
 
     function createFile(name) {
         if (!validLeafName(name)) {
-            error("Enter a file name without path separators");
+            error(I18n.t("op.badFileName"));
             return;
         }
         var target = joinPath(path, name);
         Helper.exec(["newfile", target], function (res) {
             if (res && res.ok) {
-                notice("Created file " + name);
+                notice(I18n.t("op.fileCreated", name));
                 refresh();
             } else {
-                error(res && res.error ? res.error : "could not create file");
+                error(res && res.error ? res.error : I18n.t("op.cannotCreateFile"));
             }
         });
     }
@@ -729,7 +729,7 @@ QtObject {
     function rename(entry, newName) {
         if (!entry || !validLeafName(newName) || newName === entry.name) {
             if (entry && !validLeafName(newName))
-                error("Enter a name without path separators");
+                error(I18n.t("op.badName"));
             return;
         }
         // The file keeps its place, the entry does not have to be in the
@@ -737,10 +737,10 @@ QtObject {
         var target = joinPath(parentOf(entry.path), newName);
         Helper.exec(["rename", entry.path, target], function (res) {
             if (res && res.ok) {
-                notice("Renamed to " + newName);
+                notice(I18n.t("op.renamed", newName));
                 refresh();
             } else {
-                error(res && res.error ? res.error : "could not rename");
+                error(res && res.error ? res.error : I18n.t("op.cannotRename"));
             }
         });
     }
@@ -763,14 +763,14 @@ QtObject {
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
-                    lastError = res && res.error ? res.error : "could not move to trash";
+                    lastError = res && res.error ? res.error : I18n.t("op.cannotTrash");
                 }
                 if (done === paths.length) {
                     progressActive = false;
                     if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
-                        notice(paths.length === 1 ? "Moved to trash" : (paths.length + " items moved to trash"));
+                        notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
                     selected = [];
                     refresh();
                 }
@@ -796,14 +796,14 @@ QtObject {
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
-                    lastError = res && res.error ? res.error : "could not delete";
+                    lastError = res && res.error ? res.error : I18n.t("op.cannotDelete");
                 }
                 if (done === paths.length) {
                     progressActive = false;
                     if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
-                        notice(paths.length === 1 ? "Deleted" : (paths.length + " items deleted"));
+                        notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
                     selected = [];
                     refresh();
                 }
@@ -833,14 +833,14 @@ QtObject {
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
-                    lastError = res && res.error ? res.error : "could not move";
+                    lastError = res && res.error ? res.error : I18n.t("op.cannotMove");
                 }
                 if (done === paths.length) {
                     progressActive = false;
                     if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
-                        notice("Moved to " + destination);
+                        notice(I18n.t("op.moved", destination));
                     selected = [];
                     refresh();
                 }
@@ -870,14 +870,14 @@ QtObject {
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
-                    lastError = res && res.error ? res.error : "could not copy";
+                    lastError = res && res.error ? res.error : I18n.t("op.cannotCopy");
                 }
                 if (done === paths.length) {
                     progressActive = false;
                     if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
-                        notice("Copied to " + destination);
+                        notice(I18n.t("op.copied", destination));
                     selected = [];
                     refresh();
                 }
@@ -997,7 +997,7 @@ QtObject {
     function checkTransferTargets(operation, paths, destination) {
         Helper.exec(["transfer-check", destination].concat(paths), function (res) {
             if (!res || !res.ok) {
-                error(res && res.error ? res.error : "could not check destination");
+                error(res && res.error ? res.error : I18n.t("op.cannotCheck"));
                 return;
             }
             var conflicts = res.conflicts || [];
@@ -1019,7 +1019,7 @@ QtObject {
         }
         Helper.exec(["open", entry.path], function (res) {
             if (!res || !res.ok)
-                error(res && res.error ? res.error : "could not open " + entry.name);
+                error(res && res.error ? res.error : I18n.t("op.cannotOpen", entry.name));
         });
     }
 
@@ -1033,7 +1033,7 @@ QtObject {
             return;
         Helper.exec(["edit", entry.path], function (res) {
             if (!res || !res.ok)
-                error(res && res.error ? res.error : "could not open an editor");
+                error(res && res.error ? res.error : I18n.t("op.cannotEdit"));
         });
     }
 
