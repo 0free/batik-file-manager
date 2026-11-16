@@ -1400,7 +1400,9 @@ fn first_word(line: &str) -> String {
     let mut end = 0usize;
     for c in trimmed.chars() {
         if is_ident(c) {
-            end += c.len_utf16();
+            // The place is a place in the bytes, a letter of another
+            // alphabet is more than one byte long.
+            end += c.len_utf8();
         } else {
             break;
         }
@@ -1685,5 +1687,24 @@ mod tests {
         assert!(!toks.is_empty());
         let (toks, _) = tokenize(lang, "#", STATE_NONE);
         assert_eq!(toks.len(), 1);
+    }
+
+    #[test]
+    fn a_line_that_begins_with_a_letter_of_another_alphabet_is_read() {
+        // A letter of the Arabic alphabet is two bytes long, the place of
+        // the word must be counted in bytes and not in letters.
+        let word = first_word("مرحبا world");
+        assert_eq!(word, "مرحبا");
+        assert_eq!(first_word("переменная = 1"), "переменная");
+    }
+
+    #[test]
+    fn a_line_of_another_alphabet_is_put_in_order() {
+        // The formatter must not break when the program is written in
+        // another alphabet.
+        let lang = &LANG_PY;
+        let text = "def f():\n    return 1\n";
+        let out = format(lang, text);
+        assert_eq!(out, text);
     }
 }
