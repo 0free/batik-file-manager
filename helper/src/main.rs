@@ -2639,31 +2639,29 @@ fn cmd_system() -> Result<String, String> {
 
 /// Copy text to the system clipboard using wl-copy or xclip.
 fn cmd_clipboard(text: &str) -> Result<String, String> {
-    if let Ok(mut child) = std::process::Command::new("wl-copy")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-    {
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        let status = child.wait();
-        if status.map(|s| s.success()).unwrap_or(false) {
-            return Ok("{\"ok\":true}".into());
-        }
-    }
-    if let Ok(mut child) = std::process::Command::new("xclip")
-        .arg("-selection")
-        .arg("clipboard")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-    {
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        let status = child.wait();
-        if status.map(|s| s.success()).unwrap_or(false) {
+    use std::io::Write;
+    use std::process::Stdio;
+    // The tools of the clipboard do not end by themselves: they stay alive
+    // so that the other programs can ask them for the text. They must not
+    // be waited for, a wait would never end and every later command of
+    // the helper would be stuck behind it. The text is handed over through
+    // the pipe, the end of the pipe tells the tool that it has all of it,
+    // and the tool goes on living for the rest of the desktop.
+    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy"]];
+    tools.push(vec!["xclip", "-selection", "clipboard"]);
+    for tool in &tools {
+        let mut command = Command::new(tool[0]);
+        command.args(&tool[1..]);
+        command.stdin(Stdio::piped());
+        command.stdout(Stdio::null());
+        command.stderr(Stdio::null());
+        if let Ok(mut child) = command.spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            // The pipe is gone with the writing end, the tool serves the
+            // text out of its own memory from now on. The helper leaves
+            // and the tool stays behind as a child of no one.
             return Ok("{\"ok\":true}".into());
         }
     }
