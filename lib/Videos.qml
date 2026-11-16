@@ -341,6 +341,9 @@ QtObject {
         // The place where the video stands is kept.
         videos.pausedAt = videos.position;
         videos.pendingStart = -1;
+        // A sound that is waiting to begin must not begin any more, the
+        // video stands still.
+        videos.pendingSound = -1;
         videos.stopping = true;
         if (videos.frameProc.running)
             videos.frameProc.running = false;
@@ -366,8 +369,9 @@ QtObject {
     function toggleMute() {
         videos.muted = !videos.muted;
         if (videos.muted) {
-            if (videos.audioProc.running)
-                videos.audioProc.running = false;
+            // The sound is ended, a sound that is waiting to begin must
+            // not begin any more either.
+            videos.stopSound();
         } else if (videos.playing) {
             videos.startSound(videos.position);
         }
