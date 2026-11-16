@@ -43,8 +43,6 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 0
                 Icon {
-                    width: 18
-                    height: 18
                     iconSize: 18
                     Layout.alignment: Qt.AlignVCenter
                     source: Icons.type("folder")
@@ -157,8 +155,10 @@ Item {
                     Layout.preferredWidth: 150
                     Layout.minimumWidth: 60
                     Layout.maximumWidth: 250
+                    Layout.preferredHeight: 6
+                    Layout.minimumHeight: 6
+                    Layout.maximumHeight: 6
                     Layout.alignment: Qt.AlignVCenter
-                    height: 6
                     radius: 3
                     color: Theme.border
                     Rectangle {
@@ -202,6 +202,8 @@ Item {
                     diskBox.tipVisible = false;
                 }
 
+                // The tip is put in the window, it is not in the layout.
+                // qmllint disable Quick.layout-positioning
                 Rectangle {
                     id: diskTip
                     parent: diskBox.Window && diskBox.Window.contentItem ? diskBox.Window.contentItem : diskBox
@@ -223,6 +225,7 @@ Item {
                         font.pixelSize: Config.statusBarFontSize
                     }
                 }
+                // qmllint enable Quick.layout-positioning
 
                 Timer {
                     id: diskTipTimer
