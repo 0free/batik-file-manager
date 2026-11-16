@@ -6,8 +6,11 @@ import "../lib"
     Item {
         id: bar
 
-        property string locationText: Fs.path
         property bool locationEditing: false
+        // The text that is written by hand while the path is edited. It is
+        // kept apart from the path of the folder, so that the path is
+        // always the one of the tab that is shown.
+        property string editText: ""
 
         // Auto-complete suggestions for typed paths.
         property var locationSuggestions: []
@@ -17,21 +20,22 @@ import "../lib"
         }
 
         function beginLocationEdit() {
-            locationText = Fs.path;
+            editText = Fs.path;
             locationSuggestions = [];
             locationEditing = true;
             // The field shows the path that is shown now.
-            locationInput.setValue(locationText);
+            locationInput.setValue(editText);
             Qt.callLater(function () { locationInput.focusInput(); });
         }
 
         function cancelLocationEdit() {
             locationEditing = false;
             locationSuggestions = [];
+            editText = "";
         }
 
         function acceptLocationEdit() {
-            var path = String(locationText || "").trim();
+            var path = String(editText || "").trim();
             if (path.length > 0)
                 Fs.navigate(path);
             cancelLocationEdit();
@@ -267,7 +271,7 @@ import "../lib"
         showClear: false
         visible: bar.locationEditing
         onEdited: (value) => {
-            bar.locationText = value;
+            bar.editText = value;
             bar.updateLocationSuggestions(value);
         }
         onAccepted: bar.acceptLocationEdit()
@@ -312,16 +316,25 @@ import "../lib"
         target: Fs
         function onLocationChanged() {
             if (!bar.locationEditing) {
-                bar.locationText = Fs.path;
                 // The field of the path is not bound to the path, it is
                 // filled by hand, otherwise a path that was written by
                 // hand would stay in the field for good.
-                locationInput.setValue(bar.locationText);
+                locationInput.setValue(Fs.path);
             }
             Qt.callLater(function () {
                 if (crumbs.count > 0)
                     crumbs.positionViewAtIndex(crumbs.count - 1, ListView.Contain);
             });
+        }
+    }
+
+    // Another tab is shown, the writing of a path is over: the field shows
+    // the path of the tab that is shown now and not the one of the tab
+    // that was left.
+    Connections {
+        target: Config
+        function onActiveTabIndexChanged() {
+            bar.cancelLocationEdit();
         }
     }
 
