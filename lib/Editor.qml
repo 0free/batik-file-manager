@@ -196,21 +196,35 @@ QtObject {
             ? String(editor.lines.get(index).text) : "";
         var list = editor.pieces[index] || [];
         if (list.length === 0)
-            return editor.escapeText(text);
+            return editor.keepSpaces(text);
         var out = "";
         var at = 0;
         for (var i = 0; i < list.length; i++) {
             var start = list[i][0];
             var len = list[i][1];
             if (start > at)
-                out += editor.escapeText(text.substring(at, start));
-            out += "<span style=\"color:" + editor.colourOf(list[i][2]) + "\">"
-                + editor.escapeText(text.substring(start, start + len)) + "</span>";
+                out += editor.keepSpaces(text.substring(at, start));
+            out += editor.colourSpan(list[i][2], text.substring(start, start + len));
             at = start + len;
         }
         if (at < text.length)
-            out += editor.escapeText(text.substring(at));
+            out += editor.keepSpaces(text.substring(at));
         return out;
+    }
+
+    // A piece of a line with the colour of its kind. The room of the piece
+    // is kept as it is, the reader of a text with colours gathers the spaces
+    // that stand next to each other.
+    function colourSpan(cls, text) {
+        return "<span style=\"color:" + editor.colourOf(cls)
+            + "; white-space: pre;\">" + editor.escapeText(text) + "</span>";
+    }
+
+    // The text that stands between the pieces of a line. It is put in a
+    // piece of its own that keeps the spaces, otherwise the room of the
+    // indentation of the line would be gathered into one space.
+    function keepSpaces(text) {
+        return "<span style=\"white-space: pre;\">" + editor.escapeText(text) + "</span>";
     }
 
     // The text without the marks of the colours.
