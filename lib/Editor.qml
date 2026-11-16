@@ -34,6 +34,9 @@ QtObject {
     // The line that is written and the place of the cursor in it.
     property int activeLine: -1
     property int caretColumn: 0
+    // The text of the line that is written when the line was taken. The text
+    // that the user writes is a step of the undo when the line is left.
+    property string activeBefore: ""
 
     // A line of the file was changed by the program itself. The field that
     // shows the line has to read the text again, it does not watch the
@@ -118,6 +121,7 @@ QtObject {
         editor.pieceVersion++;
         editor.activeLine = -1;
         editor.caretColumn = 0;
+        editor.activeBefore = "";
         editor.undoStack = [];
         editor.redoStack = [];
         editor.opened = false;
@@ -145,6 +149,7 @@ QtObject {
         editor.pieceVersion++;
         editor.activeLine = -1;
         editor.caretColumn = 0;
+        editor.activeBefore = "";
         editor.undoStack = [];
         editor.redoStack = [];
     }
@@ -286,6 +291,10 @@ QtObject {
         // line that takes the keyboard needs it.
         editor.caretColumn = column;
         editor.activeLine = index;
+        // The text that the line has now is the text it had when it took
+        // the keyboard, the text that the user writes is a step of the undo.
+        editor.activeBefore = index >= 0 && index < editor.lines.count
+            ? String(editor.lines.get(index).text) : "";
     }
 
     // The cursor is placed in the line.
@@ -298,6 +307,10 @@ QtObject {
         if (editor.activeLine < 0)
             return;
         var index = editor.activeLine;
+        // The text that the user wrote is a step of the undo.
+        var step = editor.stepOfTheLine(index);
+        if (step)
+            editor.pushUndo(step.at, step.before, step.after);
         editor.refreshPieces(index);
     }
 
@@ -432,8 +445,30 @@ QtObject {
         editor.redoStack = [];
     }
 
+    // The step of the text that the user wrote in the line that is written.
+    // The step is empty when the line has the text it had when it took the
+    // keyboard.
+    function stepOfTheLine(index) {
+        if (index < 0 || index >= editor.lines.count)
+            return null;
+        var text = String(editor.lines.get(index).text);
+        if (text === editor.activeBefore)
+            return null;
+        var step = { "at": index, "before": [editor.activeBefore], "after": [text] };
+        editor.activeBefore = text;
+        return step;
+    }
+
     // Take a step back.
     function undo() {
+        // The text that the user wrote in the line that is written is the
+        // first step that is taken back.
+        var step = editor.stepOfTheLine(editor.activeLine);
+        if (step) {
+            editor.redoStack.push(step);
+            editor.applyStep(step.at, step.after, step.before);
+            return;
+        }
         if (editor.undoStack.length === 0)
             return;
         var old = editor.undoStack.pop();
@@ -472,6 +507,9 @@ QtObject {
         editor.dirty = true;
         editor.activeLine = at;
         editor.caretColumn = 0;
+        // The text that the line has now is the text it had when it took
+        // the keyboard.
+        editor.activeBefore = texts.length > 0 ? String(texts[0]) : "";
         // The field that shows the line reads the text again.
         editor.lineUpdated(at);
         editor.lineTimer.restart();
