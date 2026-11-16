@@ -158,8 +158,21 @@ QtObject {
         var target = path;
         var token = ++listRequestToken;
         var useRecursive = searchText.trim().length > 0;
-        var recursiveArgs = useRecursive ? ["list-recursive", target, "5000"] : ["list", target];
-        Helper.exec(recursiveArgs, function (res) {
+        var query = searchText.trim();
+        // A text without the signs of a regular expression is matched in the
+        // helper while the tree is walked, so matches in the sub-folders are
+        // found however deep they lie and however many files the tree holds.
+        // A pattern with the signs of a regular expression can only be read
+        // in the interface, the tree is then taken as a plain list as before.
+        var literal = useRecursive && !/[\^$.|?*+(){}\[\]\\]/.test(query);
+        var args;
+        if (literal)
+            args = ["search", target, query, "5000"];
+        else if (useRecursive)
+            args = ["list-recursive", target, "5000"];
+        else
+            args = ["list", target];
+        Helper.exec(args, function (res) {
             if (token !== listRequestToken || target !== path)
                 return;
             loading = false;
@@ -175,13 +188,10 @@ QtObject {
                 applyFilter();
                 return;
             }
-            // Cap recursive results so a huge tree doesn't freeze the UI.
-            var fetched = res.entries || [];
-            if (useRecursive && fetched.length > 5000) {
-                fetched.length = 5000;
+            // Tell the user when the search had to stop early.
+            if (res.truncated)
                 notice(I18n.t("search.truncated", 5000));
-            }
-            entries = fetched;
+            entries = res.entries || [];
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || "";
             applyFilter();

@@ -793,6 +793,84 @@ fn cmd_thumb_clean(args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Search a directory tree for entries whose path, relative to the searched
+/// directory, contains the given text (compared without case). Only matches
+/// are collected, so a search stays small however big the tree is: the walk
+/// goes on until it has found `limit` matches or has seen every folder.
+/// Unreadable folders are skipped, symlinks are not followed.
+fn cmd_search(dir: &str, needle: &str, limit: usize) -> Result<String, String> {
+    let root = PathBuf::from(dir);
+    let md = fs::metadata(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", root.display()));
+    }
+    let lower = needle.to_lowercase();
+    let mut entries: Vec<Entry> = Vec::new();
+    let truncated = collect_matches(&root, &root, &lower, &mut entries, 0, limit);
+    let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"dir\":{},\"count\":{},\"truncated\":{},\"entries\":[{}]}}",
+        jstr(&root.to_string_lossy()),
+        entries.len(),
+        jbool(truncated),
+        body.join(",")
+    ))
+}
+
+/// Walk a directory tree and push every entry whose relative path contains
+/// `lower` into `entries`. Returns true when the walk had to stop because
+/// `limit` matches were reached. Symlinks are not followed (a link to an
+/// ancestor folder would walk in circles) and folders that cannot be read
+/// are left out instead of ending the whole search.
+fn collect_matches(
+    root: &Path,
+    dir: &Path,
+    lower: &str,
+    entries: &mut Vec<Entry>,
+    depth: u32,
+    limit: usize,
+) -> bool {
+    if depth > 256 || entries.len() >= limit {
+        return entries.len() >= limit;
+    }
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return false,
+    };
+    for item in rd {
+        if entries.len() >= limit {
+            return true;
+        }
+        let item = match item {
+            Ok(i) => i,
+            Err(_) => continue,
+        };
+        let path = item.path();
+        // The entry itself is inspected without following symlinks, so a
+        // link to a folder is listed but not walked into.
+        let is_real_dir = item
+            .file_type()
+            .map(|ft| ft.is_dir() && !ft.is_symlink())
+            .unwrap_or(false);
+        if let Ok(entry) = make_entry(&path) {
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .to_lowercase();
+            if relative.contains(lower) {
+                entries.push(entry);
+            }
+        }
+        if is_real_dir && entries.len() < limit {
+            if collect_matches(root, &path, lower, entries, depth + 1, limit) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// List a directory recursively, returning entries under the given directory.
 /// Each subdirectory is descended into, so the result contains every file and
 /// folder nested at any depth. Used for recursive search. `limit` bounds the
@@ -2621,6 +2699,14 @@ fn main() {
             } else {
                 let limit = rest.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(5000);
                 cmd_list_recursive(&rest[0], limit)
+            }
+        }
+        "search" => {
+            if rest.len() < 2 {
+                Err("search requires a directory and a text".into())
+            } else {
+                let limit = rest.get(2).and_then(|s| s.parse::<usize>().ok()).unwrap_or(5000);
+                cmd_search(&rest[0], &rest[1], limit)
             }
         }
         "stat" => {
