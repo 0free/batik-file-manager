@@ -187,6 +187,11 @@ QtObject {
 
     // The text of a line, ready to be shown with colours.
     function richText(index) {
+        // The number of the version of the pieces is read here. The pieces
+        // of a line are made again when the line is left, and the number is
+        // raised then. Without the number the text of the line would keep
+        // the colours of the text that was there before.
+        var _version = editor.pieceVersion;
         var text = index >= 0 && index < editor.lines.count
             ? String(editor.lines.get(index).text) : "";
         var list = editor.pieces[index] || [];
@@ -260,7 +265,10 @@ QtObject {
         Helper.exec(["text-tokens", editor.language, text, state], function (res) {
             if (!res || !res.ok)
                 return;
-            editor.pieces[index] = res.tokens || [];
+            // The helper gives the pieces of the line inside the list of the
+            // lines of a file, the line is the first one of them.
+            var list = res.tokens && res.tokens.length > 0 ? res.tokens[0] : [];
+            editor.pieces[index] = list;
             editor.pieceVersion++;
         });
     }
