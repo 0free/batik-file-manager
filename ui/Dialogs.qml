@@ -310,9 +310,18 @@ Item {
                     width: parent.width
                     height: 32
                     placeholder: I18n.t("dialog.archiveNamePlaceholder")
-                    text: dialogs.compressName
                     onTextChanged: dialogs.compressName = text
                     onAccepted: dialogs.acceptCompress()
+                }
+
+                // The name of the archive is filled by hand, so that the
+                // field keeps what the user types.
+                Connections {
+                    target: dialogs
+                    function onCompressNameChanged() {
+                        if (compressNameInput.text !== dialogs.compressName)
+                            compressNameInput.setValue(dialogs.compressName);
+                    }
                 }
 
                 Row {
@@ -359,7 +368,7 @@ Item {
                                 }
                             }
                             compressName = name + ext;
-                            compressNameInput.text = compressName;
+                            compressNameInput.setValue(compressName);
                         }
                     }
                 }
