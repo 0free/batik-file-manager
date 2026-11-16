@@ -25,6 +25,7 @@ mod editor;
 mod media;
 mod theme;
 mod video;
+mod ffmpeg;
 
 // ---------------------------------------------------------------- json utils
 
@@ -2478,7 +2479,7 @@ fn cmd_home() -> Result<String, String> {
 
 /// The last line that is not empty. The tools of the system say a lot, the
 /// last line is the one that tells what went wrong.
-fn last_line(text: &str) -> String {
+pub fn last_line(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
         let line = line.trim();
@@ -2532,15 +2533,44 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
     let category = categorize(&name, &ext, false);
 
     if category == "video" {
-        // ffmpegthumbnailer writes directly to the output path.
-        let result = Command::new("ffmpegthumbnailer")
-            .arg("-i").arg(file)
-            .arg("-o").arg(output)
-            .arg("-s").arg(size.to_string())
-            .arg("-q").arg("10")
-            .arg("-c").arg("png")
-            .output()
-            .map_err(|e| format!("ffmpegthumbnailer error: {}", e))?;
+        // ffmpegthumbnailer writes directly to the output path. When the
+        // tool does not run, one frame is taken with ffmpeg instead.
+        let tool = crate::ffmpeg::resolve("ffmpegthumbnailer");
+        let result = match tool {
+            Ok((program, _)) => Command::new(&program)
+                .arg("-i").arg(file)
+                .arg("-o").arg(output)
+                .arg("-s").arg(size.to_string())
+                .arg("-q").arg("10")
+                .arg("-c").arg("png")
+                .output()
+                .map_err(|e| format!("ffmpegthumbnailer error: {}", e))?,
+            Err(_) => {
+                let (program, _) = crate::ffmpeg::resolve("ffmpeg")?;
+                let take = |seek: &str| {
+                    Command::new(&program)
+                        .arg("-y")
+                        .arg("-ss").arg(seek)
+                        .arg("-i").arg(file)
+                        .arg("-frames:v").arg("1")
+                        .arg("-vf").arg(format!("scale={}:-1", size))
+                        .arg("-c:v").arg("png")
+                        .arg(output)
+                        .output()
+                };
+                let result = take("5")
+                    .or_else(|_| take("0"))
+                    .map_err(|e| format!("ffmpeg error: {}", e))?;
+                if !result.status.success() {
+                    return Err(format!(
+                        "thumbnail generation failed for {}: {}",
+                        file.display(),
+                        last_line(&String::from_utf8_lossy(&result.stderr))
+                    ));
+                }
+                result
+            }
+        };
         if !result.status.success() {
             return Err(format!(
                 "thumbnail generation failed for {}: {}",
@@ -2691,6 +2721,21 @@ fn main() {
                 Err("list requires a directory".into())
             } else {
                 cmd_list(&rest[0])
+            }
+        }
+        "ffmpeg-status" => Ok(ffmpeg::status_json()),
+        "ffmpeg-download" => {
+            if rest.is_empty() {
+                Err("ffmpeg-download requires a destination".into())
+            } else {
+                ffmpeg::download(&rest[0])
+            }
+        }
+        "ffmpeg-install" => {
+            if rest.is_empty() {
+                Err("ffmpeg-install requires the downloaded file".into())
+            } else {
+                ffmpeg::install(&rest[0])
             }
         }
         "list-recursive" => {

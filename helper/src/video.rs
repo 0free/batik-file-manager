@@ -32,8 +32,19 @@ const MAX_PICTURE: usize = 64 << 20;
 /// Start ffmpeg. The child dies with the helper, so that no decoder stays
 /// behind when the player is closed.
 fn spawn(args: &[String]) -> std::io::Result<Child> {
+    // The private copy of the helper is used when the system's ffmpeg does
+    // not run; when neither runs the error is told as an io error.
+    let (program, _) = match crate::ffmpeg::resolve("ffmpeg") {
+        Ok(found) => found,
+        Err(message) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                message,
+            ));
+        }
+    };
     unsafe {
-        Command::new("ffmpeg")
+        Command::new(&program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -186,6 +197,13 @@ fn file_rotation(root: &crate::J) -> i32 {
     turn
 }
 
+
+/// The program that reads the files of sound and video. The private copy of
+/// the helper is used when the system's ffprobe does not run.
+fn probe_command() -> Result<Command, String> {
+    let (program, _) = crate::ffmpeg::resolve("ffprobe")?;
+    Ok(Command::new(&program))
+}
 /// The length and the loudness of a file of sound.
 ///
 /// The helper can find the length of a few kinds of sound by itself, the
@@ -194,7 +212,7 @@ pub fn cmd_audio_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("audio-info requires a file".into());
     }
-    let output = Command::new("ffprobe")
+    let output = probe_command().map_err(|e| format!("ffprobe: {}", e))?
         .args([
             "-v",
             "error",
@@ -239,7 +257,7 @@ pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("video-info requires a file".into());
     }
-    let output = Command::new("ffprobe")
+    let output = probe_command().map_err(|e| format!("ffprobe: {}", e))?
         .args([
             "-v",
             "error",

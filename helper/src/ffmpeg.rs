@@ -1,0 +1,200 @@
+//! The ffmpeg tools that read the videos, tell their length and make their
+//! pictures.
+//!
+//! The tools of the system are used when they run. When the system's copy is
+//! broken (its libraries are missing) or it is not there at all, the app
+//! keeps a private copy in `~/.local/share/batik/ffmpeg`, which it can
+//! download itself. A private copy is always preferred, so that the videos
+//! keep playing when the system changes under them.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The address of the portable build that the app downloads. The build holds
+/// `ffmpeg`, `ffprobe` and more, needs no libraries and runs everywhere.
+pub const DOWNLOAD_URL: &str =
+    "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz";
+
+/// The folder of the private copy.
+pub fn dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if home.is_empty() {
+        return PathBuf::from(".local/share/batik/ffmpeg");
+    }
+    PathBuf::from(home)
+        .join(".local")
+        .join("share")
+        .join("batik")
+        .join("ffmpeg")
+}
+
+/// Test that a tool really runs. A copy whose libraries are missing only
+/// looks like a program until it is started: it is started, cannot be
+/// loaded and leaves at once with a failure. So both the start and the
+/// answer of the program have to be good.
+fn runs(program: &str) -> bool {
+    matches!(
+        Command::new(program).arg("-version").output(),
+        Ok(result) if result.status.success()
+    )
+}
+
+/// Find a tool. The private copy comes first, the system's copy after it.
+/// The answer holds the program to run and whether it is the private copy.
+/// When neither runs, the error says what is wrong with the system's copy.
+pub fn resolve(name: &str) -> Result<(String, bool), String> {
+    let local = dir().join(name);
+    if local.exists() {
+        if runs(&local.to_string_lossy()) {
+            return Ok((local.to_string_lossy().to_string(), true));
+        }
+        return Err(format!("the private copy of {} does not run", name));
+    }
+    if runs(name) {
+        return Ok((name.to_string(), false));
+    }
+    // The program could not be started: it is either not there or its
+    // libraries are missing. The two are told apart for the message.
+    match Command::new(name).arg("-version").output() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("no {} was found on this system", name))
+        }
+        Err(error) => Err(format!("the system's {} does not run: {}", name, error)),
+        Ok(result) => {
+            // It was started but left at once: the reason stands in its
+            // error output (a library that is missing, most of the time).
+            let reason = crate::last_line(&String::from_utf8_lossy(&result.stderr));
+            if reason.is_empty() {
+                Err(format!("the system's {} does not run", name))
+            } else {
+                Err(format!("the system's {} does not run: {}", name, reason))
+            }
+        }
+    }
+}
+
+/// What the state of the tools is. The interface asks for it before it
+/// opens a video, so that it can offer the download of a private copy when
+/// the system's tools do not work.
+pub fn status_json() -> String {
+    let local = dir().join("ffmpeg");
+    let local_ok = local.exists() && runs(&local.to_string_lossy());
+    let (state, error) = match Command::new("ffmpeg").arg("-version").output() {
+        Ok(result) if result.status.success() => ("ok", String::new()),
+        Ok(result) => (
+            "broken",
+            crate::last_line(&String::from_utf8_lossy(&result.stderr)),
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            ("missing", String::new())
+        }
+        Err(error) => ("broken", format!("{}", error)),
+    };
+    let error_json = crate::jstr(&error);
+    format!(
+        "{{\"ok\":true,\"system\":\"{}\",\"error\":{},\"local\":{},\"dir\":{}}}",
+        state,
+        error_json,
+        local_ok,
+        crate::jstr(&dir().to_string_lossy())
+    )
+}
+
+/// Download the portable build with the tools of the system (curl, the
+/// program that also brings the packages of the system). The file is big,
+/// so the interface runs this command in a process of its own.
+pub fn download(dest: &str) -> Result<String, String> {
+    let result = Command::new("curl")
+        .args(["-fL", "--retry", "2", "-o", dest])
+        .arg(DOWNLOAD_URL)
+        .output()
+        .map_err(|e| format!("curl error: {}", e))?;
+    if !result.status.success() || !fs::metadata(dest).is_ok() {
+        let why = crate::last_line(&String::from_utf8_lossy(&result.stderr));
+        return Err(if why.is_empty() {
+            "the download did not come through".to_string()
+        } else {
+            why
+        });
+    }
+    Ok(format!("{{\"ok\":true,\"path\":{}}}", crate::jstr(dest)))
+}
+
+/// Take the private copy out of the downloaded build: the archive is unpacked
+/// into a folder of its own, `ffmpeg` and `ffprobe` are taken out, made
+/// runnable and kept in the folder of the private copy. The rest is thrown
+/// away.
+pub fn install(tarball: &str) -> Result<String, String> {
+    let archive = PathBuf::from(tarball);
+    if !archive.exists() {
+        return Err(format!("{} is not there", tarball));
+    }
+    let room = dir();
+    let incoming = room.join("incoming");
+    let _ = fs::remove_dir_all(&incoming);
+    fs::create_dir_all(&incoming).map_err(|e| format!("{}: {}", incoming.display(), e))?;
+    let unpack = Command::new("tar")
+        .args(["-xJf", tarball, "-C"])
+        .arg(&incoming)
+        .output()
+        .map_err(|e| format!("tar error: {}", e))?;
+    if !unpack.status.success() {
+        let why = crate::last_line(&String::from_utf8_lossy(&unpack.stderr));
+        let _ = fs::remove_dir_all(&incoming);
+        return Err(if why.is_empty() {
+            "the build could not be unpacked".to_string()
+        } else {
+            why
+        });
+    }
+    // The build unpacks into a folder whose name holds the version, the
+    // tools are found by walking what came out.
+    let mut taken: Vec<PathBuf> = Vec::new();
+    walk_for_tools(&incoming, &mut taken);
+    let mut installed: Vec<String> = Vec::new();
+    for tool in taken {
+        let name = tool.file_name().unwrap_or_default().to_string_lossy();
+        let target = room.join(&*name);
+        fs::copy(&tool, &target).map_err(|e| format!("{}: {}", tool.display(), e))?;
+        // The program must be runnable for everyone.
+        let _ = fs::set_permissions(
+            &target,
+            fs::Permissions::from_mode(0o755),
+        );
+        installed.push(target.to_string_lossy().to_string());
+    }
+    let _ = fs::remove_dir_all(&incoming);
+    let _ = fs::remove_file(&archive);
+    if !installed.is_empty() && runs(&room.join("ffmpeg").to_string_lossy()) {
+        let list: Vec<String> = installed
+            .iter()
+            .map(|p| crate::jstr(p))
+            .collect();
+        Ok(format!(
+            "{{\"ok\":true,\"tools\":[{}],\"dir\":{}}}",
+            list.join(","),
+            crate::jstr(&room.to_string_lossy())
+        ))
+    } else {
+        Err("the private copy does not run after it was installed".to_string())
+    }
+}
+
+/// Collect every `ffmpeg` and `ffprobe` under the folder.
+fn walk_for_tools(dir: &PathBuf, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk_for_tools(&path, out);
+            } else {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if name == "ffmpeg" || name == "ffprobe" {
+                    out.push(path);
+                }
+            }
+        }
+    }
+}

@@ -103,6 +103,31 @@ QtObject {
     property real pendingSound: -1
     // The decoding is ended by the player itself.
     property bool stopping: false
+
+    // The tool that reads the videos: -1 not asked yet, 0 broken, 1 fine.
+    // When it is broken the player offers a private copy of it.
+    property int ffmpegState: -1
+    property string ffmpegError: ""
+    property bool askingDownload: false
+    property bool downloading: false
+    property var pendingOpen: null
+    property string downloadTarball: Fs.env("HOME") + "/.cache/batik/ffmpeg.tar.xz"
+    property string _downloadOut: ""
+    property string _downloadErr: ""
+
+    // The download runs in a process of its own: it takes minutes and must
+    // not hold up the other commands of the helper.
+    property Process downloadProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => videos._downloadOut += data;
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => videos._downloadErr += data;
+        }
+        onExited: (exitCode, exitStatus) => videos.downloadEnded(exitCode)
+    }
     // The time when the last picture came, in milliseconds.
     property real lastFrameTime: 0
     // The number of the times that the decoding did not go on and had to be
@@ -177,6 +202,83 @@ QtObject {
 
     // Play a video in the window of the player.
     function open(entry) {
+        if (!isVideo(entry))
+            return;
+        // The tool that reads the videos is asked for on every opening: the
+        // private copy can be gone and the system's tool can be brought
+        // back in order, and asking costs hardly anything. When it does not
+        // run on this system the player offers to bring a private copy of
+        // it onto the machine instead of failing darkly.
+        Helper.exec(["ffmpeg-status"], function (res) {
+            if (!res || !res.ok || res.system === "ok" || res.local) {
+                videos.ffmpegState = 1;
+                videos.openNow(entry);
+                return;
+            }
+            videos.ffmpegState = 0;
+            videos.ffmpegError = res.error ? String(res.error) : "";
+            videos.pendingOpen = entry;
+            // The window comes up and shows the offer.
+            videos.current = entry.path;
+            videos.entry = entry;
+            videos.title = Format.fileName(entry);
+            videos.duration = entry.duration > 0 ? entry.duration : 0;
+            videos.position = 0;
+            videos.pausedAt = 0;
+            videos.error = "";
+            videos.ready = true;
+            videos.playing = false;
+            videos.windowOpen = true;
+            videos.askingDownload = true;
+        });
+    }
+
+    // Bring a private ffmpeg onto the machine.
+    function acceptDownload() {
+        videos.askingDownload = false;
+        videos.downloading = true;
+        videos.error = I18n.t("ffmpeg.downloading");
+        videos._downloadOut = "";
+        videos._downloadErr = "";
+        videos.downloadProc.command = [Helper.binary, "ffmpeg-download", videos.downloadTarball];
+        videos.downloadProc.running = true;
+    }
+
+    // The offer is turned down.
+    function declineDownload() {
+        videos.askingDownload = false;
+        videos.pendingOpen = null;
+        videos.error = I18n.t("ffmpeg.broken");
+    }
+
+    // The download is done: the archive is unpacked and the video is
+    // opened again.
+    function downloadEnded(code) {
+        var res = null;
+        try {
+            res = JSON.parse(videos._downloadOut.trim());
+        } catch (e) {
+        }
+        if (code !== 0 || !res || !res.ok) {
+            videos.downloading = false;
+            videos.error = I18n.t("ffmpeg.failed");
+            return;
+        }
+        Helper.exec(["ffmpeg-install", videos.downloadTarball], function (res2) {
+            videos.downloading = false;
+            if (!res2 || !res2.ok) {
+                videos.error = I18n.t("ffmpeg.failed");
+                return;
+            }
+            videos.ffmpegState = 1;
+            var entry = videos.pendingOpen;
+            videos.pendingOpen = null;
+            if (entry)
+                videos.openNow(entry);
+        });
+    }
+
+    function openNow(entry) {
         if (!isVideo(entry))
             return;
         videos.stop();

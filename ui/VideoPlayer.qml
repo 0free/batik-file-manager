@@ -186,10 +186,65 @@ Rectangle {
             width: Math.max(40, parent.width - Theme.spacingLarge * 2)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            visible: Videos.errorText.length > 0
+            visible: Videos.errorText.length > 0 && !Videos.askingDownload && !Videos.downloading
             text: Videos.errorText.length > 0 ? Videos.errorText : I18n.t("videos.error")
             color: Theme.textDim
             font.pixelSize: Theme.fontSize
+        }
+
+        // The offer to bring a private copy of the tool that reads the
+        // videos onto the machine.
+        Rectangle {
+            anchors.centerIn: parent
+            visible: Videos.askingDownload || Videos.downloading
+            width: Math.min(parent.width - Theme.spacingLarge * 2, 460)
+            height: offerColumn.implicitHeight + Theme.spacingLarge * 2
+            color: Theme.bg
+            radius: Theme.radius
+            border.color: Theme.border
+
+            Column {
+                id: offerColumn
+                anchors.centerIn: parent
+                spacing: Theme.spacingLarge
+                width: parent.width - Theme.spacingLarge * 2
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    visible: !Videos.downloading
+                    text: I18n.t("ffmpeg.broken") + "\n\n" + I18n.t("ffmpeg.offer")
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSize
+                }
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    visible: Videos.downloading
+                    text: I18n.t("ffmpeg.downloading")
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSize
+                }
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: Theme.spacingLarge
+                    visible: !Videos.downloading
+
+                    AppButton {
+                        caption: I18n.t("ffmpeg.download")
+                        onClicked: Videos.acceptDownload()
+                    }
+
+                    AppButton {
+                        caption: I18n.t("ffmpeg.cancel")
+                        onClicked: Videos.declineDownload()
+                    }
+                }
+            }
         }
     }
 
