@@ -177,6 +177,11 @@ Item {
                 // The text is put in the field, the change of it is not the
                 // change of the file.
                 property bool loading: false
+                // The number of the version of the lines as it was when the
+                // field was filled. When the program has changed the line
+                // since then, the program has the newer text and the field
+                // must not write its own text into the line.
+                property int shownVersion: 0
 
                 x: coloured.x
                 width: coloured.width
@@ -198,6 +203,7 @@ Item {
                 function readText() {
                     if (row.index !== Editor.activeLine)
                         return;
+                    lineEdit.shownVersion = Editor.textVersion;
                     lineEdit.loading = true;
                     lineEdit.text = Editor.richText(row.index);
                     lineEdit.loading = false;
@@ -243,6 +249,11 @@ Item {
 
                 onTextChanged: {
                     if (lineEdit.loading)
+                        return;
+                    // The program has changed the line since the field was
+                    // filled. The program has the newer text, the field must
+                    // read it again and not write its own text into the line.
+                    if (Editor.textVersion !== lineEdit.shownVersion)
                         return;
                     Editor.setLineText(row.index, lineEdit.getText(0, lineEdit.length));
                 }

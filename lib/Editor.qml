@@ -38,6 +38,12 @@ QtObject {
     // that the user writes is a step of the undo when the line is left.
     property string activeBefore: ""
 
+    // The number of the version of the lines. It is raised every time the
+    // program changes a line, so that the field that shows the line knows
+    // that the line has changed and that it must not write the text it had
+    // into the line.
+    property int textVersion: 0
+
     // A line of the file was changed by the program itself. The field that
     // shows the line has to read the text again, it does not watch the
     // model.
@@ -119,6 +125,7 @@ QtObject {
         editor.pieces = [];
         editor.states = [];
         editor.pieceVersion++;
+        editor.textVersion++;
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
@@ -147,6 +154,7 @@ QtObject {
             editor.states.push(states[i] ? states[i] : 0);
         }
         editor.pieceVersion++;
+        editor.textVersion++;
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
@@ -269,6 +277,9 @@ QtObject {
     // setLineText(), the text that the program changes comes through here.
     function changeLineText(index, text) {
         editor.setLineText(index, text);
+        // The program has changed the line, the field that shows it must
+        // not write the text it had into the line.
+        editor.textVersion++;
         editor.lineUpdated(index);
         editor.lineTimer.restart();
     }
@@ -357,6 +368,7 @@ QtObject {
         editor.pieces.splice(index, 1, editor.pieces[index] || [], []);
         editor.states.splice(index, 1, editor.states[index] || 0, 0);
         editor.pieceVersion++;
+        editor.textVersion++;
         editor.dirty = true;
         // The cursor goes to the beginning of the new line.
         editor.activeLine = index + 1;
@@ -376,6 +388,7 @@ QtObject {
         editor.pieces.splice(index - 1, 2, editor.pieces[index - 1] || []);
         editor.states.splice(index - 1, 2, editor.states[index - 1] || 0);
         editor.pieceVersion++;
+        editor.textVersion++;
         editor.dirty = true;
         editor.activeLine = index - 1;
         editor.caretColumn = above.length;
@@ -504,6 +517,7 @@ QtObject {
             editor.states.splice(at + k, 0, 0);
         }
         editor.pieceVersion++;
+        editor.textVersion++;
         editor.dirty = true;
         editor.activeLine = at;
         editor.caretColumn = 0;
