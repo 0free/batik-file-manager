@@ -80,14 +80,20 @@ QtObject {
     function next() {
         if (images.length === 0)
             return;
-        goTo((index + 1 + images.length) % images.length);
+        // The image that is shown is not in the list any more, the first
+        // image of the list comes next.
+        var at = index < 0 ? 0 : (index + 1) % images.length;
+        goTo(at);
     }
 
     // The image before. At the beginning the list ends.
     function previous() {
         if (images.length === 0)
             return;
-        goTo((index - 1 + images.length) % images.length);
+        // The image that is shown is not in the list any more, the last
+        // image of the list comes before it.
+        var at = index < 0 ? images.length - 1 : (index - 1 + images.length) % images.length;
+        goTo(at);
     }
 
     // Close the viewer.
