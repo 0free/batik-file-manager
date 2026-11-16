@@ -35,6 +35,21 @@ QtObject {
     property int activeLine: -1
     property int caretColumn: 0
 
+    // A line of the file was changed by the program itself. The field that
+    // shows the line has to read the text again, it does not watch the
+    // model.
+    signal lineUpdated(int index)
+
+    // The number of the version of the lines. It is raised a moment after
+    // the program has changed a line, when the view has settled, so that
+    // the field of the line is there to read the text.
+    property int lineVersion: 0
+
+    property Timer lineTimer: Timer {
+        interval: 60
+        onTriggered: editor.lineVersion++;
+    }
+
     // The steps that can be taken back.
     property var undoStack: []
     property var redoStack: []
@@ -244,6 +259,22 @@ QtObject {
         editor.dirty = true;
     }
 
+    // Set the text of a line and tell the field that shows it that the text
+    // has changed. The text that the user writes comes through
+    // setLineText(), the text that the program changes comes through here.
+    function changeLineText(index, text) {
+        editor.setLineText(index, text);
+        editor.lineUpdated(index);
+        editor.lineTimer.restart();
+    }
+
+    // The text of a line.
+    function lineText(index) {
+        if (index < 0 || index >= editor.lines.count)
+            return "";
+        return String(editor.lines.get(index).text);
+    }
+
     // The line that is written takes the keyboard.
     function setActiveLine(index, column) {
         if (index === editor.activeLine) {
@@ -284,6 +315,9 @@ QtObject {
             var list = res.tokens && res.tokens.length > 0 ? res.tokens[0] : [];
             editor.pieces[index] = list;
             editor.pieceVersion++;
+            // The field that shows the line holds the text with the colours
+            // of the pieces, it has to read it again.
+            editor.lineUpdated(index);
         });
     }
 
@@ -334,7 +368,7 @@ QtObject {
         editor.caretColumn = above.length;
     }
 
-    // The line is moved to the right.
+    // The line is moved to the right or to the left.
     function indentLine() {
         var index = editor.activeLine;
         if (index < 0 || index >= editor.lines.count)
@@ -344,13 +378,23 @@ QtObject {
         var spaces = 0;
         while (spaces < text.length && text.charAt(spaces) === " ")
             spaces++;
+        var next;
         if (spaces >= room) {
-            editor.setLineText(index, text.substring(0, spaces - room) + text.substring(spaces));
+            // The line goes to the left.
+            next = text.substring(0, spaces - room) + text.substring(spaces);
+            editor.caretColumn = Math.max(0, editor.caretColumn - room);
         } else {
-            editor.setLineText(index, text.substring(0, spaces) + " ".repeat(room - spaces)
-                + text.substring(spaces));
+            // The line goes to the right.
+            next = text.substring(0, spaces) + " ".repeat(room - spaces)
+                + text.substring(spaces);
+            editor.caretColumn = Math.min(text.length + room, editor.caretColumn + room);
         }
-        editor.caretColumn = Math.min(text.length + room, editor.caretColumn + room);
+        // The place of the cursor is known before the text changes, the
+        // field that shows the line needs it.
+        editor.changeLineText(index, next);
+        // The colours of the line are made again, the room of the
+        // indentation has moved the pieces.
+        editor.refreshPieces(index);
         editor.dirty = true;
     }
 
@@ -392,9 +436,9 @@ QtObject {
     function undo() {
         if (editor.undoStack.length === 0)
             return;
-        var step = editor.undoStack.pop();
-        editor.redoStack.push(step);
-        editor.applyStep(step.at, step.after, step.before);
+        var old = editor.undoStack.pop();
+        editor.redoStack.push(old);
+        editor.applyStep(old.at, old.after, old.before);
     }
 
     // Take a step forward.
@@ -408,10 +452,16 @@ QtObject {
 
     // The lines of a step are put in place.
     function applyStep(at, remove, texts) {
-        for (var i = 0; i < remove.length; i++)
-            editor.lines.remove(at);
-        for (var j = 0; j < texts.length; j++)
-            editor.lines.insert(at + j, { "text": texts[j] });
+        if (remove.length === texts.length) {
+            // The lines stay where they are, the view does not move them.
+            for (var s = 0; s < texts.length; s++)
+                editor.lines.setProperty(at + s, "text", texts[s]);
+        } else {
+            for (var i = 0; i < remove.length; i++)
+                editor.lines.remove(at);
+            for (var j = 0; j < texts.length; j++)
+                editor.lines.insert(at + j, { "text": texts[j] });
+        }
         editor.pieces.splice(at, remove.length);
         editor.states.splice(at, remove.length);
         for (var k = 0; k < texts.length; k++) {
@@ -422,6 +472,9 @@ QtObject {
         editor.dirty = true;
         editor.activeLine = at;
         editor.caretColumn = 0;
+        // The field that shows the line reads the text again.
+        editor.lineUpdated(at);
+        editor.lineTimer.restart();
         editor.refreshPieces(at);
         if (texts.length > 1)
             editor.refreshPieces(at + 1);

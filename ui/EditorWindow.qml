@@ -194,13 +194,21 @@ Item {
 
                 // The line takes the keyboard and shows the colours of its
                 // pieces.
-                function takeOver() {
-                    if (Editor.activeLine !== row.index)
+                // The field reads the text of the line again.
+                function readText() {
+                    if (row.index !== Editor.activeLine)
                         return;
                     lineEdit.loading = true;
                     lineEdit.text = Editor.richText(row.index);
                     lineEdit.loading = false;
                     lineEdit.cursorPosition = Math.min(Editor.caretColumn, lineEdit.length);
+                }
+
+                // The line takes the keyboard.
+                function takeOver() {
+                    if (Editor.activeLine !== row.index)
+                        return;
+                    lineEdit.readText();
                     lineEdit.forceActiveFocus();
                 }
 
@@ -210,6 +218,26 @@ Item {
                     target: Editor
                     function onActiveLineChanged() {
                         lineEdit.takeOver();
+                    }
+                }
+
+                // The program has changed the text of the line, the field
+                // reads it again.
+                Connections {
+                    target: Editor
+                    function onLineUpdated(index) {
+                        if (index !== row.index)
+                            return;
+                        lineEdit.readText();
+                    }
+                }
+
+                // The program has changed the line and the view has settled,
+                // the field reads the text again.
+                Connections {
+                    target: Editor
+                    function onLineVersionChanged() {
+                        lineEdit.readText();
                     }
                 }
 
@@ -248,6 +276,21 @@ Item {
                         return;
                     }
                 }
+            }
+
+            // The row of the line can be given to another line, the field
+            // has to read the text of the line it shows now.
+            onIndexChanged: lineEdit.takeOver()
+
+            // The program has changed the text of the line, the field reads
+            // it again. When the text is the text of the field, the user
+            // has written it and the field is in step with the line.
+            onTextChanged: {
+                if (row.index !== Editor.activeLine)
+                    return;
+                if (lineEdit.getText(0, lineEdit.length) === Editor.lineText(row.index))
+                    return;
+                lineEdit.readText();
             }
 
             // The click on a line puts the cursor in it.
