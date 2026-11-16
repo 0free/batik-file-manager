@@ -20,6 +20,20 @@ Item {
     property bool collapsed: false
     property bool boxOpen: false
 
+    // The strip is only shown when the user has put it in this place.
+    property bool wanted: true
+    // The window is not used any more, the buttons go away.
+    property bool away: false
+
+    // The buttons fade away, and the room of the strip goes with them.
+    visible: wanted && (!away || opacity > 0.01)
+    opacity: away ? 0 : 1
+    Behavior on opacity {
+        NumberAnimation {
+            duration: 160
+        }
+    }
+
     readonly property int itemSize: Theme.toolbarIconSize
     readonly property int gap: Config.toolbarSpacing
     // The number of columns of the box.

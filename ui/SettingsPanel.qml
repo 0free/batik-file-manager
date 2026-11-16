@@ -668,6 +668,17 @@ Rectangle {
 
             AppSwitch {
                 width: body.width
+                label: I18n.t("settings.toolbarAutoHide")
+                checked: Config.toolbarAutoHide
+                onToggled: (v) => {
+                    Config.toolbarAutoHide = v;
+                    if (!v)
+                        Config.toolbarAway = false;
+                }
+            }
+
+            AppSwitch {
+                width: body.width
                 label: I18n.t("settings.flowColumns")
                 checked: Config.flowColumns
                 onToggled: (v) => Config.flowColumns = v

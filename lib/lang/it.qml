@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "Informazioni",
         "settings.resetButtons": "Ripristina i valori predefiniti",
         "settings.toolbarPosition": "Pulsanti della barra",
+        "settings.toolbarAutoHide": "Nascondili quando la finestra non viene usata",
         "settings.toolbarAboveLocationBar": "Sopra la barra posizione",
         "settings.toolbarBesidePlaces": "Accanto ai luoghi",
         "settings.toolbarBesideView": "Accanto alla vista",

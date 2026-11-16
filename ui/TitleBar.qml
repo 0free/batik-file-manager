@@ -67,7 +67,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
         width: contentWidth
-        visible: Config.toolbarPosition === "titlebar" || Config.toolbarPosition === "box"
+        wanted: Config.toolbarPosition === "titlebar" || Config.toolbarPosition === "box"
+        away: Config.toolbarAway
         collapsed: Config.toolbarPosition === "box"
     }
 

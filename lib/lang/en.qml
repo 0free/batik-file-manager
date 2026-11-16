@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "About",
         "settings.resetButtons": "Reset to defaults",
         "settings.toolbarPosition": "Buttons of the strip",
+        "settings.toolbarAutoHide": "Hide them when the window is not used",
         "settings.toolbarAboveLocationBar": "Above the location bar",
         "settings.toolbarBesidePlaces": "Beside the places",
         "settings.toolbarBesideView": "Beside the view",

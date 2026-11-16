@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "حول",
         "settings.resetButtons": "استعادة الإعدادات الافتراضية",
         "settings.toolbarPosition": "أزرار الشريط",
+        "settings.toolbarAutoHide": "إخفاءها عندما لا تكون النافذة مستخدمة",
         "settings.toolbarAboveLocationBar": "فوق شريط الموقع",
         "settings.toolbarBesidePlaces": "بجانب الأماكن",
         "settings.toolbarBesideView": "بجانب العرض",

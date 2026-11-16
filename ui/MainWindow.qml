@@ -33,6 +33,10 @@ FloatingWindow {
 
     readonly property bool settingsShown: settings.shown
 
+    // The window has been in use, so the strip of icons may go away when the
+    // window loses the focus.
+    property bool windowUsed: false
+
     function requestClose() {
         window.visible = false;
     }
@@ -573,7 +577,8 @@ FloatingWindow {
             id: aboveLocationBarToolbar
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.toolbarSize
-            visible: Config.toolbarPosition === "aboveLocationBar"
+            wanted: Config.toolbarPosition === "aboveLocationBar"
+            away: Config.toolbarAway
         }
 
         RowLayout {
@@ -587,7 +592,8 @@ FloatingWindow {
             Toolbar {
                 id: sideToolbar
                 vertical: true
-                visible: Config.toolbarPosition === "sidebar"
+                wanted: Config.toolbarPosition === "sidebar"
+                away: Config.toolbarAway
                 Layout.preferredWidth: visible ? sideToolbar.contentWidth : 0
                 Layout.fillHeight: true
                 Layout.leftMargin: visible && I18n.rtl ? Theme.spacingSmall : 0
@@ -633,7 +639,8 @@ FloatingWindow {
             Toolbar {
                 id: rightViewToolbar
                 vertical: true
-                visible: Config.toolbarPosition === "rightView"
+                wanted: Config.toolbarPosition === "rightView"
+                away: Config.toolbarAway
                 Layout.preferredWidth: visible ? rightViewToolbar.contentWidth : 0
                 Layout.fillHeight: true
                 Layout.leftMargin: visible && !I18n.rtl ? Theme.spacingSmall : 0
@@ -646,7 +653,8 @@ FloatingWindow {
             id: aboveStatusBarToolbar
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.toolbarSize
-            visible: Config.toolbarPosition === "aboveStatusBar"
+            wanted: Config.toolbarPosition === "aboveStatusBar"
+            away: Config.toolbarAway
         }
 
         StatusBar {
@@ -654,6 +662,33 @@ FloatingWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: Config.statusBarHeight
             visible: Config.showStatusBar
+        }
+    }
+
+    // The strip of icons goes away when the window is not used any more. It
+    // waits a moment first, so that a short trip to another window does not
+    // take the buttons away.
+    Timer {
+        id: toolbarTimer
+        interval: 2000
+        repeat: false
+        onTriggered: Config.toolbarAway = true
+    }
+
+    Connections {
+        target: titleBar.Window
+        function onActiveChanged() {
+            if (!titleBar.Window)
+                return;
+            if (titleBar.Window.active) {
+                // The window is used again, the buttons come back.
+                toolbarTimer.stop();
+                Config.toolbarAway = false;
+                window.windowUsed = true;
+            } else if (Config.toolbarAutoHide && window.windowUsed) {
+                // The window has been in use, it may go out of the focus now.
+                toolbarTimer.restart();
+            }
         }
     }
 

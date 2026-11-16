@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "О программе",
         "settings.resetButtons": "Сбросить к значениям по умолчанию",
         "settings.toolbarPosition": "Кнопки панели",
+        "settings.toolbarAutoHide": "Скрывать их, когда окно не используется",
         "settings.toolbarAboveLocationBar": "Над панелью場所",
         "settings.toolbarBesidePlaces": "Рядом с местами",
         "settings.toolbarBesideView": "Рядом с видом",

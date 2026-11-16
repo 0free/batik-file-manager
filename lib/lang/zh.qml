@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "关于",
         "settings.resetButtons": "恢复默认设置",
         "settings.toolbarPosition": "工具栏按钮",
+        "settings.toolbarAutoHide": "窗口未使用时隐藏它们",
         "settings.toolbarAboveLocationBar": "位置栏上方",
         "settings.toolbarBesidePlaces": "在位置栏旁",
         "settings.toolbarBesideView": "在视图旁",

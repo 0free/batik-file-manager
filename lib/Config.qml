@@ -253,6 +253,11 @@ QtObject {
     // the places, "rightView" a vertical line beside the view,
     // "aboveStatusBar" above the status bar, "box" gathers them under one button.
     property string toolbarPosition: "box"
+    // The buttons of the strip hide themselves when the window is not used
+    // any more.
+    property bool toolbarAutoHide: true
+    // The strip is away now, the window has lost the focus.
+    property bool toolbarAway: false
 
     // The keys of the actions, the user can change them in the settings.
     property var shortcuts: {}
@@ -835,6 +840,7 @@ QtObject {
             "toolbarOrder": toolbarOrder,
             "toolbarHidden": toolbarHidden,
             "toolbarPosition": toolbarPosition,
+            "toolbarAutoHide": toolbarAutoHide,
             "lastPath": lastPath,
             "language": language,
             "timeFormat": timeFormat,
@@ -1009,6 +1015,7 @@ QtObject {
         // Migrate old "titlebar" value to "aboveLocationBar".
         if (toolbarPosition === "titlebar")
             toolbarPosition = "aboveLocationBar";
+        toolbarAutoHide = data["toolbarAutoHide"] !== undefined ? !!data["toolbarAutoHide"] : toolbarAutoHide;
         lastPath = data["lastPath"] !== undefined ? data["lastPath"] : lastPath;
         language = data["language"] !== undefined ? data["language"] : language;
         timeFormat = data["timeFormat"] !== undefined ? data["timeFormat"] : timeFormat;

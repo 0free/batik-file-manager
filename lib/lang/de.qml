@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "Über",
         "settings.resetButtons": "Auf Standard zurücksetzen",
         "settings.toolbarPosition": "Schaltflächen der Leiste",
+        "settings.toolbarAutoHide": "Ausblenden, wenn das Fenster nicht benutzt wird",
         "settings.toolbarAboveLocationBar": "Über der Adressleiste",
         "settings.toolbarBesidePlaces": "Neben den Orten",
         "settings.toolbarBesideView": "Neben der Ansicht",

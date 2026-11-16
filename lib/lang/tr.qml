@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "Hakkında",
         "settings.resetButtons": "Varsayılan değerleri geri yükle",
         "settings.toolbarPosition": "Çubuk düğmeleri",
+        "settings.toolbarAutoHide": "Pencere kullanılmadığında gizle",
         "settings.toolbarAboveLocationBar": "Konum çubuğunun üzerinde",
         "settings.toolbarBesidePlaces": "Yerlerin yanında",
         "settings.toolbarBesideView": "Görünümün yanında",

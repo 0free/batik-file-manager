@@ -66,6 +66,7 @@ QtObject {
         "settings.about": "Sobre",
         "settings.resetButtons": "Restaurar os padrões",
         "settings.toolbarPosition": "Botões da barra",
+        "settings.toolbarAutoHide": "Ocultá-los quando a janela não está a ser usada",
         "settings.toolbarAboveLocationBar": "Acima da barra de localização",
         "settings.toolbarBesidePlaces": "Ao lado dos lugares",
         "settings.toolbarBesideView": "Ao lado da vista",
