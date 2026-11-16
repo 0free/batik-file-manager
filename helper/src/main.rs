@@ -1319,186 +1319,455 @@ fn cmd_trash(target: &str) -> Result<String, String> {
     ))
 }
 
-/// Compress a path to an archive. Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z.
-fn cmd_compress(path: &str, format: &str, dest: &str) -> Result<String, String> {
-    let src = PathBuf::from(path);
-    if !entry_exists(&src) {
-        return Err(format!("{} does not exist", path));
-    }
-    let out = PathBuf::from(dest);
-    let parent = out.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+// ---------------------------------------------------------- archives
 
-    let valid = matches!(format, "zip" | "tar" | "tar.gz" | "tgz" | "tar.bz2" | "tbz2" | "tar.xz" | "txz" | "7z");
-    if !valid {
+/// The name of a file without the folder that holds it.
+fn base_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string())
+}
+
+/// The folder that holds a file. The root of the computer is "." then.
+fn parent_dir(path: &Path) -> PathBuf {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// The name a file has in an archive. A name that begins with a dash is
+/// hidden behind "./", so that the tool does not read it as an order.
+fn member_name(name: &str) -> String {
+    if name.starts_with('-') {
+        format!("./{}", name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// The name of a file for a tool of the system. A name that begins with a
+/// dash is hidden behind "./", so that the tool does not read it as an
+/// order.
+fn tool_path(path: &Path) -> String {
+    let name = path.to_string_lossy().to_string();
+    if name.starts_with('-') {
+        format!("./{}", name)
+    } else {
+        name
+    }
+}
+
+/// Is a tool of the system installed?
+fn tool_exists(name: &str) -> bool {
+    Command::new(name)
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok()
+}
+
+/// Run a tool of the system and tell what it said when it fails.
+fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
+    let output = command
+        .output()
+        .map_err(|e| format!("{} is not available: {}", what, e))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let message = last_line(&String::from_utf8_lossy(&output.stderr));
+    if message.is_empty() {
+        Err(format!("{} failed", what))
+    } else {
+        Err(format!("{} failed: {}", what, message))
+    }
+}
+
+/// The kind of an archive, told by the name of the file.
+fn archive_kind(path: &Path) -> &'static str {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        "tar.gz"
+    } else if name.ends_with(".tar.bz2") || name.ends_with(".tbz2") {
+        "tar.bz2"
+    } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
+        "tar.xz"
+    } else if name.ends_with(".tar") {
+        "tar"
+    } else if name.ends_with(".zip") {
+        "zip"
+    } else if name.ends_with(".gz") {
+        "gz"
+    } else if name.ends_with(".bz2") {
+        "bz2"
+    } else if name.ends_with(".xz") {
+        "xz"
+    } else if name.ends_with(".7z") {
+        "7z"
+    } else {
+        "other"
+    }
+}
+
+/// The files that are packed, gathered by the folder that holds them.
+fn group_by_parent(sources: &[(PathBuf, PathBuf, String)]) -> Vec<(PathBuf, Vec<String>)> {
+    let mut groups: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    for (_, dir, base) in sources {
+        let mut found = false;
+        for (d, names) in groups.iter_mut() {
+            if d == dir {
+                names.push(base.clone());
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            groups.push((dir.clone(), vec![base.clone()]));
+        }
+    }
+    groups
+}
+
+/// Pack the given files into an archive.
+/// Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z.
+/// The files keep their names in the archive, not the whole path of the
+/// place where they live.
+fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("compress requires at least one path".into());
+    }
+    if !matches!(
+        format,
+        "zip" | "tar" | "tar.gz" | "tar.bz2" | "tar.xz" | "7z"
+    ) {
         return Err(format!("unsupported format: {}", format));
     }
-
-    let status = match format {
-        "zip" => {
-            let mut child = Command::new("zip")
-                .arg("-r")
-                .arg(&out)
-                .arg(&src)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| format!("zip not available: {}", e))?;
-            child.wait().map_err(|e| format!("zip failed: {}", e))?
+    // The files that are packed, with the name they have in the archive.
+    let mut sources: Vec<(PathBuf, PathBuf, String)> = Vec::new();
+    for path in paths {
+        let full = PathBuf::from(path);
+        if !entry_exists(&full) {
+            return Err(format!("{} does not exist", path));
         }
-        "tar" | "tar.gz" | "tgz" | "tar.bz2" | "tbz2" | "tar.xz" | "txz" => {
-            let mut args = vec!["-cf".to_string(), out.to_string_lossy().to_string()];
-            if format.ends_with(".gz") || format == "tgz" {
-                args[0] = "-czf".to_string();
-            } else if format.ends_with(".bz2") || format == "tbz2" {
-                args[0] = "-cjf".to_string();
-            } else if format.ends_with(".xz") || format == "txz" {
-                args[0] = "-cJf".to_string();
+        let base = base_name(&full);
+        if base.is_empty() {
+            return Err(format!("{} has no name", path));
+        }
+        sources.push((full.clone(), parent_dir(&full), base));
+    }
+    let out = PathBuf::from(dest);
+    // The archive may not lie inside a folder that is packed, it would pack
+    // itself.
+    for (full, _, _) in &sources {
+        if full.is_dir() && out.starts_with(full) {
+            return Err("the archive cannot be written inside the folder that is packed".into());
+        }
+    }
+    let parent = parent_dir(&out);
+    fs::create_dir_all(&parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    // The tool of the system is told the whole path of the archive, it
+    // stands in a folder of its own.
+    let out_path = if out.is_absolute() {
+        out.clone()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(&out)
+    };
+    let out_name = out_path.to_string_lossy().to_string();
+    // An archive that is there already holds the files of the last time,
+    // it is made new.
+    let _ = fs::remove_file(&out_path);
+
+    match format {
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let flag = match format {
+                "tar" => "-cf",
+                "tar.gz" => "-czf",
+                "tar.bz2" => "-cjf",
+                _ => "-cJf",
+            };
+            // Every file is packed from the folder that holds it, so that
+            // the archive holds the name of the file and not the whole path
+            // of the place where it lives.
+            let mut args: Vec<String> = vec![flag.to_string(), out_name.clone()];
+            for (_, dir, base) in &sources {
+                args.push("-C".to_string());
+                args.push(dir.to_string_lossy().to_string());
+                args.push(member_name(base));
             }
-            args.push("--".to_string());
-            args.push(src.to_string_lossy().to_string());
-            let mut child = Command::new("tar")
-                .args(&args)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| format!("tar not available: {}", e))?;
-            child.wait().map_err(|e| format!("tar failed: {}", e))?
+            run_tool(Command::new("tar").args(&args), "tar")?;
+        }
+        "zip" => {
+            let groups = group_by_parent(&sources);
+            if tool_exists("zip") {
+                for (dir, names) in groups {
+                    let mut command = Command::new("zip");
+                    command.arg("-r").arg(&out_name);
+                    for name in &names {
+                        command.arg(member_name(name));
+                    }
+                    command.current_dir(&dir);
+                    run_tool(&mut command, "zip")?;
+                }
+            } else if tool_exists("7z") {
+                // The tool that makes the archives of zip is not installed,
+                // the other tool of the system can make them too.
+                for (dir, names) in groups {
+                    let mut command = Command::new("7z");
+                    command.arg("a").arg("-tzip").arg(&out_name);
+                    for name in &names {
+                        command.arg(member_name(name));
+                    }
+                    command.current_dir(&dir);
+                    run_tool(&mut command, "7z")?;
+                }
+            } else {
+                return Err(
+                    "neither zip nor 7z is installed, the archive cannot be made".into(),
+                );
+            }
         }
         "7z" => {
-            let mut child = Command::new("7z")
-                .arg("a")
-                .arg(&out)
-                .arg(&src)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| format!("7z not available: {}", e))?;
-            child.wait().map_err(|e| format!("7z failed: {}", e))?
+            for (dir, names) in group_by_parent(&sources) {
+                let mut command = Command::new("7z");
+                command.arg("a").arg("-t7z").arg(&out_name);
+                for name in &names {
+                    command.arg(member_name(name));
+                }
+                command.current_dir(&dir);
+                run_tool(&mut command, "7z")?;
+            }
         }
         _ => unreachable!(),
-    };
-    if !status.success() {
-        return Err(format!("compress failed with exit code {:?}", status.code()));
+    }
+
+    if !entry_exists(&out_path) {
+        return Err(format!("the archive {} was not made", out_path.display()));
     }
     Ok(format!(
-        "{{\"ok\":true,\"path\":{},\"archive\":{}}}",
-        jstr(path),
-        jstr(&out.to_string_lossy())
+        "{{\"ok\":true,\"archive\":{},\"files\":{}}}",
+        jstr(&out_name),
+        sources.len()
     ))
 }
 
-/// Extract an archive "here" (into its parent directory).
+/// The names of the files that are in an archive.
+fn list_archive(archive: &Path, kind: &str) -> Result<Vec<String>, String> {
+    let output = match kind {
+        "zip" => Command::new("unzip")
+            .arg("-Z1")
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("unzip is not available: {}", e))?,
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let flag = match kind {
+                "tar" => "-tf",
+                "tar.gz" => "-tzf",
+                "tar.bz2" => "-tjf",
+                _ => "-tJf",
+            };
+            Command::new("tar")
+                .arg(flag)
+                .arg(tool_path(archive))
+                .output()
+                .map_err(|e| format!("tar is not available: {}", e))?
+        }
+        _ => {
+            if !tool_exists("7z") {
+                return Err(format!("unsupported archive format: {}", kind));
+            }
+            Command::new("7z")
+                .arg("l")
+                .arg("-slt")
+                .arg(tool_path(archive))
+                .output()
+                .map_err(|e| format!("7z is not available: {}", e))?
+        }
+    };
+    if !output.status.success() {
+        let message = last_line(&String::from_utf8_lossy(&output.stderr));
+        if message.is_empty() {
+            return Err("the archive cannot be read".into());
+        }
+        return Err(format!("the archive cannot be read: {}", message));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut entries: Vec<String> = Vec::new();
+    if kind == "zip" || kind.starts_with("tar") {
+        for line in text.lines() {
+            let line = line.trim();
+            if !line.is_empty() {
+                entries.push(line.to_string());
+            }
+        }
+    } else {
+        // The tool of the system tells the name of the archive itself
+        // first, the files come after the line of dashes.
+        let mut in_files = false;
+        for line in text.lines() {
+            if line.starts_with("----------") {
+                in_files = true;
+                continue;
+            }
+            if !in_files {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("Path = ") {
+                let name = rest.trim();
+                if !name.is_empty() {
+                    entries.push(name.to_string());
+                }
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// Does the name of a file in an archive leave the place it is unpacked in?
+fn entry_leaves_place(entry: &str) -> bool {
+    // A name that begins with a slash is a path of the whole computer.
+    if entry.starts_with('/') {
+        return true;
+    }
+    // A name that climbs up leaves the place as well.
+    if entry.split('/').any(|part| part == "..") {
+        return true;
+    }
+    entry.trim_start_matches("./").starts_with('/')
+}
+
+/// Unpack a file that is only compressed, and not an archive of many files.
+fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, String> {
+    let tool = match kind {
+        "gz" => "gzip",
+        "bz2" => "bzip2",
+        _ => "xz",
+    };
+    let output = Command::new(tool)
+        .arg("-dc")
+        .arg(tool_path(archive))
+        .output()
+        .map_err(|e| format!("{} is not available: {}", tool, e))?;
+    if !output.status.success() {
+        let message = last_line(&String::from_utf8_lossy(&output.stderr));
+        if message.is_empty() {
+            return Err(format!("{} failed", tool));
+        }
+        return Err(format!("{} failed: {}", tool, message));
+    }
+    // The name of the file is the name of the archive without its ending.
+    let mut name = base_name(archive);
+    if let Some((head, _)) = name.rsplit_once('.') {
+        name = head.to_string();
+    }
+    if name.is_empty() {
+        name = "extracted".to_string();
+    }
+    let target = dest.join(&name);
+    fs::write(&target, &output.stdout).map_err(|e| format!("{}: {}", target.display(), e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":1}}",
+        jstr(&archive.to_string_lossy()),
+        jstr(&target.to_string_lossy())
+    ))
+}
+
+/// Unpack an archive into a folder.
+fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(format!("{} does not exist", path));
+    }
+    let kind = archive_kind(&archive);
+    let dest_dir = PathBuf::from(dest);
+    fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {}", dest_dir.display(), e))?;
+
+    // A file that is only compressed and not an archive of many files.
+    if matches!(kind, "gz" | "bz2" | "xz") {
+        return extract_one_file(&archive, kind, &dest_dir);
+    }
+
+    // The names of the files are read before anything is written, a file
+    // that leaves the place must not be unpacked.
+    let entries = list_archive(&archive, kind)?;
+    for entry in &entries {
+        if entry_leaves_place(entry) {
+            return Err(format!(
+                "the archive holds a name that leaves the place: {}",
+                entry
+            ));
+        }
+    }
+
+    match kind {
+        "zip" => {
+            run_tool(
+                Command::new("unzip")
+                    .arg("-o")
+                    .arg(tool_path(&archive))
+                    .arg("-d")
+                    .arg(&dest_dir),
+                "unzip",
+            )?;
+        }
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let flag = match kind {
+                "tar" => "-xf",
+                "tar.gz" => "-xzf",
+                "tar.bz2" => "-xjf",
+                _ => "-xJf",
+            };
+            // The files belong to the one who unpacks them, not to the one
+            // that is written in the archive.
+            let mut command = Command::new("tar");
+            command
+                .arg(flag)
+                .arg(tool_path(&archive))
+                .arg("-C")
+                .arg(&dest_dir)
+                .arg("--no-same-owner");
+            run_tool(&mut command, "tar")?;
+        }
+        _ => {
+            if !tool_exists("7z") {
+                return Err(format!("unsupported archive format: {}", kind));
+            }
+            let mut command = Command::new("7z");
+            command
+                .arg("x")
+                .arg("-y")
+                .arg(format!("-o{}", dest_dir.to_string_lossy()))
+                .arg(tool_path(&archive));
+            run_tool(&mut command, "7z")?;
+        }
+    }
+
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
+        jstr(path),
+        jstr(&dest_dir.to_string_lossy()),
+        entries.len()
+    ))
+}
+
+/// Unpack an archive in the folder that holds it.
 fn cmd_extract_here(path: &str) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
-    let dest = archive.parent().unwrap_or_else(|| Path::new("."));
-    cmd_extract_to_inner(path, dest.to_string_lossy().as_ref())
+    let dest = parent_dir(&archive);
+    cmd_extract_to_inner(path, &dest.to_string_lossy())
 }
 
-/// Extract an archive to a destination directory.
+/// Unpack an archive in a folder of the user's choice.
 fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
-    let archive = PathBuf::from(path);
-    if !entry_exists(&archive) {
-        return Err(format!("{} does not exist", path));
-    }
     cmd_extract_to_inner(path, dest)
-}
-
-fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
-    let archive = PathBuf::from(path);
-    let ext = archive
-        .extension()
-        .map(|e| e.to_string_lossy().to_string())
-        .unwrap_or_default()
-        .to_lowercase();
-    if !matches!(ext.as_str(), "zip" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz") {
-        return Err(format!("unsupported archive format: {}", ext));
-    }
-    let mut name = archive
-        .file_stem()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "extracted".into());
-    if matches!(ext.as_str(), "gz" | "bz2" | "xz") {
-        if let Some(stripped) = name.strip_suffix(".tar") {
-            name = stripped.to_string();
-        }
-    }
-    let dest_dir = PathBuf::from(dest).join(&name);
-
-    // Refuse archives containing absolute paths or ".." components before
-    // letting an external extractor write anything to disk.
-    let listing = if ext == "zip" {
-        Command::new("unzip")
-            .arg("-Z1")
-            .arg(&archive)
-            .output()
-            .map_err(|e| format!("unzip not available: {}", e))?
-    } else {
-        Command::new("tar")
-            .arg("-tf")
-            .arg(&archive)
-            .output()
-            .map_err(|e| format!("tar not available: {}", e))?
-    };
-    if !listing.status.success() {
-        return Err(format!("cannot list archive entries: {}", String::from_utf8_lossy(&listing.stderr).trim()));
-    }
-    for line in String::from_utf8_lossy(&listing.stdout).lines() {
-        let entry = line.trim_start_matches("./");
-        if entry.starts_with('/') || line.split('/').any(|part| part == "..") {
-            return Err(format!("archive contains an unsafe path: {}", line));
-        }
-    }
-
-    fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {}", dest_dir.display(), e))?;
-
-    let status = if ext == "zip" {
-        let mut child = Command::new("unzip")
-            .arg("-o")
-            .arg(&archive)
-            .arg("-d")
-            .arg(&dest_dir)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("unzip not available: {}", e))?;
-        child.wait().map_err(|e| format!("unzip failed: {}", e))?
-    } else {
-        let mut args = vec![
-            "-xf".to_string(),
-            archive.to_string_lossy().to_string(),
-        ];
-        if ext == "gz" || ext == "tgz" {
-            args[0] = "-xzf".to_string();
-        } else if ext == "bz2" || ext == "tbz2" {
-            args[0] = "-xjf".to_string();
-        } else if ext == "xz" || ext == "txz" {
-            args[0] = "-xJf".to_string();
-        }
-        args.push("-C".to_string());
-        args.push(dest_dir.to_string_lossy().to_string());
-        args.push("--".to_string());
-        let mut child = Command::new("tar")
-            .args(&args)
-            .arg("--no-same-owner")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("tar not available: {}", e))?;
-        child.wait().map_err(|e| format!("tar failed: {}", e))?
-    };
-    if !status.success() {
-        let _ = fs::remove_dir_all(&dest_dir);
-        return Err(format!("extract failed with exit code {:?}", status.code()));
-    }
-    Ok(format!(
-        "{{\"ok\":true,\"path\":{},\"dest\":{}}}",
-        jstr(path),
-        jstr(&dest_dir.to_string_lossy())
-    ))
 }
 
 /// The local time of a moment as "YYYY-MM-DDTHH:MM:SS".
@@ -2570,9 +2839,9 @@ fn main() {
         }
         "compress" => {
             if rest.len() < 3 {
-                Err("compress requires <path> <format> <dest>".into())
+                Err("compress requires <format> <dest> <path> [<path>...]".into())
             } else {
-                cmd_compress(&rest[0], &rest[1], &rest[2])
+                cmd_compress(&rest[2..], &rest[0], &rest[1])
             }
         }
         "extract-here" => {
@@ -2725,5 +2994,86 @@ mod tests {
         assert!(!target.exists());
         fs::remove_file(link).unwrap();
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_archive_holds_the_names_of_the_files_and_not_the_whole_path() {
+        let root = env::temp_dir().join(format!("batik-archive-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join("a.txt"), "hello").unwrap();
+        fs::write(source.join("sub").join("b.txt"), "world").unwrap();
+        let archive = root.join("out.tar.gz");
+        let paths = vec![source.to_string_lossy().to_string()];
+        cmd_compress(&paths, "tar.gz", &archive.to_string_lossy()).unwrap();
+        // The archive holds the name of the folder and not the whole path
+        // of the place where the folder lives.
+        let listing = Command::new("tar")
+            .arg("-tzf")
+            .arg(&archive)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&listing.stdout);
+        assert!(text.contains("source/a.txt"), "the archive holds {}", text);
+        assert!(!text.contains("batik-archive"), "the archive holds {}", text);
+        // The files come back into the folder that is wanted.
+        let dest = root.join("dest");
+        cmd_extract_to(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join("source").join("a.txt")).unwrap(),
+            "hello"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("source").join("sub").join("b.txt")).unwrap(),
+            "world"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_archive_is_unpacked_where_it_is_told_to_be() {
+        let root = env::temp_dir().join(format!("batik-unpack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("a.txt"), "hello").unwrap();
+        let archive = root.join("out.tar.gz");
+        let paths = vec![source.to_string_lossy().to_string()];
+        cmd_compress(&paths, "tar.gz", &archive.to_string_lossy()).unwrap();
+        // "Extract here" puts the files beside the archive.
+        cmd_extract_here(&archive.to_string_lossy()).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("source").join("a.txt")).unwrap(),
+            "hello"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_archive_may_not_be_written_inside_the_folder_that_is_packed() {
+        let root = env::temp_dir().join(format!("batik-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        let archive = source.join("inside.tar.gz");
+        let paths = vec![source.to_string_lossy().to_string()];
+        let result = cmd_compress(&paths, "tar.gz", &archive.to_string_lossy());
+        assert!(result.is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_name_that_leaves_the_place_is_not_unpacked() {
+        assert!(entry_leaves_place("../escape.txt"));
+        assert!(entry_leaves_place("sub/../../escape.txt"));
+        assert!(entry_leaves_place("/etc/passwd"));
+        assert!(!entry_leaves_place("sub/file.txt"));
+        assert!(!entry_leaves_place("./sub/file.txt"));
+        assert!(!entry_leaves_place("..hidden"));
     }
 }
