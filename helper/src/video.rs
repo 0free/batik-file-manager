@@ -553,6 +553,18 @@ pub fn cmd_video_audio(args: &[String]) -> Result<String, String> {
             ffmpeg_args.push(format!("volume={:.3}", level));
         }
     }
+
+    // The sound server of this machine may not be one that ffmpeg can talk
+    // to itself (the builds of ffmpeg that can be carried around often do
+    // not know the pulse format). The sound is then written as a wav stream
+    // and a player of the desktop pours it into the sound server.
+    if let Some(player) = find_player("pw-cat") {
+        ffmpeg_args.push("-f".into());
+        ffmpeg_args.push("wav".into());
+        ffmpeg_args.push("-".into());
+        return play_through_player(&ffmpeg_args, &player);
+    }
+
     ffmpeg_args.push("-f".into());
     ffmpeg_args.push("pulse".into());
     ffmpeg_args.push("-".into());
@@ -563,6 +575,84 @@ pub fn cmd_video_audio(args: &[String]) -> Result<String, String> {
     let message = errors.join().unwrap_or_default();
     if !status.success() {
         let reason = last_line(&message);
+        return Err(if reason.is_empty() {
+            "the sound could not be played".into()
+        } else {
+            reason
+        });
+    }
+    Ok("{\"ok\":true}".into())
+}
+
+/// Look for a program of the desktop in the paths of the PATH.
+fn find_player(name: &str) -> Option<String> {
+    let path = std::env::var("PATH").ok()?;
+    for dir in path.split(':') {
+        if dir.is_empty() {
+            continue;
+        }
+        let candidate = PathBuf::from(dir).join(name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+/// The decoder writes the sound as wav into the pipe, the player of the
+/// desktop reads it and makes it heard. Both children die with the helper.
+fn play_through_player(ffmpeg_args: &[String], player: &str) -> Result<String, String> {
+    let mut decoder = spawn(ffmpeg_args).map_err(|e| format!("ffmpeg error: {}", e))?;
+    let sound = decoder.stdout.take();
+
+    let mut speaker = Command::new(player)
+        .arg("--playback")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{} error: {}", player, e))?;
+    let mouth = speaker.stdin.take();
+
+    // The stream is poured from one child into the other. When the reader
+    // is gone the writer stops by itself.
+    thread::spawn(move || {
+        let mut source = sound;
+        let mut sink = mouth;
+        if let (Some(from), Some(to)) = (source.as_mut(), sink.as_mut()) {
+            let mut room = [0u8; 65536];
+            loop {
+                match from.read(&mut room) {
+                    Ok(0) => break,
+                    Ok(got) => {
+                        if to.write_all(&room[..got]).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+    });
+
+    let decoder_errors = read_stderr(&mut decoder);
+    let speaker_errors = read_stderr(&mut speaker);
+    let decoder_status = decoder.wait().map_err(|e| format!("ffmpeg error: {}", e))?;
+    let speaker_status = speaker
+        .wait()
+        .map_err(|e| format!("{} error: {}", player, e))?;
+
+    if !decoder_status.success() {
+        let reason = last_line(&decoder_errors.join().unwrap_or_default());
+        return Err(if reason.is_empty() {
+            "the sound could not be decoded".into()
+        } else {
+            reason
+        });
+    }
+    if !speaker_status.success() {
+        let reason = last_line(&speaker_errors.join().unwrap_or_default());
         return Err(if reason.is_empty() {
             "the sound could not be played".into()
         } else {
