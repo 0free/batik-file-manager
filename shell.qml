@@ -280,9 +280,9 @@ ShellRoot {
     // The player of the files of sound in a window of its own.
     FloatingWindow {
         id: audioWindow
-        implicitWidth: 520
-        implicitHeight: 220
-        minimumSize: Qt.size(380, 180)
+        implicitWidth: 460
+        implicitHeight: 200
+        minimumSize: Qt.size(360, 170)
         color: Theme.bg
         title: Audios.title.length > 0 ? Audios.title + " - Batik Audio Player"
             : "Batik Audio Player"

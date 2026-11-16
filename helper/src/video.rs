@@ -186,6 +186,54 @@ fn file_rotation(root: &crate::J) -> i32 {
     turn
 }
 
+/// The length and the loudness of a file of sound.
+///
+/// The helper can find the length of a few kinds of sound by itself, the
+/// other ones are asked of ffprobe.
+pub fn cmd_audio_info(args: &[String]) -> Result<String, String> {
+    if args.is_empty() {
+        return Err("audio-info requires a file".into());
+    }
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration,bit_rate",
+            "-of",
+            "json",
+        ])
+        .arg(&args[0])
+        .output()
+        .map_err(|e| format!("ffprobe error: {}", e))?;
+    if !output.status.success() {
+        let err = last_line(&String::from_utf8_lossy(&output.stderr));
+        return Err(if err.is_empty() {
+            "the sound could not be read".into()
+        } else {
+            err
+        });
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    let root = crate::json_parse(&text).ok_or("the answer of ffprobe could not be read")?;
+
+    let mut duration = 0.0f64;
+    let mut bitrate = 0u64;
+    if let Some(format) = crate::jget(&root, "format") {
+        if let Some(crate::J::Str(value)) = crate::jget(format, "duration") {
+            duration = value.parse::<f64>().unwrap_or(0.0);
+        }
+        if let Some(crate::J::Str(value)) = crate::jget(format, "bit_rate") {
+            bitrate = value.parse::<u64>().unwrap_or(0);
+        }
+    }
+
+    Ok(format!(
+        "{{\"ok\":true,\"duration\":{},\"bitrate\":{}}}",
+        duration, bitrate
+    ))
+}
+
 /// The length and the streams of a video.
 pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
@@ -481,9 +529,10 @@ pub fn cmd_video_audio(args: &[String]) -> Result<String, String> {
     let mut ffmpeg_args = decoder_args(&file, start);
     ffmpeg_args.push("-vn".into());
     if let Some(level) = volume {
-        if level.is_finite() && (level - 1.0).abs() > 0.01 && level > 0.0 {
+        // A loudness of zero is a silence, it is not the ordinary loudness.
+        if level.is_finite() && level >= 0.0 && (level - 1.0).abs() > 0.01 {
             ffmpeg_args.push("-af".into());
-            ffmpeg_args.push(format!("volume={:.2}", level));
+            ffmpeg_args.push(format!("volume={:.3}", level));
         }
     }
     ffmpeg_args.push("-f".into());

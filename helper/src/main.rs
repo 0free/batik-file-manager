@@ -2496,6 +2496,13 @@ fn main() {
                 video::cmd_video_frames(rest)
             }
         }
+        "audio-info" => {
+            if rest.is_empty() {
+                Err("audio-info requires <path>".into())
+            } else {
+                video::cmd_audio_info(rest)
+            }
+        }
         "video-audio" | "audio-play" => {
             if rest.is_empty() {
                 Err("video-audio requires <path> [start] [volume]".into())

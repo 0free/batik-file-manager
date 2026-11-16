@@ -14,6 +14,9 @@ Item {
     property real current: value
     property string suffix: ""
     property bool integer: true
+    // The number of the value is shown above the bar. A slider that stands
+    // in a row of buttons has no room for it.
+    property bool showValue: true
     // The size of the steps the value moves by. The value snaps to it.
     property real step: 1
 
@@ -21,7 +24,7 @@ Item {
 
     onValueChanged: current = value
 
-    implicitHeight: label.length > 0 ? 46 : 30
+    implicitHeight: label.length > 0 ? 46 : (showValue ? 30 : 28)
 
     Text {
         id: title
@@ -40,6 +43,7 @@ Item {
         anchors.left: I18n.rtl ? parent.left : undefined
         anchors.right: I18n.rtl ? undefined : parent.right
         anchors.top: parent.top
+        visible: control.showValue
         text: (control.integer ? Math.round(control.current) : control.current.toFixed(1)) + control.suffix
         color: Theme.text
         font.pixelSize: Theme.fontSize

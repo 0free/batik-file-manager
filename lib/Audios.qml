@@ -37,6 +37,9 @@ QtObject {
     property real startedAt: 0
     // The place where the sound began.
     property real startOffset: 0
+    // The place where the sound shall begin again. The decoder that is
+    // running now is ended first, a new one cannot begin before it is gone.
+    property real pendingStart: -1
     // The loudness is put into the sound when it begins, so a change waits
     // a moment until the user lets go of the slider.
     property Timer volumeTimer: Timer {
@@ -91,6 +94,24 @@ QtObject {
         audios.windowOpen = true;
         audios.playing = true;
         audios.startAt(0);
+        // The helper knows the length of a few kinds of sound by itself, the
+        // other ones are asked of the program of the desktop.
+        if (audios.duration <= 0)
+            audios.loadDuration(entry.path);
+    }
+
+    // Ask for the length of a file of sound whose length is not known.
+    function loadDuration(path) {
+        Helper.exec(["audio-info", path], function (res) {
+            if (!res || !res.ok)
+                return;
+            // Another file may be playing now.
+            if (path !== audios.current)
+                return;
+            var length = Number(res.duration);
+            if (length > 0)
+                audios.duration = length;
+        });
     }
 
     // The sound begins at the given place.
@@ -100,6 +121,20 @@ QtObject {
         var at = Math.max(0, Number(seconds));
         if (audios.duration > 0)
             at = Math.min(at, audios.duration);
+        audios.begin(at);
+    }
+
+    // Start the decoding of the sound. A decoder that runs does not take a
+    // new command, it is ended first and the new one begins when it is gone.
+    function begin(at) {
+        if (audios.audioProc.running) {
+            // The old decoding is ended first, the new one begins when it
+            // is gone.
+            audios.pendingStart = at;
+            audios.audioProc.running = false;
+            return;
+        }
+        audios.pendingStart = -1;
         audios.startOffset = at;
         audios.startedAt = Date.now();
         audios.position = at;
@@ -125,7 +160,11 @@ QtObject {
     function play() {
         if (audios.current.length === 0)
             return;
-        audios.startAt(audios.pausedAt);
+        var at = audios.pausedAt;
+        // A sound that was heard to the end begins again from its first.
+        if (audios.duration > 0 && at >= audios.duration - 0.05)
+            at = 0;
+        audios.startAt(at);
     }
 
     function pause() {
@@ -133,9 +172,13 @@ QtObject {
             return;
         // The place where the sound stands is kept.
         audios.pausedAt = audios.position;
+        // The player is not playing before the decoder is stopped, the end
+        // of the decoder must not be taken for the end of the sound.
+        audios.playing = false;
+        // The sound that was to begin again is not begun any more.
+        audios.pendingStart = -1;
         if (audios.audioProc.running)
             audios.audioProc.running = false;
-        audios.playing = false;
     }
 
     // Go to a place in the sound.
@@ -154,16 +197,22 @@ QtObject {
     // The sound on or off.
     function toggleMute() {
         audios.muted = !audios.muted;
-        if (audios.playing)
-            audios.startAt(audios.position);
+        // The sound is begun again with the new loudness, a moment later,
+        // so that a change of the loudness and a change of the sound on and
+        // off do not cut the sound twice.
+        audios.volumeTimer.restart();
     }
 
     // The loudness of the sound, from zero to a hundred.
     function setVolume(value) {
         var level = Math.max(0, Math.min(1, Number(value) / 100));
-        if (Math.abs(level - audios.volume) < 0.02)
+        if (Math.abs(level - audios.volume) < 0.005)
             return;
         audios.volume = level;
+        // A sound that was put to silence is heard again when the user
+        // asks for a loudness.
+        if (level > 0 && audios.muted)
+            audios.muted = false;
         audios.volumeTimer.restart();
     }
 
@@ -185,6 +234,13 @@ QtObject {
 
     // The sound is over.
     function soundEnded() {
+        // A decoder that was ended on purpose is followed by another one.
+        if (audios.pendingStart >= 0) {
+            const at = audios.pendingStart;
+            audios.pendingStart = -1;
+            audios.begin(at);
+            return;
+        }
         if (!audios.playing)
             return;
         audios.playing = false;
@@ -218,6 +274,7 @@ QtObject {
 
     // End the sound.
     function stop() {
+        audios.pendingStart = -1;
         if (audios.audioProc.running)
             audios.audioProc.running = false;
         audios.playing = false;
