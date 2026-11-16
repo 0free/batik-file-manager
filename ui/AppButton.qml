@@ -60,7 +60,11 @@ Item {
         iconSize: width
         x: (control.width - width) / 2
         y: control.caption.length > 0 ? 6 : (control.height - height) / 2
-        source: control.checked ? Icons.white(control.icon) : Icons.file(control.icon)
+        // A button without an icon has no picture, the empty address is
+        // not looked for.
+        source: control.icon.length === 0
+            ? ""
+            : (control.checked ? Icons.white(control.icon) : Icons.file(control.icon))
         mirrored: control.mirrorIcon && I18n.rtl
         opacity: control.enabled ? 1 : 0.4
         Behavior on opacity {

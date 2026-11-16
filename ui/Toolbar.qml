@@ -867,7 +867,9 @@ Item {
                         height: 16
                         iconSize: 16
                         mirrored: I18n.rtl
-                        source: Icons.file(modelData.icon)
+                        source: modelData.icon
+                            ? Icons.file(modelData.icon)
+                            : ""
                     }
 
                     Text {
