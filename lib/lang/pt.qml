@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "Excluindo itens",
         "progress.trashing": "Movendo itens para a lixeira",
         "progress.compressing": "Compactando itens",
+        "progress.extracting": "Extraindo itens",
         "progress.current": "{0} de {1}",
         "op.badFolderName": "O nome da pasta não é permitido",
         "op.folderCreated": "A pasta {0} foi criada",

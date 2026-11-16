@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "Öğeler siliniyor",
         "progress.trashing": "Öğeler çöpe taşınıyor",
         "progress.compressing": "Öğeler sıkıştırılıyor",
+        "progress.extracting": "Öğeler açılıyor",
         "progress.current": "{0} / {1}",
         "op.badFolderName": "Klasör adı kabul edilmiyor",
         "op.folderCreated": "{0} klasörü oluşturuldu",

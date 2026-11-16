@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "正在删除项目",
         "progress.trashing": "正在将项目移至回收站",
         "progress.compressing": "正在压缩项目",
+        "progress.extracting": "正在解压项目",
         "progress.current": "{0} / {1}",
         "op.badFolderName": "不允许使用这个文件夹名称",
         "op.folderCreated": "已创建文件夹 {0}",

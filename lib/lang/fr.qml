@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "Suppression des éléments",
         "progress.trashing": "Déplacement des éléments vers la corbeille",
         "progress.compressing": "Compression des éléments",
+        "progress.extracting": "Extraction des éléments",
         "progress.current": "{0} sur {1}",
         "op.badFolderName": "Le nom du dossier n'est pas permis",
         "op.folderCreated": "Le dossier {0} a été créé",

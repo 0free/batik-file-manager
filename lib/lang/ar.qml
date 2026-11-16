@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "حذف العناصر",
         "progress.trashing": "نقل العناصر إلى سلة المحذوفات",
         "progress.compressing": "ضغط العناصر",
+        "progress.extracting": "استخراج العناصر",
         "progress.current": "{0} من {1}",
         "op.badFolderName": "اسم المجلد غير مسموح به",
         "op.folderCreated": "تم إنشاء المجلد {0}",

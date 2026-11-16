@@ -11,7 +11,8 @@ Item {
     property string compressName: ""
     property string compressFormat: "tar.gz"
     property string compressLocation: ""
-    property string compressSource: ""
+    // The files that are packed, they keep the names they have.
+    property var compressSources: []
     property string extractSource: ""
     property string overwriteOperation: ""
     property var overwritePaths: []
@@ -351,18 +352,13 @@ Item {
                         currentValue: dialogs.compressFormat
                         onActivated: (v) => {
                             dialogs.compressFormat = v;
-                            var ext = v === "zip" ? ".zip"
-                                : v === "tar" ? ".tar"
-                                : v === "tar.gz" ? ".tar.gz"
-                                : v === "tar.bz2" ? ".tar.bz2"
-                                : v === "tar.xz" ? ".tar.xz"
-                                : v === "7z" ? ".7z" : ".tar.gz";
+                            var ext = archiveExtension(v);
                             var name = compressNameInput.text.trim();
                             // Strip any known archive extension before adding the new one.
-                            var known = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".tar", ".7z"];
+                            var known = archiveEndings();
                             for (var i = 0; i < known.length; i++) {
                                 var k = known[i];
-                                if (name.length > k.length && name.slice(-k.length) === k) {
+                                if (name.length > k.length && name.slice(-k.length).toLowerCase() === k) {
                                     name = name.slice(0, -k.length);
                                     break;
                                 }
@@ -740,15 +736,22 @@ Item {
             ok = false;
             break;
         case "extract-to":
-            if (value.length > 0)
+            if (value.length > 0) {
+                Fs.progressOperation = I18n.t("progress.extracting");
+                Fs.progressCurrent = 0;
+                Fs.progressTotal = 1;
+                Fs.progressActive = true;
                 Helper.exec(["extract-to", extractSource, value], function (res) {
+                    Fs.progressActive = false;
                     if (res && res.ok) {
                         toast.show(I18n.t("menu.extracted"));
                         Fs.refresh();
                     } else {
-                        toast.show(I18n.t("menu.extractFailed"));
+                        toast.show(I18n.t("menu.extractFailed") + ": "
+                                   + (res && res.error ? res.error : "unknown error"));
                     }
                 });
+            }
             ok = false;
             break;
         }
@@ -765,7 +768,7 @@ Item {
         compressName = "";
         compressFormat = "tar.gz";
         compressLocation = "";
-        compressSource = "";
+        compressSources = [];
         openWithApp = null;
         openWithSearch = "";
     }
@@ -836,6 +839,40 @@ Item {
         openWithApp = list[0];
     }
 
+    // The ending that tells what an archive is, told by the kind of it.
+    function archiveExtension(format) {
+        if (format === "tar.gz") return ".tar.gz";
+        if (format === "tar.bz2") return ".tar.bz2";
+        if (format === "tar.xz") return ".tar.xz";
+        if (format === "7z") return ".7z";
+        if (format === "tar") return ".tar";
+        return ".zip";
+    }
+
+    // The endings that are known, they are taken off the name of an
+    // archive before the ending of the new kind is put on it.
+    function archiveEndings() {
+        return [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz",
+                ".zip", ".tar", ".7z"];
+    }
+
+    // The name of a file without the ending that tells what it is.
+    function archiveBaseName(path) {
+        var name = path.substring(path.lastIndexOf("/") + 1);
+        var endings = archiveEndings();
+        for (var i = 0; i < endings.length; i++) {
+            var k = endings[i];
+            if (name.length > k.length && name.slice(-k.length).toLowerCase() === k)
+                return name.slice(0, name.length - k.length);
+        }
+        // A file that is not an archive keeps the name it has, only the
+        // ending of the file is taken off.
+        var dot = name.lastIndexOf(".");
+        if (dot > 0)
+            return name.slice(0, dot);
+        return name.length > 0 ? name : "archive";
+    }
+
     function acceptCompress() {
         var name = compressNameInput.text.trim();
         if (name.length === 0) {
@@ -849,26 +886,20 @@ Item {
         var loc = compressLocation.length > 0 ? compressLocation : Fs.path;
         var targetPath = Fs.joinPath(loc, name);
         // Strip any known archive extension before adding the new one.
-        var known = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".tar", ".7z"];
+        var known = archiveEndings();
         for (var i = 0; i < known.length; i++) {
             var k = known[i];
-            if (targetPath.length > k.length && targetPath.slice(-k.length) === k) {
+            if (targetPath.length > k.length && targetPath.slice(-k.length).toLowerCase() === k) {
                 targetPath = targetPath.slice(0, targetPath.length - k.length);
                 break;
             }
         }
         // Add extension if missing.
-        var ext = compressFormat;
-        if (ext === "tar.gz") ext = ".tar.gz";
-        else if (ext === "tar.bz2") ext = ".tar.bz2";
-        else if (ext === "tar.xz") ext = ".tar.xz";
-        else if (ext === "7z") ext = ".7z";
-        else if (ext === "tar") ext = ".tar";
-        else ext = ".zip";
-        if (!targetPath.endsWith(ext))
+        var ext = archiveExtension(compressFormat);
+        if (!targetPath.toLowerCase().endsWith(ext.toLowerCase()))
             targetPath = targetPath + ext;
-        var srcPath = compressSource.length > 0 ? compressSource : Fs.path;
-        if (srcPath.length === 0) {
+        var sources = compressSources ? compressSources.slice() : [];
+        if (sources.length === 0) {
             nameError = I18n.t("dialog.badName");
             return;
         }
@@ -876,7 +907,7 @@ Item {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
         Fs.progressActive = true;
-        Helper.exec(["compress", srcPath, compressFormat, targetPath], function (res) {
+        Helper.exec(["compress", compressFormat, targetPath].concat(sources), function (res) {
             Fs.progressActive = false;
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));
@@ -890,10 +921,17 @@ Item {
 
     function showCompress(entry) {
         target = entry;
-        compressSource = entry ? entry.path : "";
-        var base = entry ? entry.name : "archive";
-        if (base.indexOf(".") !== -1)
-            base = base.slice(0, base.lastIndexOf("."));
+        // The whole selection is packed when the file of the menu is part
+        // of it, otherwise only that file.
+        var paths = [];
+        if (entry && Fs.selected.length > 0 && Fs.isSelected(entry.path))
+            paths = Fs.selected.slice();
+        else if (entry)
+            paths = [entry.path];
+        compressSources = paths;
+        // The archive of one file is named after it, the archive of many
+        // files has a name of its own.
+        var base = paths.length === 1 ? archiveBaseName(paths[0]) : "archive";
         compressName = base + ".tar.gz";
         compressFormat = "tar.gz";
         compressLocation = Fs.path;

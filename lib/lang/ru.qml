@@ -323,6 +323,7 @@ QtObject {
         "progress.deleting": "Удаление элементов",
         "progress.trashing": "Перемещение элементов в корзину",
         "progress.compressing": "Сжатие элементов",
+        "progress.extracting": "Распаковка элементов",
         "progress.current": "{0} из {1}",
         "op.badFolderName": "Имя папки недопустимо",
         "op.folderCreated": "Папка {0} создана",

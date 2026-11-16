@@ -345,11 +345,19 @@ FloatingWindow {
             dialogs.showCompress(contextEntry);
             break;
         case "extract-here":
+            Fs.progressOperation = I18n.t("progress.extracting");
+            Fs.progressCurrent = 0;
+            Fs.progressTotal = 1;
+            Fs.progressActive = true;
             Helper.exec(["extract-here", contextEntry.path], function (res) {
-                if (res && res.ok)
+                Fs.progressActive = false;
+                if (res && res.ok) {
                     toast.show(I18n.t("menu.extracted"));
-                else
-                    toast.show(I18n.t("menu.extractFailed"));
+                    Fs.refresh();
+                } else {
+                    toast.show(I18n.t("menu.extractFailed") + ": "
+                               + (res && res.error ? res.error : "unknown error"));
+                }
             });
             break;
         case "extract-to":
