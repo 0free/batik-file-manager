@@ -81,7 +81,11 @@ Item {
             Text {
                 id: selectedCountText
                 visible: Fs.selectedCount > 0
-                text: I18n.t("status.selected", Fs.selectedCount, Format.size(Fs.selectedSize))
+                // The size of the selection is shown with it, when there is
+                // a size at all. A selection of folders alone has none.
+                text: Fs.selectedSize > 0
+                    ? I18n.t("status.selectedWithSize", Fs.selectedCount, Format.size(Fs.selectedSize))
+                    : I18n.t("status.selected", Fs.selectedCount)
                 color: Theme.accent
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight

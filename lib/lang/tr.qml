@@ -233,6 +233,7 @@ QtObject {
         "status.items": "{0} öğeler",
         "status.of": "{0} içinde",
         "status.selected": "{0} seçildi",
+        "status.selectedWithSize": "{0} seçildi · {1}",
         "status.folderFileCounts": "{0} klasör · {1} dosya",
         "status.diskSpace": "{0} kullanılıyor · {1} kullanılabilir",
         "status.totalSize": "Toplam boyut: {0}",

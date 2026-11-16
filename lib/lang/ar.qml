@@ -233,6 +233,7 @@ QtObject {
         "status.items": "{0} عناصر",
         "status.of": "من {0}",
         "status.selected": "تم تحديد {0}",
+        "status.selectedWithSize": "تم تحديد {0} · {1}",
         "status.folderFileCounts": "{0} مجلدات · {1} ملفات",
         "status.diskSpace": "{0} مستخدمة · {1} متاحة",
         "status.totalSize": "الحجم الإجمالي: {0}",

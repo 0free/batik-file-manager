@@ -233,6 +233,7 @@ QtObject {
         "status.items": "{0} 项",
         "status.of": "共 {0}",
         "status.selected": "已选中 {0}",
+        "status.selectedWithSize": "已选中 {0} · {1}",
         "status.folderFileCounts": "{0} 个文件夹 · {1} 个文件",
         "status.diskSpace": "已用 {0} · 可用 {1}",
         "status.totalSize": "总大小: {0}",

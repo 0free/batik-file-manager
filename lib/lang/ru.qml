@@ -233,6 +233,7 @@ QtObject {
         "status.items": "{0} элементов",
         "status.of": "из {0}",
         "status.selected": "{0} выбрано",
+        "status.selectedWithSize": "{0} выбрано · {1}",
         "status.folderFileCounts": "Папок: {0} · Файлов: {1}",
         "status.diskSpace": "Занято: {0} · Доступно: {1}",
         "status.totalSize": "Общий размер: {0}",
