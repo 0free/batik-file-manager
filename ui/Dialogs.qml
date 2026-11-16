@@ -9,7 +9,7 @@ Item {
     property var target: null
     property string inputValue: ""
     property string compressName: ""
-    property string compressFormat: "tar.gz"
+    property string compressFormat: "zip"
     property string compressLocation: ""
     // The files that are packed, they keep the names they have.
     property var compressSources: []
@@ -766,7 +766,7 @@ Item {
         target = null;
         nameError = "";
         compressName = "";
-        compressFormat = "tar.gz";
+        compressFormat = "zip";
         compressLocation = "";
         compressSources = [];
         openWithApp = null;
@@ -932,8 +932,8 @@ Item {
         // The archive of one file is named after it, the archive of many
         // files has a name of its own.
         var base = paths.length === 1 ? archiveBaseName(paths[0]) : "archive";
-        compressName = base + ".tar.gz";
-        compressFormat = "tar.gz";
+        compressFormat = "zip";
+        compressName = base + archiveExtension(compressFormat);
         compressLocation = Fs.path;
         nameError = "";
         type = "compress";
