@@ -513,6 +513,7 @@ QtObject {
     onAccentNameChanged: touch()
     onIconThemeChanged: touch()
     onToolbarPositionChanged: touch()
+    onToolbarAutoHideChanged: touch()
     onViewModeChanged: viewChanged()
     onShowTreeChanged: viewChanged()
     onSortKeyChanged: {
