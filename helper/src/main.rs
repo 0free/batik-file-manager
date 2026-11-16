@@ -2129,6 +2129,19 @@ fn cmd_home() -> Result<String, String> {
 
 // -------------------------------------------------------- thumbnails
 
+/// The last line that is not empty. The tools of the system say a lot, the
+/// last line is the one that tells what went wrong.
+fn last_line(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if !line.is_empty() {
+            out = line.to_string();
+        }
+    }
+    out
+}
+
 /// Generate a thumbnail for a file: ffmpegthumbnailer for videos,
 /// pdftoppm for PDFs. Returns {"ok":true,"thumb":"<path>"} on success.
 fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
@@ -2163,51 +2176,72 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
         }
     }
 
-    let success = if matches!(ext.as_str(),
-        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v")
-    {
+    // The kind of the file is the one that the file manager knows it by, so
+    // that every video and every book of pages gets a picture.
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let category = categorize(&name, &ext, false);
+
+    if category == "video" {
         // ffmpegthumbnailer writes directly to the output path.
-        Command::new("ffmpegthumbnailer")
+        let result = Command::new("ffmpegthumbnailer")
             .arg("-i").arg(file)
             .arg("-o").arg(output)
             .arg("-s").arg(size.to_string())
             .arg("-q").arg("10")
             .arg("-c").arg("png")
-            .status()
-            .map_err(|e| format!("ffmpegthumbnailer error: {}", e))?
-            .success()
-    } else if ext == "pdf" {
-        // pdftoppm writes to <prefix>-1.png; move it to the output path.
+            .output()
+            .map_err(|e| format!("ffmpegthumbnailer error: {}", e))?;
+        if !result.status.success() {
+            return Err(format!(
+                "thumbnail generation failed for {}: {}",
+                file.display(),
+                last_line(&String::from_utf8_lossy(&result.stderr))
+            ));
+        }
+    } else if category == "pdf" {
+        // pdftoppm writes to <prefix>.png when it is told to write only the
+        // first page, the file is moved to the output path afterwards.
         let parent = output.parent().unwrap_or(Path::new("."));
         let stem = output.file_stem().unwrap_or_default().to_string_lossy();
         let prefix = parent.join(format!("{}_thumb", stem));
-        let status = Command::new("pdftoppm")
+        let result = Command::new("pdftoppm")
             .arg("-f").arg("1")
             .arg("-l").arg("1")
-            .arg("-r").arg("72")
+            .arg("-singlefile")
+            .arg("-scale-to").arg(size.to_string())
             .arg("-png").arg(file)
             .arg(&prefix)
-            .status()
+            .output()
             .map_err(|e| format!("pdftoppm error: {}", e))?;
-        let generated_name = format!("{}-1.png", prefix.to_string_lossy());
-        let generated = Path::new(&generated_name);
-        if generated.exists() {
-            fs::rename(generated, output)
-                .map_err(|e| format!("failed to move thumbnail: {}", e))?;
+        let generated = PathBuf::from(format!("{}.png", prefix.to_string_lossy()));
+        if !result.status.success() || !generated.exists() {
+            // The page could not be read, the picture is not there.
+            let _ = fs::remove_file(&generated);
+            return Err(format!(
+                "no picture could be read from {}: {}",
+                file.display(),
+                last_line(&String::from_utf8_lossy(&result.stderr))
+            ));
         }
-        status.success()
+        fs::rename(&generated, output)
+            .map_err(|e| format!("failed to move thumbnail: {}", e))?;
     } else {
         return Err(format!("thumbnail not supported for .{}", ext));
-    };
-
-    if success {
-        Ok(format!(
-            "{{\"ok\":true,\"thumb\":{}}}",
-            jstr(&output.to_string_lossy())
-        ))
-    } else {
-        Err(format!("thumbnail generation failed for {}", file.display()))
     }
+
+    // The picture must be there, otherwise the tile of the file would wait
+    // for a picture that will never come.
+    if !output.exists() {
+        return Err(format!("no picture was made for {}", file.display()));
+    }
+
+    Ok(format!(
+        "{{\"ok\":true,\"thumb\":{}}}",
+        jstr(&output.to_string_lossy())
+    ))
 }
 
 // ------------------------------------------------------------------ theming
