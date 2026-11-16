@@ -19,21 +19,24 @@ QtObject {
     property var queue: []
     property bool busy: false
     property var currentCallback: null
-    property string _out: ""
-    property string _err: ""
+    // The words of the answer are gathered in a list and joined when the
+    // answer is there. Joining them again and again would copy the whole
+    // text with every word.
+    property var _out: []
+    property var _err: []
     property int busyElapsed: -1
 
     property Process proc: Process {
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
-                helper._out += data;
+                helper._out.push(data);
             }
         }
         stderr: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
-                helper._err += data;
+                helper._err.push(data);
             }
         }
         onExited: (exitCode, exitStatus) => helper.finish(exitCode)
@@ -44,20 +47,20 @@ QtObject {
     property var pictureQueue: []
     property bool pictureBusy: false
     property var pictureCallback: null
-    property string _pictureOut: ""
-    property string _pictureErr: ""
+    property var _pictureOut: []
+    property var _pictureErr: []
 
     property Process pictureProc: Process {
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
-                helper._pictureOut += data;
+                helper._pictureOut.push(data);
             }
         }
         stderr: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
-                helper._pictureErr += data;
+                helper._pictureErr.push(data);
             }
         }
         onExited: (exitCode, exitStatus) => helper.finishPicture(exitCode)
@@ -86,6 +89,43 @@ QtObject {
             if (helper.pictureProc.running)
                 helper.pictureProc.running = false;
             helper.finishPicture(-1);
+        }
+    }
+
+    // The searches that walk a whole tree take their time, a tree of many
+    // files needs a good while. They get a queue of their own so that such
+    // a search does not hold up the listing of a folder. Only the newest
+    // search is wanted, an older one is stopped.
+    property var searchQueue: []
+    property bool searchBusy: false
+    property bool searchStopping: false
+    property var searchCallback: null
+    property var _searchOut: []
+    property var _searchErr: []
+
+    property Process searchProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._searchOut.push(data);
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._searchErr.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishSearch(exitCode)
+    }
+
+    property Timer searchWatchdog: Timer {
+        interval: 120000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.searchProc.running)
+                helper.searchProc.running = false;
         }
     }
 
@@ -126,6 +166,39 @@ QtObject {
             pumpPicture();
     }
 
+    // A search that walks a whole tree. It does not wait for the other
+    // commands either, and a search that is not wanted any more is stopped
+    // so that the newest one begins at once.
+    function execSearch(args, callback) {
+        searchQueue.push({ "args": args, "cb": callback ? callback : null });
+        if (searchBusy) {
+            stopSearchProcess();
+            return;
+        }
+        pumpSearch();
+    }
+
+    // All the searches are given up, the one that runs now is stopped too.
+    function stopSearch() {
+        searchQueue = [];
+        if (searchBusy)
+            stopSearchProcess();
+    }
+
+    // The search that runs now is ended. Its answer is not wanted, so
+    // nothing is said about it when it is gone.
+    function stopSearchProcess() {
+        searchStopping = true;
+        if (searchProc.running)
+            searchProc.running = false;
+        Qt.callLater(function () {
+            // The program was already gone and its end was not told, so the
+            // queue is set free here.
+            if (searchBusy && searchStopping && !searchProc.running)
+                finishSearch(-1);
+        });
+    }
+
     // The pictures that are wanted no more are dropped, the one that is
     // running is left alone. The ones that are dropped say so, so that the
     // caller does not wait for them.
@@ -154,11 +227,33 @@ QtObject {
         busy = true;
         var job = queue.shift();
         currentCallback = job.cb;
-        _out = "";
-        _err = "";
+        _out = [];
+        _err = [];
         proc.command = [binary].concat(job.args);
         proc.running = true;
         watchdog.restart();
+    }
+
+    function pumpSearch() {
+        if (searchQueue.length === 0) {
+            searchBusy = false;
+            searchCallback = null;
+            searchWatchdog.stop();
+            return;
+        }
+        searchBusy = true;
+        var job = searchQueue.shift();
+        searchCallback = job.cb;
+        _searchOut = [];
+        _searchErr = [];
+        searchProc.command = [binary].concat(job.args);
+        searchProc.running = true;
+        searchWatchdog.restart();
+        Qt.callLater(function () {
+            // The program did not begin, there is nothing to wait for.
+            if (searchBusy && !searchProc.running)
+                finishSearch(-1);
+        });
     }
 
     function pumpPicture() {
@@ -180,7 +275,7 @@ QtObject {
 
     function finish(exitCode) {
         watchdog.stop();
-        var text = _out.trim();
+        var text = _out.join("").trim();
         var parsed = null;
         if (text.length > 0) {
             try {
@@ -191,7 +286,7 @@ QtObject {
         } else {
             parsed = {
                 "ok": false,
-                "error": exitCode === 0 ? "empty helper output" : (_err.trim() || ("helper exited with " + exitCode))
+                "error": exitCode === 0 ? "empty helper output" : (_err.join("").trim() || ("helper exited with " + exitCode))
             };
         }
         if (parsed.ok === false && parsed.error)
@@ -209,9 +304,15 @@ QtObject {
         }
     }
 
-    function finishPicture(exitCode) {
-        pictureWatchdog.stop();
-        var text = _pictureOut.trim();
+    // The search is done. A search that was stopped on purpose says
+    // nothing, its answer was not wanted.
+    function finishSearch(exitCode) {
+        searchWatchdog.stop();
+        if (!searchBusy)
+            return;
+        var stopped = searchStopping;
+        searchStopping = false;
+        var text = _searchOut.join("").trim();
         var parsed = null;
         if (text.length > 0) {
             try {
@@ -223,7 +324,40 @@ QtObject {
             parsed = {
                 "ok": false,
                 "error": exitCode === 0 ? "empty helper output"
-                    : (_pictureErr.trim() || ("helper exited with " + exitCode))
+                    : (_searchErr.join("").trim() || ("helper exited with " + exitCode))
+            };
+        }
+        var cb = searchCallback;
+        searchCallback = null;
+        searchBusy = false;
+        if (!stopped) {
+            if (parsed.ok === false && parsed.error)
+                failed(parsed.error);
+            try {
+                if (cb)
+                    cb(parsed);
+            } catch (e) {
+                console.warn("search callback threw:", e);
+            }
+        }
+        pumpSearch();
+    }
+
+    function finishPicture(exitCode) {
+        pictureWatchdog.stop();
+        var text = _pictureOut.join("").trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = JSON.parse(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": exitCode === 0 ? "empty helper output"
+                    : (_pictureErr.join("").trim() || ("helper exited with " + exitCode))
             };
         }
         var cb = pictureCallback;

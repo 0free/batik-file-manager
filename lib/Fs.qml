@@ -172,7 +172,11 @@ QtObject {
             args = ["list-recursive", target, "5000"];
         else
             args = ["list", target];
-        Helper.exec(args, function (res) {
+        // A search that walks a whole tree may take a good while. It gets
+        // a queue of its own in the helper so that it does not hold up the
+        // listing of a folder, and a search that is not wanted any more is
+        // stopped, the newest one is the only one that counts.
+        var answer = function (res) {
             if (token !== listRequestToken || target !== path)
                 return;
             loading = false;
@@ -195,7 +199,14 @@ QtObject {
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || "";
             applyFilter();
-        });
+        };
+        if (useRecursive)
+            Helper.execSearch(args, answer);
+        else {
+            // A search that is still walking the tree is of no use now.
+            Helper.stopSearch();
+            Helper.exec(args, answer);
+        }
     }
 
     function homeDir() {
