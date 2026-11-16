@@ -462,38 +462,10 @@ Item {
                 enabled: modelData.dir
                 onEntered: (drag) => { drag.accepted = true }
                 onDropped: (drop) => {
-                    // Read dragged file paths from MIME data. mimeData may be
-                    // exposed as a callable method (Qt Quick) or as a property
-                    // object depending on the Quickshell/Qt version.
-                    var md = drop.mimeData;
-                    if (typeof md === "function")
-                        md = md();
-                    var paths = [];
-                    if (md) {
-                        var text = "";
-                        if (typeof md.data === "function")
-                            text = md.data("text/uri-list") || md.data("text/plain") || "";
-                        else if (md["text/uri-list"])
-                            text = md["text/uri-list"] || "";
-                        else if (md["text/plain"])
-                            text = md["text/plain"] || "";
-                        if (text)
-                            paths = text.split("\n")
-                                .map(function (p) { return p.replace(/\r+$/, ""); })
-                                .filter(function (p) { return p.length > 0; })
-                                .map(function (p) {
-                                    if (p.indexOf("file://") !== 0)
-                                        return p;
-                                    var uri = p.substring(7);
-                                    var slash = uri.indexOf("/");
-                                    if (slash < 0)
-                                        return "";
-                                    try { return decodeURIComponent(uri.substring(slash)); }
-                                    catch (e) { return uri.substring(slash); }
-                                })
-                                .filter(function (p) { return p.length > 0; });
-                    }
-                    var copy = !!(drop.modifiers & Qt.ControlModifier);
+                    // The paths of the dropped files and the wish of the
+                    // drag: the control key means a copy.
+                    var paths = Fs.dropPaths(drop);
+                    var copy = Fs.dropIsCopy(drop);
                     Fs.dropOnTarget(paths, modelData.path, copy);
                 }
             }
@@ -512,6 +484,9 @@ Item {
                 property real pressY: 0
                 onPressed: (mouse) => {
                     pressX = mouse.x; pressY = mouse.y; pressButton = mouse.button;
+                    // The keys that are held now decide whether the drag
+                    // copies the files or moves them.
+                    Fs.dragModifiers = mouse.modifiers;
                     // Keep the click, so that a double click opens the entry
                     // that was clicked, even when the view has moved its
                     // content to bring the column into the middle.
@@ -529,6 +504,8 @@ Item {
                     "application/x-batik-files": Fs.selected
                 }
                 Drag.dragType: Drag.Automatic
+                // The files may be copied or moved.
+                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                 onClicked: (m) => {
                     interacted();
                     if (m.button === Qt.RightButton) {

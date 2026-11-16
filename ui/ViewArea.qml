@@ -65,35 +65,7 @@ Item {
         anchors.fill: parent
         onEntered: (drag) => { drag.accepted = true }
         onDropped: (drop) => {
-            var md = drop.mimeData;
-            if (typeof md === "function")
-                md = md();
-            var paths = [];
-            if (md) {
-                var text = "";
-                if (typeof md.data === "function")
-                    text = md.data("text/uri-list") || md.data("text/plain") || "";
-                else if (md["text/uri-list"])
-                    text = md["text/uri-list"] || "";
-                else if (md["text/plain"])
-                    text = md["text/plain"] || "";
-                if (text)
-                    paths = text.split("\n")
-                        .map(function (p) { return p.replace(/\r+$/, ""); })
-                        .filter(function (p) { return p.length > 0; })
-                        .map(function (p) {
-                            if (p.indexOf("file://") !== 0)
-                                return p;
-                            var uri = p.substring(7);
-                            var slash = uri.indexOf("/");
-                            if (slash < 0)
-                                return "";
-                            uri = uri.substring(slash);
-                            try { return decodeURIComponent(uri); }
-                            catch (e) { return uri; }
-                        })
-                        .filter(function (p) { return p.length > 0; });
-            }
+            var paths = Fs.dropPaths(drop);
             var dest = Fs.path;
             if (dest.length > 1 && dest.endsWith("/"))
                 dest = dest.slice(0, -1);
@@ -101,7 +73,7 @@ Item {
             paths = paths.filter(function (p) { return Fs.parentOf(p) !== dest; });
             // Dropped files are copied by default, holding Ctrl moves them.
             // dropOnTarget also guards against moving a folder into itself.
-            Fs.dropOnTarget(paths, dest, !(drop.modifiers & Qt.ControlModifier));
+            Fs.dropOnTarget(paths, dest, !Fs.dropIsCopy(drop));
         }
     }
 

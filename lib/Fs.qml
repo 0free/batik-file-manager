@@ -19,6 +19,9 @@ QtObject {
     property var entries: []
     property var visible: []
     property var selected: []
+    // The keys that were held when a drag of this program began. The key
+    // of the control means a copy.
+    property int dragModifiers: 0
     property string searchText: ""
     property bool filtering: false
     property bool filterPending: false
@@ -880,6 +883,90 @@ QtObject {
                 }
             });
         }
+    }
+
+    // The paths of the files that were dropped. The addresses of the files
+    // are read when the drag has them, the plain text of the drop is used
+    // when it does not.
+    function dropPaths(drop) {
+        if (!drop)
+            return [];
+        var list = [];
+        // The addresses of the files.
+        var urls = drop.urls;
+        if (urls && urls.length > 0) {
+            for (var i = 0; i < urls.length; i++) {
+                var path = pathOfUrl(String(urls[i]));
+                if (path.length > 0)
+                    list.push(path);
+            }
+            if (list.length > 0)
+                return list;
+        }
+        // The text of the drop: one path or one address in a line.
+        var text = "";
+        if (drop.hasText && drop.text)
+            text = String(drop.text);
+        else if (drop.hasUrls && typeof drop.getDataAsString === "function")
+            text = String(drop.getDataAsString("text/uri-list") || "");
+        if (text.length === 0)
+            return [];
+        var parts = text.split("\n");
+        for (var j = 0; j < parts.length; j++) {
+            var line = parts[j].replace(/\r+$/, "");
+            if (line.length === 0)
+                continue;
+            var plain = pathOfUrl(line);
+            if (plain.length > 0)
+                list.push(plain);
+        }
+        return list;
+    }
+
+    // Turn the address of a file into a path of the computer. A path that
+    // is not an address stays as it is.
+    function pathOfUrl(text) {
+        var value = String(text || "").trim();
+        if (value.length === 0)
+            return "";
+        if (value.indexOf("file://") !== 0)
+            return value;
+        var uri = value.substring(7);
+        var slash = uri.indexOf("/");
+        if (slash < 0)
+            return "";
+        uri = uri.substring(slash);
+        try {
+            return decodeURIComponent(uri);
+        } catch (e) {
+            return uri;
+        }
+    }
+
+    // Is the drop a copy? The keys that were held during the drag say it:
+    // the control key means a copy. When the keys are not known, a drag of
+    // this program knows the keys that were held when it began, a drag of
+    // another program says with the action it proposes what it wants.
+    function dropIsCopy(drop) {
+        if (!drop)
+            return false;
+        // The keys that were held during the drag say it: the control key
+        // means a copy, the shift key means a move.
+        var keys = drop.keys;
+        if (keys && keys.length > 0) {
+            for (var i = 0; i < keys.length; i++) {
+                var key = String(keys[i]).toLowerCase();
+                if (key === "control" || key === "ctrl")
+                    return true;
+            }
+            return false;
+        }
+        // The keys are not known. A drag of this program knows the keys
+        // that were held when it began, a drag of another program says with
+        // the action it proposes what it wants.
+        if (drop.source)
+            return !!(fs.dragModifiers & Qt.ControlModifier);
+        return drop.proposedAction === Qt.CopyAction;
     }
 
     // Drop target for drag & drop: copy (default) or move (Ctrl) the given
