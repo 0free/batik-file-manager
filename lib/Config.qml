@@ -41,7 +41,7 @@ QtObject {
     // content. The views know how tall a row is and how wide a column is,
     // they turn the number of lines into the distance of one notch.
     property int scrollRows: 3
-    property int radius: 12
+    property int radius: 0
     property int statusBarHeight: 26
     property int statusBarFontSize: 13
     property string theme: "dark"
