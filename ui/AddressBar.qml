@@ -19,6 +19,14 @@ import "../lib"
             search.focusInput();
         }
 
+        // Whether a right click at the point of the bar belongs to the field
+        // of the search. The field takes no right clicks of its own, but they
+        // must not fall through to the editing of the location.
+        function rightClickHitsSearch(x, y) {
+            return x >= search.x && x < search.x + search.width
+                && y >= search.y && y < search.y + search.height;
+        }
+
         function beginLocationEdit() {
             editText = Fs.path;
             locationSuggestions = [];
@@ -255,8 +263,13 @@ import "../lib"
         hoverEnabled: false
         visible: !bar.locationEditing
         onClicked: (mouse) => {
-            if (mouse.button === Qt.RightButton)
-                bar.beginLocationEdit();
+            if (mouse.button !== Qt.RightButton)
+                return;
+            // A right click on the field of the search belongs to the field,
+            // it must not begin the editing of the location.
+            if (bar.rightClickHitsSearch(mouse.x, mouse.y))
+                return;
+            bar.beginLocationEdit();
         }
     }
 
