@@ -10,6 +10,12 @@ Item {
     // The menu of the empty space of the view, with the views, the order and
     // the other things of the folder.
     signal backgroundContextMenuRequested(var point)
+    // The mouse rests on an entry of the view, its information is wanted.
+    signal hoverRequested(var entry, var point)
+    // The mouse moves over the entry that is told about.
+    signal hoverMoved(var point)
+    // The mouse leaves the entry.
+    signal hoverEnded()
 
     // Type-ahead buffer: typing characters jumps to matching file/folder names.
     property string typeBuffer: ""
@@ -252,6 +258,9 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: Config.viewMode === "list" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onHoverRequested: (entry, point) => area.hoverRequested(entry, point)
+        onHoverMoved: (point) => area.hoverMoved(point)
+        onHoverEnded: area.hoverEnded()
         onInteracted: {
             treePane.focusPane = "files";
             area.forceActiveFocus();
@@ -268,6 +277,9 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: Config.viewMode === "details" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onHoverRequested: (entry, point) => area.hoverRequested(entry, point)
+        onHoverMoved: (point) => area.hoverMoved(point)
+        onHoverEnded: area.hoverEnded()
         onInteracted: {
             treePane.focusPane = "files";
             area.forceActiveFocus();
@@ -284,6 +296,9 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: Config.viewMode === "grid" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onHoverRequested: (entry, point) => area.hoverRequested(entry, point)
+        onHoverMoved: (point) => area.hoverMoved(point)
+        onHoverEnded: area.hoverEnded()
         onInteracted: {
             treePane.focusPane = "files";
             area.forceActiveFocus();
@@ -300,6 +315,9 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: Config.viewMode === "compact" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onHoverRequested: (entry, point) => area.hoverRequested(entry, point)
+        onHoverMoved: (point) => area.hoverMoved(point)
+        onHoverEnded: area.hoverEnded()
         onInteracted: {
             treePane.focusPane = "files";
             area.forceActiveFocus();

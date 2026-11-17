@@ -8,6 +8,13 @@ Item {
 
     signal contextMenuRequested(var entry, var point)
 
+    // The mouse rests on an entry, its information is wanted.
+    signal hoverRequested(var entry, var point)
+    // The mouse moves over the entry that is told about.
+    signal hoverMoved(var point)
+    // The mouse leaves the entry.
+    signal hoverEnded()
+
     // The font of the names and of the size below them. The setting is the
     // size that is drawn, the zoom of the grid only makes the tiles bigger
     // or smaller.
@@ -567,6 +574,13 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // The mouse tells which entry it rests on, the information of
+                // the entry comes when the mouse has stayed a moment.
+                onEntered: (mouse) => mode.hoverRequested(modelData,
+                    mapToItem(null, mouse.x, mouse.y))
+                onPositionChanged: (mouse) => mode.hoverMoved(
+                    mapToItem(null, mouse.x, mouse.y))
+                onExited: mode.hoverEnded()
                 // Drag & drop: carry the selected entries so they can be
                 // dropped onto a folder tile to move (or Ctrl+copy) them.
                 // Drag is left-button only so right-click always fires

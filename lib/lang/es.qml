@@ -273,6 +273,7 @@ QtObject {
         "ffmpeg.cancel": "Cancelar",
         "ffmpeg.downloading": "Descargando la herramienta para los vídeos…",
         "ffmpeg.failed": "No se pudo traer la herramienta para los vídeos a esta máquina.",
+        "info.target": "Apunta a",
         "videos.broken": "El archivo de vídeo está incompleto o dañado. No contiene información de vídeo.",
         "videos.rotate": "Girar el vídeo",
         "videos.size": "El tamaño de la imagen",

@@ -8,6 +8,13 @@ Item {
 
     signal contextMenuRequested(var entry, var point)
 
+    // The mouse rests on an entry, its information is wanted.
+    signal hoverRequested(var entry, var point)
+    // The mouse moves over the entry that is told about.
+    signal hoverMoved(var point)
+    // The mouse leaves the entry.
+    signal hoverEnded()
+
     // A row was clicked, the tree beside the view can use it to know where
     // the keys belong.
     signal interacted()
@@ -550,6 +557,13 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // The mouse tells which entry it rests on, the information of
+                // the entry comes when the mouse has stayed a moment.
+                onEntered: (mouse) => mode.hoverRequested(modelData,
+                    mapToItem(null, mouse.x, mouse.y))
+                onPositionChanged: (mouse) => mode.hoverMoved(
+                    mapToItem(null, mouse.x, mouse.y))
+                onExited: mode.hoverEnded()
                 // Drag & drop: carry the selected entries so they can be
                 // dropped onto a folder row to move (or Ctrl+copy) them.
                 // Drag is left-button only so right-click always fires

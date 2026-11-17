@@ -15,6 +15,11 @@ FloatingWindow {
     title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
+    // The entry under the mouse. Its information is shown when the mouse has
+    // rested a moment on it.
+    property var hoverEntry: null
+    // Where the mouse was the last time it moved over an entry.
+    property point hoverPoint: Qt.point(0, 0)
     // The items of the open context menu. The menu of an entry and the menu
     // of the empty space of the view use the same list.
     property var menuItems: []
@@ -436,6 +441,9 @@ FloatingWindow {
         menuItems = items;
         closeSubMenu();
         menuPoint = point;
+        // The information of the entry goes away when the menu of the entry
+        // opens, the two of them would lie over one another.
+        hideEntryInfo();
         // The items of the menu are made in the next round, the menu is shown
         // when they are there.
         menuShowTimer.restart();
@@ -630,6 +638,9 @@ FloatingWindow {
                     contextEntry = null;
                     window.openContextMenu(backgroundMenuModel(), point);
                 }
+                onHoverRequested: (entry, point) => window.showEntryInfo(entry, point)
+                onHoverMoved: (point) => window.moveEntryInfo(point)
+                onHoverEnded: window.hideEntryInfo()
             }
 
             // The photo viewer as a panel beside the files. Its width can be
@@ -894,6 +905,57 @@ FloatingWindow {
         }
     }
 
+    // The information of the entry under the mouse.
+    EntryInfo {
+        id: entryInfo
+        entry: window.hoverEntry
+        visible: false
+    }
+
+    // The mouse rests on an entry. The information of the entry comes when
+    // the mouse has stayed a moment, a quick move over the files shows
+    // nothing.
+    Timer {
+        id: hoverTimer
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (!window.hoverEntry)
+                return;
+            entryInfo.visible = true;
+            window.placeEntryInfo();
+        }
+    }
+
+    function showEntryInfo(entry, point) {
+        hoverEntry = entry;
+        hoverPoint = point;
+        hoverTimer.restart();
+    }
+
+    function moveEntryInfo(point) {
+        hoverPoint = point;
+        if (entryInfo.visible)
+            placeEntryInfo();
+    }
+
+    function hideEntryInfo() {
+        hoverTimer.stop();
+        hoverEntry = null;
+        entryInfo.visible = false;
+    }
+
+    // The box of the information follows the mouse and stays inside the
+    // window.
+    function placeEntryInfo() {
+        var x = hoverPoint.x + 16;
+        if (I18n.rtl)
+            x = hoverPoint.x - entryInfo.width - 16;
+        entryInfo.x = Math.max(4, Math.min(window.width - entryInfo.width - 8, x));
+        entryInfo.y = Math.max(4, Math.min(window.height - entryInfo.height - 8,
+            hoverPoint.y + 20));
+    }
+
     // Overlays --------------------------------------------------------------
     // A click beside the settings closes them. The title bar stays open so
     // that the buttons of the strip can still be used.
@@ -1031,6 +1093,9 @@ FloatingWindow {
         }
         function onPathChanged() {
             Config.updateTab(Config.activeTabIndex, Fs.path, undefined);
+            // The entry under the mouse belongs to the folder that is left
+            // behind, its information goes away with it.
+            window.hideEntryInfo();
         }
         function onSearchTextChanged() {
             // Keep the tab in sync while the user types so switching away and

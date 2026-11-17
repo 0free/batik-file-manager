@@ -273,6 +273,7 @@ QtObject {
         "ffmpeg.cancel": "取消",
         "ffmpeg.downloading": "正在下载视频工具…",
         "ffmpeg.failed": "无法把视频工具带到这台机器上。",
+        "info.target": "指向",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",
