@@ -112,6 +112,13 @@ QtObject {
             // is used for that, a plain wheel uses its vertical movement.
             // A plain wheel moves as many columns as it would move rows.
             var sx = stepsX !== 0 ? stepsX : stepsY;
+            // A column of the page can be wide, a turn of the wheel must not
+            // jump over the whole page with it. One notch of the wheel moves
+            // one column at most, a touchpad moves as fast as it likes.
+            if (sx > 1)
+                sx = 1;
+            else if (sx < -1)
+                sx = -1;
             if (maxX > 0 && sx !== 0) {
                 var x = clamp(flickable.contentX - sx * unitX, 0, maxX);
                 if (x !== flickable.contentX) {
