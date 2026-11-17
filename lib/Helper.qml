@@ -266,8 +266,8 @@ QtObject {
         pictureBusy = true;
         var job = pictureQueue.shift();
         pictureCallback = job.cb;
-        _pictureOut = "";
-        _pictureErr = "";
+        _pictureOut = [];
+        _pictureErr = [];
         pictureProc.command = [binary].concat(job.args);
         pictureProc.running = true;
         pictureWatchdog.restart();
