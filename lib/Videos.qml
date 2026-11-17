@@ -434,7 +434,13 @@ QtObject {
     function play() {
         if (videos.current.length === 0)
             return;
-        videos.startAt(videos.pausedAt);
+        var at = videos.pausedAt;
+        // A video that stands at its end plays again from the start. The
+        // decoder finds no picture behind the end of the video, it would
+        // stop at once with an error.
+        if (videos.duration > 0 && at >= videos.duration - 0.5)
+            at = 0;
+        videos.startAt(at);
     }
 
     function pause() {
@@ -461,6 +467,17 @@ QtObject {
         var at = Math.max(0, Number(seconds));
         if (videos.duration > 0)
             at = Math.min(at, videos.duration);
+        // The end of the video holds no picture for the decoder any more.
+        // A jump to the end lets the video stand there, done.
+        if (videos.duration > 0 && at >= videos.duration - 0.5) {
+            // The decoder that runs is ended, so that it does not go on
+            // drawing the place in the video behind the jump.
+            videos.stop();
+            videos.position = videos.duration;
+            videos.pausedAt = videos.duration;
+            videos.playing = false;
+            return;
+        }
         videos.position = at;
         videos.pausedAt = at;
         if (videos.playing)
