@@ -274,6 +274,7 @@ QtObject {
         "ffmpeg.downloading": "Das Werkzeug für die Videos wird geladen…",
         "ffmpeg.failed": "Das Werkzeug für die Videos konnte nicht auf diese Maschine gebracht werden.",
         "info.target": "Zeigt auf",
+        "menu.openInTab": "In Tab öffnen",
         "videos.broken": "Die Videodatei ist unvollständig oder beschädigt. Sie enthält keine Videoinformationen.",
         "videos.rotate": "Das Video drehen",
         "videos.size": "Die Größe des Bildes",

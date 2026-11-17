@@ -83,6 +83,26 @@ FloatingWindow {
         Config.newTabView();
     }
 
+    // A folder of the context menu opens in a tab of its own. The tab is
+    // made like a new tab, only that it starts in the folder of the entry.
+    function openInTab(entry) {
+        if (!entry || !entry.dir)
+            return;
+        if (Config.openTabs.length >= Config.maxTabs) {
+            Fs.notice(I18n.t("tabs.maxReached", Config.maxTabs));
+            return;
+        }
+        saveActiveTab();
+        var tabs = Config.openTabs.slice();
+        tabs.push({ "id": "tab-" + Date.now(), "path": entry.path, "search": "", "filters": [] });
+        Config.openTabs = tabs;
+        Config.activeTabIndex = tabs.length - 1;
+        Fs.navigate(entry.path, false, "");
+        // The tab of a folder starts with the side panel and the tree,
+        // whatever the tab before it says.
+        Config.newTabView();
+    }
+
     function closeTab(index) {
         if (index < 0 || index >= Config.openTabs.length || Config.openTabs.length < 2)
             return;
@@ -203,9 +223,13 @@ FloatingWindow {
     // a folder is opened by navigating to it.
     function contextMenuModel() {
         var items = [
-            { "id": "open", "label": I18n.t("menu.open"), "icon": "external" },
-            { "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" }
+            { "id": "open", "label": I18n.t("menu.open"), "icon": "external" }
         ];
+        // A folder can be opened in a tab of its own, a file has no use for
+        // it.
+        if (contextEntry && contextEntry.dir)
+            items.push({ "id": "openintab", "label": I18n.t("menu.openInTab"), "icon": "foldernew" });
+        items.push({ "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" });
         if (!contextEntry || !contextEntry.dir)
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
         // The editor of the file manager shows the text of a program and of a
@@ -304,6 +328,9 @@ FloatingWindow {
         switch (id) {
         case "open":
             Fs.openEntry(contextEntry);
+            break;
+        case "openintab":
+            window.openInTab(contextEntry);
             break;
         case "edit":
             Fs.editEntry(contextEntry);

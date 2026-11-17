@@ -274,6 +274,7 @@ QtObject {
         "ffmpeg.downloading": "Video aracı indiriliyor…",
         "ffmpeg.failed": "Video aracı bu makineye getirilemedi.",
         "info.target": "Şuraya işaret eder",
+        "menu.openInTab": "Sekmede aç",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",
