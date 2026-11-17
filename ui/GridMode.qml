@@ -576,8 +576,8 @@ Item {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // The mouse tells which entry it rests on, the information of
                 // the entry comes when the mouse has stayed a moment.
-                onEntered: (mouse) => mode.hoverRequested(modelData,
-                    mapToItem(null, mouse.x, mouse.y))
+                onEntered: mode.hoverRequested(modelData,
+                    mapToItem(null, tileMouse.mouseX, tileMouse.mouseY))
                 onPositionChanged: (mouse) => mode.hoverMoved(
                     mapToItem(null, mouse.x, mouse.y))
                 onExited: mode.hoverEnded()
