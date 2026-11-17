@@ -15,6 +15,21 @@ Rectangle {
         color: Theme.borderSoft
     }
 
+    // The icon of a mounted device, every kind of drive has one of its
+    // own. A mount that tells no kind keeps the plain disk.
+    function iconForDevice(mount) {
+        switch (mount.kind) {
+        case "network":
+        case "usb":
+        case "nvme":
+        case "ssd":
+        case "hdd":
+        case "sata":
+            return Icons.type(mount.kind);
+        }
+        return Icons.type("disk");
+    }
+
     function iconForPlace(place) {
         switch (place.icon) {
         case "home":
@@ -448,7 +463,7 @@ Rectangle {
                         width: Theme.iconSize * 0.75
                         height: width
                         iconSize: width
-                        source: Icons.file("drive")
+                        source: side.iconForDevice(modelData)
                     }
 
                     Item {

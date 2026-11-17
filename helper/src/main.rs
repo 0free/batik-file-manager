@@ -2364,6 +2364,74 @@ fn unescape_mount(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The kind of the device behind a mount, so that the view can draw an
+/// icon of its own for each of them: a network share, a stick on the usb
+/// bus, a drive of the nvme bus, a solid state or a turning plate, a sata
+/// device whose media is not known, or a plain disk.
+fn device_kind(device: &str, fstype: &str) -> &'static str {
+    // The filesystems that live on other machines.
+    match fstype {
+        "nfs" | "nfs4" | "cifs" | "smb" | "smb2" | "sshfs" | "ncpfs" | "afs" | "9p"
+        | "davfs2" | "fuse.sshfs" | "fuse.rclone" | "fuse.gvfsd-ftp"
+        | "fuse.gvfsd-fuse" => return "network",
+        _ => {}
+    }
+    // A device written like "//server/share" or "host:/export" holds no
+    // local disk, it comes over the network. The pseudo filesystems of
+    // the kernel (proc, sys, devpts) are not disks, but they are not
+    // network either, they stay plain.
+    if !device.starts_with("/dev/") {
+        if device.starts_with("//") || device.contains(":/") || device.contains("://") {
+            return "network";
+        }
+        return "disk";
+    }
+    let name = device.rsplit('/').next().unwrap_or("");
+    if name.is_empty() {
+        return "disk";
+    }
+    // The bus of the device shows in the path it has in sysfs, the path
+    // goes over the controllers it hangs on.
+    let syspath = fs::canonicalize(format!("/sys/class/block/{}", name))
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if syspath.contains("/usb") {
+        return "usb";
+    }
+    if syspath.contains("/nvme") {
+        return "nvme";
+    }
+    // A turning plate answers "1", a solid state answers "0". A partition
+    // does not carry the flag, the disk it belongs to lies in the folder
+    // above it in sysfs.
+    if let Some(plate) = rotational(name).or_else(|| {
+        let disk = std::path::Path::new(&syspath)
+            .parent()
+            .and_then(|d| d.file_name())
+            .map(|d| d.to_string_lossy().to_string());
+        match disk {
+            Some(d) if d != name => rotational(&d),
+            _ => None,
+        }
+    }) {
+        return if plate { "hdd" } else { "ssd" };
+    }
+    if syspath.contains("/ata") || syspath.contains("/sata") {
+        return "sata";
+    }
+    "disk"
+}
+
+/// Whether the plate of a disk turns. None when the kernel says nothing.
+fn rotational(name: &str) -> Option<bool> {
+    let text = fs::read_to_string(format!("/sys/class/block/{}/queue/rotational", name)).ok()?;
+    match text.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
+}
+
 fn cmd_mounts() -> Result<String, String> {
     let mut mounts: Vec<String> = Vec::new();
     let mut seen: BTreeMap<String, ()> = BTreeMap::new();
@@ -2419,11 +2487,13 @@ fn cmd_mounts() -> Result<String, String> {
                         .to_string()
                 });
             let (total, free) = disk_info(Path::new(&mount)).unwrap_or((0, 0));
+            let kind = device_kind(&device, fstype);
             mounts.push(format!(
-                "{{\"label\":{},\"path\":{},\"device\":{},\"total\":{},\"free\":{}}}",
+                "{{\"label\":{},\"path\":{},\"device\":{},\"kind\":{},\"total\":{},\"free\":{}}}",
                 jstr(&label),
                 jstr(&mount),
                 jstr(&device),
+                jstr(kind),
                 total,
                 free
             ));

@@ -204,6 +204,12 @@ QtObject {
         "font": ["font-x-generic", "application-x-font-ttf", "text-x-generic"],
         "app": ["application-x-executable", "system-run", "application-x-executable"],
         "disk": ["drive-optical", "drive-harddisk", "drive-removable-media"],
+        "network": ["folder-remote", "network-server", "network-workgroup"],
+        "usb": ["drive-removable-media-usb", "drive-removable-media", "media-removable"],
+        "nvme": ["drive-harddisk-nvme", "drive-harddisk-ssd", "drive-harddisk"],
+        "ssd": ["drive-harddisk-ssd", "drive-harddisk-solidstate", "drive-harddisk"],
+        "hdd": ["drive-harddisk", "drive-harddisk-scsi"],
+        "sata": ["drive-harddisk-sata", "drive-harddisk"],
         "hidden": ["dialog-warning", "view-hidden", "dialog-information"],
         "file": ["text-x-generic", "text-plain", "file"]
     })
