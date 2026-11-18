@@ -37,8 +37,10 @@ Item {
     // The width of the preview in a tile. It follows the size of the
     // thumbnails of the settings, so that a thumbnail of 256 pixels is
     // shown with 256 pixels. The zoom of the picture scales it, the size of
-    // the icons is the floor for the files without a preview.
-    readonly property int previewWidth: Math.max(64, Math.round(
+    // the icons is the floor for the files without a preview. A zoom that
+    // is very small must not make every size of a thumbnail look the same,
+    // so the picture is only kept from vanishing altogether.
+    readonly property int previewWidth: Math.max(16, Math.round(
         Math.max(Theme.iconSize * 2.7, Config.thumbnailSize) * iconScale))
 
     Measure {
