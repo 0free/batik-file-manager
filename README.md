@@ -29,9 +29,12 @@ binary.
   off, or hidden/shown from the settings panel. The strip can sit above the
   location bar, upright beside the side panel, or gather in a box under one
   button.
-* **Settings panel** – dark/light theme, nine accent colours, font size (10+),
-  icon size (28–48), spacing, title bar height (32+), row height (30+), corner
-  radius (0+), default view, default sorting, filters, sidebar and status bar.
+* **Settings panel** – the settings are grouped in sections; the arrows at the
+  top of the panel walk from one section to the next: general, appearance,
+  sizes, spacing, layout, files, periods, toolbar and about. The panel holds
+  the dark/light theme, nine accent colours, font size (10+), icon size
+  (28–48), spacing, title bar height (32+), row height (30+), corner radius
+  (0+), default view, default sorting, filters, sidebar and status bar.
   Everything is stored in `~/.config/batik/settings.json`.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
