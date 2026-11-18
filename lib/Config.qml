@@ -440,9 +440,19 @@ QtObject {
     property real mainPanelWidth: 210
     // Width of the tree view panel inside ViewArea.
     property real treeViewWidth: 250
-    // The widest a tile of the grid view may become, in pixels. The width of
-    // a tile follows the size of the thumbnails and the names, this setting
-    // is the upper limit of it.
+    // The sizes of a thumbnail and of the tile that holds it. The settings
+    // offer them as a table; a size always comes with the width of its tile,
+    // so that a bigger thumbnail is shown in a bigger tile.
+    readonly property var thumbnailPresets: [
+        { "size": 32, "tile": 160 },
+        { "size": 64, "tile": 200 },
+        { "size": 128, "tile": 280 },
+        { "size": 256, "tile": 400 },
+        { "size": 512, "tile": 660 },
+        { "size": 1024, "tile": 1160 }
+    ]
+    // The width of a tile of the grid view, in pixels. It belongs to the size
+    // of the thumbnail and is not a limit: the tile is as wide as this.
     property int gridTileWidth: 400
     // The version of the settings. It is raised when the meaning of a
     // setting changes, so that the old value can be moved to the new one.
@@ -494,7 +504,12 @@ QtObject {
     onEditorFontSizeChanged: touch()
     onIconSizeChanged: touch()
     onToolbarIconSizeChanged: touch()
-    onThumbnailSizeChanged: touch()
+    // A thumbnail size always comes with the width of its tile, so that a
+    // bigger thumbnail is shown in a bigger tile.
+    onThumbnailSizeChanged: {
+        gridTileWidth = tileWidthForThumbnail(thumbnailSize);
+        touch();
+    }
     onSpacingChanged: touch()
     // The room between the things of every view is a setting of its own.
     onCompactSpacingChanged: touch()
@@ -895,6 +910,15 @@ QtObject {
         Helper.exec(["config", "set", "settings", JSON.stringify(snapshot())]);
     }
 
+    // The width of a tile that belongs to a thumbnail size.
+    function tileWidthForThumbnail(size) {
+        for (var i = 0; i < thumbnailPresets.length; i++) {
+            if (thumbnailPresets[i].size === size)
+                return thumbnailPresets[i].tile;
+        }
+        return gridTileWidth;
+    }
+
     function apply(data) {
         if (!data)
             return;
@@ -982,14 +1006,10 @@ QtObject {
         treeIndentSize = Math.max(4, Math.min(20,
             data["treeIndentSize"] !== undefined ? data["treeIndentSize"]
                 : Math.max(8, Math.round(treeArrowSize * 0.8))));
-        // The width of a grid tile was the minimum width of a tile before,
-        // now it is the maximum width of it. The old value is moved to a
-        // width that holds the tiles of the old size.
-        var tileWidth = data["gridTileWidth"] !== undefined ? data["gridTileWidth"] : gridTileWidth;
-        if (data["gridTileWidth"] !== undefined
-                && (data["settingsVersion"] === undefined || data["settingsVersion"] < 2))
-            tileWidth = Math.max(tileWidth * 3, gridTileWidth);
-        gridTileWidth = Math.max(400, Math.min(1024, tileWidth));
+        // The width of a grid tile belongs to the size of its thumbnail now.
+        // A tile is as wide as the table of the settings says instead of
+        // being limited to a maximum width.
+        gridTileWidth = tileWidthForThumbnail(thumbnailSize);
         showStatusBar = data["showStatusBar"] !== undefined ? data["showStatusBar"] : showStatusBar;
         previewImages = data["previewImages"] !== undefined ? data["previewImages"] : previewImages;
         showThumbnails = data["showThumbnails"] !== undefined ? data["showThumbnails"] : showThumbnails;

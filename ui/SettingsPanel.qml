@@ -653,41 +653,109 @@ Rectangle {
                     onMoved: (v) => Config.iconSize = v
                 }
 
-                Row {
-                    spacing: 6
+                // The table of the thumbnails. A thumbnail size always comes
+                // with the width of the tile that holds it, so that a bigger
+                // thumbnail is shown in a bigger tile.
+                Column {
+                    id: thumbnailTable
                     width: body.width
+                    spacing: 2
                     LayoutMirroring.enabled: I18n.rtl
 
-                    Text {
-                        width: 120
-                        text: I18n.t("settings.thumbnailSize")
-                        color: Theme.textDim
-                        font.pixelSize: Theme.fontSize
-                        horizontalAlignment: I18n.alignment
+                    Row {
+                        width: thumbnailTable.width
+                        height: 24
+                        spacing: 8
+
+                        Item {
+                            width: 140
+                            height: parent.height
+
+                            Text {
+                                anchors.fill: parent
+                                text: I18n.t("settings.thumbnailSize")
+                                color: Theme.textFaint
+                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                verticalAlignment: Text.AlignVCenter
+                                horizontalAlignment: I18n.alignment
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Item {
+                            width: 100
+                            height: parent.height
+
+                            Text {
+                                anchors.fill: parent
+                                text: I18n.t("settings.tileWidth")
+                                color: Theme.textFaint
+                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                verticalAlignment: Text.AlignVCenter
+                                horizontalAlignment: I18n.alignment
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
 
-                    AppSelect {
-                        width: 110
-                        model: [
-                            { "value": "32", "label": "32" },
-                            { "value": "64", "label": "64" },
-                            { "value": "128", "label": "128" },
-                            { "value": "256", "label": "256" },
-                            { "value": "512", "label": "512" },
-                            { "value": "1024", "label": "1024" }
-                        ]
-                        currentValue: String(Config.thumbnailSize)
-                        onActivated: (v) => Config.thumbnailSize = parseInt(v)
-                    }
-                }
+                    Repeater {
+                        model: Config.thumbnailPresets
 
-                AppSlider {
-                    width: body.width
-                    label: I18n.t("settings.gridTileMaxWidth")
-                    from: 400
-                    to: 1024
-                    value: Config.gridTileWidth
-                    onMoved: (v) => Config.gridTileWidth = v
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: thumbnailTable.width
+                            height: 26
+                            radius: Theme.radiusSmall
+                            color: Config.thumbnailSize === modelData.size
+                                ? Theme.accent : "transparent"
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                spacing: 8
+
+                                Item {
+                                    width: 128
+                                    height: parent.height
+
+                                    Text {
+                                        anchors.fill: parent
+                                        text: modelData.size
+                                        color: Config.thumbnailSize === modelData.size
+                                            ? Theme.accentText : Theme.text
+                                        font.pixelSize: Theme.fontSize
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: I18n.alignment
+                                    }
+                                }
+
+                                Item {
+                                    width: 100
+                                    height: parent.height
+
+                                    Text {
+                                        anchors.fill: parent
+                                        text: modelData.tile
+                                        color: Config.thumbnailSize === modelData.size
+                                            ? Theme.accentText : Theme.textDim
+                                        font.pixelSize: Theme.fontSize
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: I18n.alignment
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    Config.thumbnailSize = modelData.size;
+                                    Config.gridTileWidth = modelData.tile;
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Text {

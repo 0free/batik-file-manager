@@ -51,38 +51,24 @@ Item {
     // below it.
     readonly property bool textBelow: Config.gridTextPosition === "below"
 
-    // The widest a tile may become. The setting is the maximum width of a
-    // tile, the zoom of the grid scales it and the view can be narrower.
-    readonly property int maxTileWidth: Math.max(60, Math.min(
-        Math.round(Config.gridTileWidth * iconScale), Math.round(width - gap)))
-    // The narrowest a tile may become.
+    // The width of a tile, set by the table of the settings together with
+    // the size of the thumbnail. The zoom of the grid scales it and the view
+    // can be narrower, but the setting is not a limit: the tile is as wide
+    // as the table says.
     readonly property int minTileWidth: 60
+    readonly property int tileWidth: Math.max(minTileWidth, Math.min(
+        Math.round(Config.gridTileWidth * iconScale), Math.round(width - gap)))
     // The room around the content of a tile.
     readonly property int tilePadding: 10
     // The narrowest the column with the name may become. A name that is
     // narrower than that would break into single letters, the preview gives
     // up its room instead.
     readonly property int minTextWidth: Math.max(40, mode.nameFontSize * 3)
-    // The width the text of a tile wants: the longest name, but at least
-    // enough for a short name and never more than a tile can hold.
-    readonly property int wantedTextWidth: Math.max(90,
-        Math.min(nameInfo.width, maxTileWidth))
-    // The width a tile wants: the preview with the text beside it, or the
-    // text below the preview.
-    readonly property int wantedTileWidth: textBelow
-        ? Math.max(previewWidth, wantedTextWidth) + tilePadding * 2
-        : previewWidth + Config.tilesSpacing + wantedTextWidth + tilePadding * 2
-    // The width of a tile. It follows the size of the thumbnails and it is
-    // never wider than the maximum from the settings.
-    readonly property int tileWidth: Math.max(minTileWidth,
-        Math.min(maxTileWidth, wantedTileWidth))
-    // The preview has to fit into the tile next to the names. Beside the
-    // text it may take at most two thirds of the tile and it leaves the room
-    // the name needs, so that the name keeps room.
+    // The preview has to fit into the tile next to the names. It keeps its
+    // full size, the name takes the room that is left.
     readonly property int tilePreviewWidth: Math.max(16, Math.min(previewWidth,
         textBelow ? tileWidth - tilePadding * 2
-            : Math.min(Math.round(tileWidth * 0.62),
-                Math.max(16, tileWidth - Config.tilesSpacing - minTextWidth))))
+            : Math.max(16, tileWidth - Config.tilesSpacing - minTextWidth)))
     // The width of the column with the name and the size. The preview gives
     // up its room for it, so that the name is not too narrow.
     readonly property int tileTextWidth: Math.max(24, textBelow

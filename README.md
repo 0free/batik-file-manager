@@ -36,6 +36,10 @@ binary.
   (28–48), spacing, title bar height (32+), row height (30+), corner radius
   (0+), default view, default sorting, filters, sidebar and status bar.
   Everything is stored in `~/.config/batik/settings.json`.
+* **Thumbnails and grid tiles** – the size of the thumbnails and the width of
+  the grid tiles that hold them stand in one table of the settings; every
+  thumbnail size comes with the width of its tile, so a bigger thumbnail is
+  shown in a bigger tile.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
   switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.
