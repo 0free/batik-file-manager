@@ -49,10 +49,11 @@ binary.
   current folder segment) to type a custom path. Auto-complete suggests
   directories and common paths as you type.
 * **Type-to-select** – while the file views have focus, typing characters
-  jumps to the next visible entry whose name starts with the typed text
-  (case-insensitive), selects it and scrolls it into view. Every further
-  key walks on to the next entry that matches, and the search goes round
-  at the end of the folder.
+  selects the visible entry whose name starts with the typed text
+  (case-insensitive) and scrolls it into view. The entry keeps its place
+  while the typed text still fits its name; only a letter or a digit that
+  does not fit sends the search on to the next entry that matches, going
+  round at the end of the folder.
 * **Hidden files** – show or hide dot files, and when shown, place them at
   the top or bottom of the list.
 * **Show extensions** – show or hide file extensions in file names.

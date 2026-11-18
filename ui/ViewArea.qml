@@ -90,33 +90,42 @@ Item {
         return treePane.handleKey(key);
     }
 
-    // Type ahead: jump to the next visible entry whose name starts with the
-    // typed buffer (case-insensitive), select it and scroll it into view. The
-    // search begins after the entry that is selected now and goes round, so
-    // every key that is typed walks on to the next name that matches, even
-    // when the buffer still fits the name of the entry it stands on.
+    // Type ahead: select the visible entry whose name starts with the typed
+    // buffer (case-insensitive) and scroll it into view. The entry that is
+    // selected now keeps its place as long as its name still starts with the
+    // buffer, so typing more letters of the same name does not walk away from
+    // it. Only a letter or a digit that no longer fits the entry sends the
+    // search on to the next name that matches; it begins after the entry and
+    // goes round the end of the folder.
     function typeAhead(text) {
         var visible = Fs.visible;
         if (visible.length === 0)
             return false;
         var lower = text.toLowerCase();
-        var start = 0;
-        if (Fs.selected.length > 0) {
-            for (var s = 0; s < visible.length; s++) {
-                if (visible[s].path === Fs.selected[0]) {
-                    start = s + 1;
-                    break;
-                }
+        var current = -1;
+        for (var s = 0; s < visible.length; s++) {
+            if (Fs.selected.length > 0 && visible[s].path === Fs.selected[0]) {
+                current = s;
+                break;
             }
         }
+        if (current !== -1
+                && Format.fileName(visible[current]).toLowerCase().indexOf(lower) === 0) {
+            var mode = area.activeView();
+            Fs.selectOnly(visible[current].path);
+            if (mode && typeof mode.scrollToIndex === "function")
+                mode.scrollToIndex(current);
+            return true;
+        }
+        var start = current === -1 ? 0 : current + 1;
         for (var n = 0; n < visible.length; n++) {
             var i = (start + n) % visible.length;
             var name = Format.fileName(visible[i]);
             if (name.toLowerCase().indexOf(lower) === 0) {
                 Fs.selectOnly(visible[i].path);
-                var mode = area.activeView();
-                if (mode && typeof mode.scrollToIndex === "function")
-                    mode.scrollToIndex(i);
+                var view = area.activeView();
+                if (view && typeof view.scrollToIndex === "function")
+                    view.scrollToIndex(i);
                 return true;
             }
         }
