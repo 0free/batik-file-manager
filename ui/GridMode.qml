@@ -154,6 +154,13 @@ Item {
     property var thumbnailFailed: null
     // Bumped whenever the cache changes so thumbnailSrc bindings re-evaluate.
     property int thumbnailVersion: 0
+    // The tiles that are alive. They ask for their picture again when the
+    // size of the thumbnails changes.
+    property var thumbnailTiles: []
+    // How many pictures may be on their way at the same time. The queue of
+    // the helper would grow without end otherwise, and a picture of a file
+    // that is not on the screen any more is of no use.
+    readonly property int thumbnailLimit: 24
     // Cache under the user's XDG cache directory, not a predictable shared
     // /tmp path.
     readonly property string thumbnailDir: {
@@ -174,6 +181,34 @@ Item {
         Helper.exec(["mkdir", thumbnailDir], function () {});
         // Keep the cache of the thumbnails from filling the disk.
         Helper.exec(["thumb-clean", thumbnailDir, String(thumbnailCacheLimit)], function () {});
+    }
+
+    // The size of the thumbnails changed: the pictures of the old size are
+    // of no use now. The grid clears the cache and asks every tile for its
+    // picture again. It is done here and not in the tiles, for the tiles
+    // would clear the cache and ask for every file of the folder once more
+    // each, which made the app busy for a long while.
+    Connections {
+        target: Config
+        function onThumbnailSizeChanged() {
+            mode.thumbnailCache = {};
+            mode.thumbnailPending = {};
+            mode.thumbnailFailed = {};
+            mode.thumbnailVersion++;
+            // The pictures of the old size are dropped, so that the helper
+            // does not spend its time on pictures that nobody wants.
+            Helper.clearPictures();
+            // Every tile asks for its picture again, at the new size.
+            for (var i = 0; i < mode.thumbnailTiles.length; i++) {
+                var tile = mode.thumbnailTiles[i];
+                if (!tile)
+                    continue;
+                tile.imageLoadFailed = false;
+                mode.requestThumbnail(tile.modelData);
+            }
+            // The pictures of the old size take room on the disk, they go.
+            Helper.exec(["thumb-clean", mode.thumbnailDir, String(mode.thumbnailCacheLimit)], function () {});
+        }
     }
 
     function canThumbnail(entry) {
@@ -222,23 +257,40 @@ Item {
         var failedAt = thumbnailFailed[key];
         if (failedAt !== undefined && Date.now() - failedAt < 30000)
             return;
+        // Too many pictures are on their way already. This one waits until a
+        // place is free, so that the queue of the helper stays small.
+        if (Object.keys(thumbnailPending).length >= thumbnailLimit)
+            return;
         thumbnailPending[key] = true;
         var base = entry.name.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-48);
         var out = thumbnailDir + "/" + pathHash(key) + "-" + base + ".png";
         Helper.execPicture(["thumbnail", entry.path, out, Config.thumbnailSize.toString()], function (res) {
             delete thumbnailPending[key];
-            if (!res)
-                return;
-            if (res.ok && res.thumb) {
+            if (res && res.ok && res.thumb) {
                 thumbnailCache[key] = res.thumb;
                 thumbnailVersion++;
                 delete thumbnailFailed[key];
-            } else if (res.error !== "cancelled") {
+            } else if (res && res.error !== "cancelled") {
                 // A picture that was dropped is not a failure, it is asked
                 // for again the next time.
                 thumbnailFailed[key] = Date.now();
             }
+            // A place is free now, the pictures that waited may be made.
+            mode.pumpThumbnails();
         });
+    }
+
+    // The tiles that have no picture yet ask for one again. Only a number of
+    // pictures is made at a time, the others wait for a free place.
+    function pumpThumbnails() {
+        for (var i = 0; i < thumbnailTiles.length; i++) {
+            var tile = thumbnailTiles[i];
+            if (!tile || !tile.thumbnailEnabled)
+                continue;
+            if (tile.thumbnailSrc.length > 0)
+                continue;
+            requestThumbnail(tile.modelData);
+        }
     }
 
     // Arrow key navigation within the visible entries.
@@ -495,8 +547,17 @@ Item {
 
             Component.onCompleted: {
                 imageLoadFailed = false;
+                mode.thumbnailTiles.push(tile);
                 if (thumbnailEnabled)
                     mode.requestThumbnail(modelData);
+            }
+
+            // The tile is gone: the grid shall not ask for a picture that
+            // nobody can see any more.
+            Component.onDestruction: {
+                var i = mode.thumbnailTiles.indexOf(tile);
+                if (i !== -1)
+                    mode.thumbnailTiles.splice(i, 1);
             }
 
             // Re-request thumbnails when the delegate is recycled for a
@@ -518,20 +579,6 @@ Item {
                     if (Config.showThumbnails && thumbnailEnabled) {
                         imageLoadFailed = false;
                         mode.requestThumbnail(modelData);
-                    }
-                }
-                function onThumbnailSizeChanged() {
-                    // The thumbnail size changed: invalidate the cache so
-                    // thumbnails are regenerated at the new size.
-                    thumbnailCache = {};
-                    thumbnailPending = {};
-                    thumbnailFailed = {};
-                    thumbnailVersion++;
-                    // Re-request thumbnails for all visible entries that can
-                    // have one.
-                    for (var i = 0; i < Fs.visible.length; i++) {
-                        if (mode.canThumbnail(Fs.visible[i]))
-                            mode.requestThumbnail(Fs.visible[i]);
                     }
                 }
             }

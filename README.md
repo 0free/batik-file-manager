@@ -41,7 +41,8 @@ binary.
   thumbnail size comes with the width of its tile, so a bigger thumbnail is
   shown in a bigger tile. The width of every size can be moved on its own
   with the bar beside it, and the tile of the size that is shown now follows
-  the bar.
+  the bar. A new size makes the pictures of the files again; they are made
+  in the background, a few at a time, and the app stays quick meanwhile.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
   switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.
