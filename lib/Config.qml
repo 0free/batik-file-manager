@@ -943,6 +943,15 @@ QtObject {
         touch();
     }
 
+    // The widths of the tiles are put back to the widths that belong to the
+    // sizes of the thumbnails. Every size has a tile that is wide enough
+    // for its picture again.
+    function resetTileWidths() {
+        thumbnailTileWidths = Object.assign({}, defaultTileWidths);
+        gridTileWidth = tileWidthForThumbnail(thumbnailSize);
+        touch();
+    }
+
     function apply(data) {
         if (!data)
             return;

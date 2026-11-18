@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "A pasta \"{0}\" não existe mais",
         "settings.defaultView": "Vista predefinida",
         "settings.tileWidth": "Largura dos mosaicos",
+        "settings.resetWidths": "Redefinir as larguras",
         "settings.sectionGeneral": "Geral",
         "settings.sectionSizes": "Tamanhos",
         "settings.sectionLayout": "Disposição",

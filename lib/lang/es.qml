@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "La carpeta \"{0}\" ya no existe",
         "settings.defaultView": "Vista predeterminada",
         "settings.tileWidth": "Ancho de las baldosas",
+        "settings.resetWidths": "Restablecer los anchos",
         "settings.sectionGeneral": "General",
         "settings.sectionSizes": "Tamaños",
         "settings.sectionLayout": "Disposición",

@@ -808,6 +808,15 @@ Rectangle {
                             }
                         }
                     }
+
+                    // The widths of the tiles can be put back to the widths
+                    // that belong to the sizes, for when the bars were moved
+                    // away from them.
+                    AppButton {
+                        caption: I18n.t("settings.resetWidths")
+                        icon: "undo"
+                        onClicked: Config.resetTileWidths()
+                    }
                 }
 
                 Text {

@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "La cartella \"{0}\" non esiste più",
         "settings.defaultView": "Vista predefinita",
         "settings.tileWidth": "Larghezza delle tessere",
+        "settings.resetWidths": "Ripristina le larghezze",
         "settings.sectionGeneral": "Generale",
         "settings.sectionSizes": "Dimensioni",
         "settings.sectionLayout": "Disposizione",

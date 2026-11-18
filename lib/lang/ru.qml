@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "Папки «{0}» больше нет",
         "settings.defaultView": "Вид по умолчанию",
         "settings.tileWidth": "Ширина плитки",
+        "settings.resetWidths": "Сбросить ширины",
         "settings.sectionGeneral": "Общие",
         "settings.sectionSizes": "Размеры",
         "settings.sectionLayout": "Расположение",

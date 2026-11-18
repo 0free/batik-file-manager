@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "Der Ordner \"{0}\" ist nicht mehr da",
         "settings.defaultView": "Standardansicht",
         "settings.tileWidth": "Kachelbreite",
+        "settings.resetWidths": "Breiten zurüksetzen",
         "settings.sectionGeneral": "Allgemein",
         "settings.sectionSizes": "Größen",
         "settings.sectionLayout": "Anordnung",

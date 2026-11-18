@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "Le dossier « {0} » n'existe plus",
         "settings.defaultView": "Vue par défaut",
         "settings.tileWidth": "Largeur des tuiles",
+        "settings.resetWidths": "Réinitialiser les largeurs",
         "settings.sectionGeneral": "Général",
         "settings.sectionSizes": "Tailles",
         "settings.sectionLayout": "Disposition",

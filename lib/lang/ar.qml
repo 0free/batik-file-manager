@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "المجلد \"{0}\" لم يعد موجودًا",
         "settings.defaultView": "العرض الافتراضي",
         "settings.tileWidth": "عرض البلاطة",
+        "settings.resetWidths": "إعادة تعيين العرض",
         "settings.sectionGeneral": "عام",
         "settings.sectionSizes": "المقاسات",
         "settings.sectionLayout": "التخطيط",

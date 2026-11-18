@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "文件夹“{0}”已不存在",
         "settings.defaultView": "默认视图",
         "settings.tileWidth": "图块宽度",
+        "settings.resetWidths": "重置宽度",
         "settings.sectionGeneral": "常规",
         "settings.sectionSizes": "尺寸",
         "settings.sectionLayout": "布局",

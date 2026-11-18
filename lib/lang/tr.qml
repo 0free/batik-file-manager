@@ -279,6 +279,7 @@ QtObject {
         "op.folderMissing": "\"{0}\" klasörü artık yok",
         "settings.defaultView": "Varsayılan görünüm",
         "settings.tileWidth": "Karo genişliği",
+        "settings.resetWidths": "Genişlikleri sıfırla",
         "settings.sectionGeneral": "Genel",
         "settings.sectionSizes": "Boyutlar",
         "settings.sectionLayout": "Yerleşim",
