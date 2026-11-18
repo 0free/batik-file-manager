@@ -161,11 +161,11 @@ import "../lib"
     // gone.
     AppButton {
         id: sidebarButton
-        x: I18n.rtl ? bar.width - 30 : 2
+        x: I18n.rtl ? bar.width - Theme.toolbarIconSize : 2
         anchors.verticalCenter: parent.verticalCenter
-        width: 28
-        height: 28
-        buttonSize: 22
+        width: Theme.toolbarIconSize
+        height: Theme.toolbarIconSize
+        buttonSize: Theme.toolbarIconSize
         icon: "sidebar"
         checked: Config.showMainPanel
         tooltip: I18n.t("nav.sidebar")
@@ -230,9 +230,10 @@ import "../lib"
                 anchors.leftMargin: I18n.rtl ? 0 : (sepIcon.visible ? 2 : 5)
                 anchors.rightMargin: I18n.rtl ? (sepIcon.visible ? 2 : 5) : 0
                 anchors.verticalCenter: parent.verticalCenter
-                width: 18
-                height: 18
-                iconSize: 18
+                // The size of the pictures of the toolbar.
+                width: Theme.toolbarIconSize * 0.58
+                height: width
+                iconSize: width
                 source: parent.hasIcon ? Icons.file(parent.modelData.icon) : ""
             }
 
