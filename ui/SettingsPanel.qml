@@ -653,105 +653,157 @@ Rectangle {
                     onMoved: (v) => Config.iconSize = v
                 }
 
-                // The table of the thumbnails. A thumbnail size always comes
-                // with the width of the tile that holds it, so that a bigger
-                // thumbnail is shown in a bigger tile.
+                // The table of the thumbnails. Every size of a thumbnail comes
+                // with the width of the tile that holds it, and the width of
+                // every size can be moved on its own.
                 Column {
                     id: thumbnailTable
                     width: body.width
                     spacing: 2
                     LayoutMirroring.enabled: I18n.rtl
+                    // The width of the column with the sizes, the width of the
+                    // column with the numbers and the room between them.
+                    readonly property int sizeColumn: 90
+                    readonly property int valueColumn: 74
+                    readonly property int columnGap: 8
 
-                    Row {
+                    Item {
                         width: thumbnailTable.width
                         height: 24
-                        spacing: 8
 
-                        Item {
-                            width: 140
-                            height: parent.height
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: thumbnailTable.columnGap
 
-                            Text {
-                                anchors.fill: parent
-                                text: I18n.t("settings.thumbnailSize")
-                                color: Theme.textFaint
-                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                verticalAlignment: Text.AlignVCenter
-                                horizontalAlignment: I18n.alignment
-                                elide: Text.ElideRight
+                            Item {
+                                width: thumbnailTable.sizeColumn
+                                height: parent.height
+
+                                Text {
+                                    anchors.fill: parent
+                                    text: I18n.t("settings.thumbnailSize")
+                                    color: Theme.textFaint
+                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                    verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: I18n.alignment
+                                    elide: Text.ElideRight
+                                }
                             }
-                        }
 
-                        Item {
-                            width: 100
-                            height: parent.height
+                            Item {
+                                width: parent.width - thumbnailTable.sizeColumn
+                                    - thumbnailTable.valueColumn - thumbnailTable.columnGap * 2
+                                height: parent.height
 
-                            Text {
-                                anchors.fill: parent
-                                text: I18n.t("settings.tileWidth")
-                                color: Theme.textFaint
-                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                verticalAlignment: Text.AlignVCenter
-                                horizontalAlignment: I18n.alignment
-                                elide: Text.ElideRight
+                                Text {
+                                    anchors.fill: parent
+                                    text: I18n.t("settings.tileWidth")
+                                    color: Theme.textFaint
+                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                    verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: I18n.alignment
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Item {
+                                width: thumbnailTable.valueColumn
+                                height: parent.height
+
+                                Text {
+                                    anchors.fill: parent
+                                    text: "px"
+                                    color: Theme.textFaint
+                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                    verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: I18n.alignment
+                                }
                             }
                         }
                     }
 
                     Repeater {
-                        model: Config.thumbnailPresets
+                        model: Config.thumbnailSizes
 
                         delegate: Rectangle {
                             required property var modelData
                             width: thumbnailTable.width
-                            height: 26
+                            height: 34
                             radius: Theme.radiusSmall
-                            color: Config.thumbnailSize === modelData.size
-                                ? Theme.accent : "transparent"
+                            color: Config.thumbnailSize === modelData
+                                ? Theme.accentSoft : "transparent"
 
                             Row {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6
                                 anchors.rightMargin: 6
-                                spacing: 8
+                                spacing: thumbnailTable.columnGap
 
                                 Item {
-                                    width: 128
+                                    width: thumbnailTable.sizeColumn
                                     height: parent.height
 
                                     Text {
                                         anchors.fill: parent
-                                        text: modelData.size
-                                        color: Config.thumbnailSize === modelData.size
-                                            ? Theme.accentText : Theme.text
+                                        text: modelData
+                                        color: Config.thumbnailSize === modelData
+                                            ? Theme.accent : Theme.text
                                         font.pixelSize: Theme.fontSize
                                         verticalAlignment: Text.AlignVCenter
                                         horizontalAlignment: I18n.alignment
+                                    }
+
+                                    // The size is chosen by a click on it.
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.thumbnailSize = modelData
+                                    }
+                                }
+
+                                // The bar that moves the width of the tile of
+                                // this size.
+                                Item {
+                                    width: parent.width - thumbnailTable.sizeColumn
+                                        - thumbnailTable.valueColumn - thumbnailTable.columnGap * 2
+                                    height: parent.height
+
+                                    AppSlider {
+                                        id: tileWidthBar
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        showValue: false
+                                        from: 100
+                                        to: 2000
+                                        step: 10
+                                        value: Config.tileWidthForThumbnail(modelData)
+                                        onMoved: (v) => Config.setTileWidthForThumbnail(modelData, v)
                                     }
                                 }
 
                                 Item {
-                                    width: 100
+                                    width: thumbnailTable.valueColumn
                                     height: parent.height
 
                                     Text {
                                         anchors.fill: parent
-                                        text: modelData.tile
-                                        color: Config.thumbnailSize === modelData.size
-                                            ? Theme.accentText : Theme.textDim
+                                        text: Config.tileWidthForThumbnail(modelData)
+                                        color: Config.thumbnailSize === modelData
+                                            ? Theme.accent : Theme.textDim
                                         font.pixelSize: Theme.fontSize
+                                        font.family: Theme.monoFamily
                                         verticalAlignment: Text.AlignVCenter
                                         horizontalAlignment: I18n.alignment
                                     }
-                                }
-                            }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    Config.thumbnailSize = modelData.size;
-                                    Config.gridTileWidth = modelData.tile;
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.thumbnailSize = modelData
+                                    }
                                 }
                             }
                         }

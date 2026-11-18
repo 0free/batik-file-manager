@@ -440,17 +440,22 @@ QtObject {
     property real mainPanelWidth: 210
     // Width of the tree view panel inside ViewArea.
     property real treeViewWidth: 250
-    // The sizes of a thumbnail and of the tile that holds it. The settings
-    // offer them as a table; a size always comes with the width of its tile,
-    // so that a bigger thumbnail is shown in a bigger tile.
-    readonly property var thumbnailPresets: [
-        { "size": 32, "tile": 160 },
-        { "size": 64, "tile": 200 },
-        { "size": 128, "tile": 280 },
-        { "size": 256, "tile": 400 },
-        { "size": 512, "tile": 660 },
-        { "size": 1024, "tile": 1160 }
-    ]
+    // The sizes of the thumbnails that the settings offer. They stand in a
+    // table together with the width of the tile that holds them.
+    readonly property var thumbnailSizes: [32, 64, 128, 256, 512, 1024]
+    // The width of the tile that belongs to a size of a thumbnail, as it is
+    // set at the first start.
+    readonly property var defaultTileWidths: ({
+        "32": 160,
+        "64": 200,
+        "128": 280,
+        "256": 400,
+        "512": 660,
+        "1024": 1160
+    })
+    // The width of the tile that belongs to every size of a thumbnail. Every
+    // size has a width of its own, the settings let it be moved.
+    property var thumbnailTileWidths: Object.assign({}, defaultTileWidths)
     // The width of a tile of the grid view, in pixels. It belongs to the size
     // of the thumbnail and is not a limit: the tile is as wide as this.
     property int gridTileWidth: 400
@@ -824,6 +829,7 @@ QtObject {
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
             "thumbnailSize": thumbnailSize,
+            "thumbnailTileWidths": thumbnailTileWidths,
             "detailsSpacing": detailsSpacing,
             "gridSpacing": gridSpacing,
             "listSpacing": listSpacing,
@@ -912,11 +918,25 @@ QtObject {
 
     // The width of a tile that belongs to a thumbnail size.
     function tileWidthForThumbnail(size) {
-        for (var i = 0; i < thumbnailPresets.length; i++) {
-            if (thumbnailPresets[i].size === size)
-                return thumbnailPresets[i].tile;
-        }
+        var key = String(size);
+        if (thumbnailTileWidths && thumbnailTileWidths[key] !== undefined)
+            return thumbnailTileWidths[key];
+        if (defaultTileWidths[key] !== undefined)
+            return defaultTileWidths[key];
         return gridTileWidth;
+    }
+
+    // The width of the tile of a size of a thumbnail is moved. The width of
+    // the size that is shown now is the width of the grid as well, so that
+    // the view follows the bar that is moved.
+    function setTileWidthForThumbnail(size, width) {
+        var key = String(size);
+        var widths = Object.assign({}, thumbnailTileWidths);
+        widths[key] = Math.max(100, Math.min(2000, Math.round(width)));
+        thumbnailTileWidths = widths;
+        if (thumbnailSize === size)
+            gridTileWidth = widths[key];
+        touch();
     }
 
     function apply(data) {
@@ -1007,8 +1027,19 @@ QtObject {
             data["treeIndentSize"] !== undefined ? data["treeIndentSize"]
                 : Math.max(8, Math.round(treeArrowSize * 0.8))));
         // The width of a grid tile belongs to the size of its thumbnail now.
-        // A tile is as wide as the table of the settings says instead of
-        // being limited to a maximum width.
+        // Every size of a thumbnail has a width of its own, and the bar of
+        // the settings can move it. A tile is as wide as the table of the
+        // settings says instead of being limited to a maximum width.
+        var tileWidths = Object.assign({}, defaultTileWidths);
+        if (data["thumbnailTileWidths"] !== undefined) {
+            var savedWidths = data["thumbnailTileWidths"];
+            for (var tileKey in savedWidths) {
+                var tileWidth = savedWidths[tileKey];
+                if (typeof tileWidth === "number" && tileWidth >= 100 && tileWidth <= 2000)
+                    tileWidths[tileKey] = Math.round(tileWidth);
+            }
+        }
+        thumbnailTileWidths = tileWidths;
         gridTileWidth = tileWidthForThumbnail(thumbnailSize);
         showStatusBar = data["showStatusBar"] !== undefined ? data["showStatusBar"] : showStatusBar;
         previewImages = data["previewImages"] !== undefined ? data["previewImages"] : previewImages;
