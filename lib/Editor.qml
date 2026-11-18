@@ -91,12 +91,18 @@ QtObject {
 
     // --------------------------------------------------------------- the file
 
-    // The editor can show this file.
+    // The editor can show this file unless it is one of the kinds that are
+    // no text. A file of a kind that is not known gets its chance: a text
+    // file without a known ending is read just as well, and a file that
+    // cannot be read opens with the program of the desktop.
     function canOpen(entry) {
         if (!entry || entry.dir)
             return false;
         var cat = entry.cat;
-        return cat === "code" || cat === "config" || cat === "document";
+        return !(cat === "image" || cat === "video" || cat === "audio"
+            || cat === "archive" || cat === "font" || cat === "app"
+            || cat === "disk" || cat === "pdf" || cat === "spreadsheet"
+            || cat === "presentation" || cat === "ebook");
     }
 
     // Open a file in the editor.
@@ -110,7 +116,10 @@ QtObject {
         editor.dirty = false;
         Helper.exec(["text-read", entry.path], function (res) {
             if (!res || !res.ok) {
-                editor.errorText = res && res.error ? res.error : I18n.t("editor.readFailed");
+                // Not a text file after all. It goes to the program of the
+                // desktop instead of the editor.
+                editor.close();
+                Fs.editEntry(entry);
                 return;
             }
             editor.language = res.lang || "txt";
