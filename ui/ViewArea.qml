@@ -90,12 +90,27 @@ Item {
         return treePane.handleKey(key);
     }
 
-    // Type ahead: jump to the first visible entry whose name starts with the
-    // typed buffer (case-insensitive), select it and scroll it into view.
+    // Type ahead: jump to the next visible entry whose name starts with the
+    // typed buffer (case-insensitive), select it and scroll it into view. The
+    // search begins after the entry that is selected now and goes round, so
+    // every key that is typed walks on to the next name that matches, even
+    // when the buffer still fits the name of the entry it stands on.
     function typeAhead(text) {
         var visible = Fs.visible;
+        if (visible.length === 0)
+            return false;
         var lower = text.toLowerCase();
-        for (var i = 0; i < visible.length; i++) {
+        var start = 0;
+        if (Fs.selected.length > 0) {
+            for (var s = 0; s < visible.length; s++) {
+                if (visible[s].path === Fs.selected[0]) {
+                    start = s + 1;
+                    break;
+                }
+            }
+        }
+        for (var n = 0; n < visible.length; n++) {
+            var i = (start + n) % visible.length;
             var name = Format.fileName(visible[i]);
             if (name.toLowerCase().indexOf(lower) === 0) {
                 Fs.selectOnly(visible[i].path);
