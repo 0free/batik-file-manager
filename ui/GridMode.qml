@@ -52,8 +52,9 @@ Item {
     readonly property var nameInfo: measure.measure(Fs.visible)
 
     // Where the name and the size stand in a tile: beside the thumbnail or
-    // below it.
-    readonly property bool textBelow: Config.gridTextPosition === "below"
+    // below it. Every size of a thumbnail has a place of its own, the size
+    // that is shown now tells which one it is.
+    readonly property bool textBelow: Config.textPositionForThumbnail(Config.thumbnailSize) === "below"
 
     // The width of a tile, set by the table of the settings. The number of
     // the table is the width of the tile in pixels, nothing else changes

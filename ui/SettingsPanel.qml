@@ -665,6 +665,7 @@ Rectangle {
                     // column with the numbers and the room between them.
                     readonly property int sizeColumn: 90
                     readonly property int valueColumn: 74
+                    readonly property int iconColumn: 32
                     readonly property int columnGap: 8
 
                     Item {
@@ -694,7 +695,8 @@ Rectangle {
 
                             Item {
                                 width: parent.width - thumbnailTable.sizeColumn
-                                    - thumbnailTable.valueColumn - thumbnailTable.columnGap * 2
+                                    - thumbnailTable.valueColumn - thumbnailTable.iconColumn
+                                    - thumbnailTable.columnGap * 3
                                 height: parent.height
 
                                 Text {
@@ -720,6 +722,13 @@ Rectangle {
                                     verticalAlignment: Text.AlignVCenter
                                     horizontalAlignment: I18n.alignment
                                 }
+                            }
+
+                            // The column with the button that changes the
+                            // place of the name of this size.
+                            Item {
+                                width: thumbnailTable.iconColumn
+                                height: parent.height
                             }
                         }
                     }
@@ -767,7 +776,8 @@ Rectangle {
                                 // this size.
                                 Item {
                                     width: parent.width - thumbnailTable.sizeColumn
-                                        - thumbnailTable.valueColumn - thumbnailTable.columnGap * 2
+                                        - thumbnailTable.valueColumn - thumbnailTable.iconColumn
+                                        - thumbnailTable.columnGap * 3
                                     height: parent.height
 
                                     AppSlider {
@@ -805,6 +815,32 @@ Rectangle {
                                         onClicked: Config.thumbnailSize = modelData
                                     }
                                 }
+
+                                // The button that changes the place of the name
+                                // for this size: beside the picture or below
+                                // it. The picture shows the place that is used
+                                // now, a click changes it.
+                                Item {
+                                    width: thumbnailTable.iconColumn
+                                    height: parent.height
+
+                                    AppButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: thumbnailTable.iconColumn
+                                        height: thumbnailTable.iconColumn
+                                        mirrorIcon: false
+                                        icon: Config.textPositionForThumbnail(modelData) === "below"
+                                            ? "textbelow" : "textbeside"
+                                        tooltip: Config.textPositionForThumbnail(modelData) === "below"
+                                            ? I18n.t("settings.gridTextBelow")
+                                            : I18n.t("settings.gridTextRight")
+                                        onClicked: {
+                                            Config.thumbnailSize = modelData;
+                                            Config.toggleTextPositionForThumbnail(modelData);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -835,7 +871,7 @@ Rectangle {
                         { "value": "below", "label": I18n.t("settings.gridTextBelow") }
                     ]
                     currentValue: Config.gridTextPosition
-                    onActivated: (v) => Config.gridTextPosition = v
+                    onActivated: (v) => Config.setGridTextPosition(v)
                 }
 
                 AppSlider {

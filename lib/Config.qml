@@ -482,8 +482,13 @@ QtObject {
     property string detailsScrollDirection: "vertical"
 
     // Where the name and the size of a tile of the grid view stand: beside
-    // the thumbnail ("right") or below it ("below").
+    // the thumbnail ("right") or below it ("below"). This is the place that
+    // every size of a thumbnail follows.
     property string gridTextPosition: "right"
+    // The place of the name for the sizes of the thumbnails that have a
+    // place of their own. A size that is not in here follows the place
+    // above.
+    property var thumbnailTextPositions: ({})
 
     // ------------------------------------------------------------ internal
     property bool loaded: false
@@ -909,6 +914,7 @@ QtObject {
             "listScrollDirection": listScrollDirection,
             "gridScrollDirection": gridScrollDirection,
             "gridTextPosition": gridTextPosition,
+            "thumbnailTextPositions": thumbnailTextPositions,
             "compactScrollDirection": compactScrollDirection,
             "detailsScrollDirection": detailsScrollDirection
         };
@@ -949,6 +955,35 @@ QtObject {
     function resetTileWidths() {
         thumbnailTileWidths = Object.assign({}, defaultTileWidths);
         gridTileWidth = tileWidthForThumbnail(thumbnailSize);
+        touch();
+    }
+
+    // The place of the name in a tile for a size of a thumbnail. A size that
+    // has no place of its own follows the place of all the sizes.
+    function textPositionForThumbnail(size) {
+        var own = thumbnailTextPositions[String(size)];
+        if (own === "right" || own === "below")
+            return own;
+        return gridTextPosition;
+    }
+
+    // The place of the name is changed for a size of a thumbnail. Only this
+    // size follows it, the other ones keep the place they have.
+    function toggleTextPositionForThumbnail(size) {
+        var key = String(size);
+        var positions = Object.assign({}, thumbnailTextPositions);
+        positions[key] = textPositionForThumbnail(size) === "below" ? "right" : "below";
+        thumbnailTextPositions = positions;
+        touch();
+    }
+
+    // The place of the name is set for every size of a thumbnail at once.
+    // The sizes that had a place of their own follow it again.
+    function setGridTextPosition(position) {
+        if (position !== "right" && position !== "below")
+            return;
+        gridTextPosition = position;
+        thumbnailTextPositions = {};
         touch();
     }
 
@@ -1127,6 +1162,17 @@ QtObject {
         // Only the two known positions are used, an unknown one falls back.
         if (gridTextPosition !== "right" && gridTextPosition !== "below")
             gridTextPosition = "right";
+        // Every size of a thumbnail may have a place of its own for the name.
+        var textPositions = {};
+        if (data["thumbnailTextPositions"] !== undefined) {
+            var savedPositions = data["thumbnailTextPositions"];
+            for (var positionKey in savedPositions) {
+                var position = savedPositions[positionKey];
+                if (position === "right" || position === "below")
+                    textPositions[positionKey] = position;
+            }
+        }
+        thumbnailTextPositions = textPositions;
         compactScrollDirection = data["compactScrollDirection"] !== undefined ? data["compactScrollDirection"] : compactScrollDirection;
         detailsScrollDirection = data["detailsScrollDirection"] !== undefined ? data["detailsScrollDirection"] : detailsScrollDirection;
         I18n.language = language;
