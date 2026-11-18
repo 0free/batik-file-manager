@@ -83,13 +83,11 @@ import "../lib"
         if (!p)
             return parts;
 
-        // The path that leads to the home folder is not spelled out. The
-        // house of the home folder is gone, the sidebar button of the bar
-        // stands where it was.
-        var _language = I18n.language;
+        // The home folder is shown as a little house, the path that leads
+        // to it is not spelled out.
         var home = Fs.homeDir();
         if (home && (p === home || p.indexOf(home + "/") === 0)) {
-            parts.push({ "label": I18n.t("nav.home"), "path": home, "dir": true });
+            parts.push({ "label": home, "path": home, "dir": true, "icon": "home" });
             bar.addFolders(parts, home, p.substring(home.length));
             return parts;
         }
@@ -199,7 +197,8 @@ import "../lib"
             required property int index
             required property var modelData
             readonly property bool last: modelData.path === Fs.path
-            // Some parts of the path are shown as a picture.
+            // Some parts of the path are shown as a picture, the home
+            // folder is a little house.
             readonly property bool hasIcon: modelData.icon !== undefined
                 && String(modelData.icon).length > 0
             readonly property int textStartInset: 8
@@ -222,7 +221,7 @@ import "../lib"
                 opacity: 0.55
             }
 
-            // The picture of the part of the path.
+            // The house of the home folder.
             Icon {
                 id: crumbIcon
                 visible: parent.hasIcon
