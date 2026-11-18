@@ -83,11 +83,13 @@ import "../lib"
         if (!p)
             return parts;
 
-        // The home folder is shown as a little house, the path that leads
-        // to it is not spelled out.
+        // The path that leads to the home folder is not spelled out. The
+        // house of the home folder is gone, the sidebar button of the bar
+        // stands where it was.
+        var _language = I18n.language;
         var home = Fs.homeDir();
         if (home && (p === home || p.indexOf(home + "/") === 0)) {
-            parts.push({ "label": home, "path": home, "dir": true, "icon": "home" });
+            parts.push({ "label": I18n.t("nav.home"), "path": home, "dir": true });
             bar.addFolders(parts, home, p.substring(home.length));
             return parts;
         }
@@ -157,11 +159,27 @@ import "../lib"
     }
 
     // Breadcrumbs ----------------------------------------------------------
+    // The side panel is shown or hidden here, the button of the toolbar is
+    // gone.
+    AppButton {
+        id: sidebarButton
+        x: I18n.rtl ? bar.width - 30 : 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: 28
+        height: 28
+        buttonSize: 22
+        icon: "sidebar"
+        checked: Config.showMainPanel
+        tooltip: I18n.t("nav.sidebar")
+        visible: !bar.locationEditing
+        onClicked: Config.showMainPanel = !Config.showMainPanel
+    }
+
     ListView {
         id: crumbs
-        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : parent.left
+        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : sidebarButton.right
         anchors.right: I18n.rtl ? parent.right : (customChip.visible ? customChip.left : search.left)
-        anchors.leftMargin: I18n.rtl ? 12 : 0
+        anchors.leftMargin: I18n.rtl ? 12 : 4
         anchors.rightMargin: I18n.rtl ? 0 : 12
         anchors.verticalCenter: parent.verticalCenter
         height: 30
@@ -181,8 +199,7 @@ import "../lib"
             required property int index
             required property var modelData
             readonly property bool last: modelData.path === Fs.path
-            // Some parts of the path are shown as a picture, the home
-            // folder is a little house.
+            // Some parts of the path are shown as a picture.
             readonly property bool hasIcon: modelData.icon !== undefined
                 && String(modelData.icon).length > 0
             readonly property int textStartInset: 8
@@ -205,7 +222,7 @@ import "../lib"
                 opacity: 0.55
             }
 
-            // The house of the home folder.
+            // The picture of the part of the path.
             Icon {
                 id: crumbIcon
                 visible: parent.hasIcon

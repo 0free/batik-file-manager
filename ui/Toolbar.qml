@@ -163,8 +163,6 @@ Item {
     }
 
     function checkedFor(id) {
-        if (id === "sidebar")
-            return Config.showMainPanel;
         if (id === "settings")
             return window.settingsShown;
         if (id === "imagePreview")
@@ -228,9 +226,6 @@ Item {
             break;
         case "newfolder":
             window.showNewFolder();
-            break;
-        case "sidebar":
-            Config.showMainPanel = !Config.showMainPanel;
             break;
         case "settings":
             window.toggleSettings();
@@ -461,7 +456,7 @@ Item {
                     buttonSize: bar.itemSize
                     draggable: !bar.collapsed
                     checked: bar.checkedFor(modelData)
-                    iconOnAccent: modelData === "sidebar" || modelData === "settings"
+                    iconOnAccent: modelData === "settings"
                     enabled: {
                         if (modelData === "back")
                             return Fs.canGoBack;

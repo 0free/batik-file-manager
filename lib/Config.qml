@@ -236,7 +236,6 @@ QtObject {
         { "id": "foldersFirst", "label": "Folders first", "icon": "foldernew", "key": "nav.foldersFirst" },
         { "id": "statusBar", "label": "Status bar", "icon": "monitor", "key": "nav.statusBar" },
         { "id": "keyboardShortcuts", "label": "Keyboard shortcuts", "icon": "dots", "key": "nav.keyboardShortcuts" },
-        { "id": "sidebar", "label": "Sidebar", "icon": "sidebar", "key": "nav.sidebar" },
         { "id": "settings", "label": "Settings", "icon": "settings", "key": "nav.settings" }
     ]
 
@@ -244,7 +243,7 @@ QtObject {
         "back", "forward", "up", "home", "refresh",
         "newfolder", "viewtree", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
         "imagePreview", "photoViewer", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
-        "sidebar", "settings"
+        "settings"
     ]
     property var toolbarHidden: []
     // Where the buttons of the strip live: "aboveLocationBar" puts them on a
@@ -1034,7 +1033,7 @@ QtObject {
         detailColumns = columns;
         migrateFilter();
         toolbarOrder = (Array.isArray(data["toolbarOrder"]) ? data["toolbarOrder"] : toolbarOrder)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar"; });
         // A button that came with a newer version is put at the end of the
         // order of an older one, so that it is there at all.
         var order = toolbarOrder.slice();
@@ -1044,7 +1043,7 @@ QtObject {
         }
         toolbarOrder = order;
         toolbarHidden = (Array.isArray(data["toolbarHidden"]) ? data["toolbarHidden"] : toolbarHidden)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar"; });
         toolbarPosition = data["toolbarPosition"] !== undefined ? data["toolbarPosition"] : toolbarPosition;
         // Migrate old "titlebar" value to "aboveLocationBar".
         if (toolbarPosition === "titlebar")
@@ -1874,7 +1873,7 @@ QtObject {
             "newfolder", "viewtree", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
             "imagePreview", "showThumbnails", "showDevices", "scrollDirection",
             "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar",
-            "keyboardShortcuts", "sidebar", "settings"
+            "keyboardShortcuts", "settings"
         ];
         toolbarHidden = [];
     }
