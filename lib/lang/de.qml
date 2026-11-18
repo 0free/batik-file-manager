@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "Zoom der Ansichten",
         "settings.iconSize": "Symbolgröße",
         "settings.thumbnailSize": "Vorschaubildgröße",
-        "settings.gridTextPosition": "Textposition im Raster",
         "settings.gridTextRight": "Neben dem Vorschaubild",
         "settings.gridTextBelow": "Unter dem Vorschaubild",
         "settings.toolbarIconSize": "Symbolgröße Symbolleiste",

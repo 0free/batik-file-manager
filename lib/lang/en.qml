@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "View zoom",
         "settings.iconSize": "Icon size",
         "settings.thumbnailSize": "Thumbnail size",
-        "settings.gridTextPosition": "Grid text position",
         "settings.gridTextRight": "Beside the thumbnail",
         "settings.gridTextBelow": "Below the thumbnail",
         "settings.toolbarIconSize": "Toolbar icon size",

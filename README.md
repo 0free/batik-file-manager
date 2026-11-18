@@ -51,7 +51,6 @@ binary.
   The name of a file may stand beside the picture or below it. Every size of
   a thumbnail has a place of its own, and the button at the end of its row
   changes it: the picture of the button shows the place that is used now.
-  The list *Grid text position* sets the place for all the sizes at once.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
   switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.

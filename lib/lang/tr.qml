@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "Görünüm yakınlaştırması",
         "settings.iconSize": "Simge boyutu",
         "settings.thumbnailSize": "Küçük resim boyutu",
-        "settings.gridTextPosition": "Izgara metin konumu",
         "settings.gridTextRight": "Küçük resmin yanında",
         "settings.gridTextBelow": "Küçük resmin altında",
         "settings.toolbarIconSize": "Araç çubuğu simge boyutu",

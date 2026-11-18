@@ -855,25 +855,6 @@ Rectangle {
                     }
                 }
 
-                Text {
-                    width: body.width
-                    text: I18n.t("settings.gridTextPosition")
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSize
-                    horizontalAlignment: I18n.alignment
-                }
-
-                AppSelect {
-                    width: 200
-                    height: 30
-                    model: [
-                        { "value": "right", "label": I18n.t("settings.gridTextRight") },
-                        { "value": "below", "label": I18n.t("settings.gridTextBelow") }
-                    ]
-                    currentValue: Config.gridTextPosition
-                    onActivated: (v) => Config.setGridTextPosition(v)
-                }
-
                 AppSlider {
                     width: body.width
                     label: I18n.t("settings.toolbarIconSize")

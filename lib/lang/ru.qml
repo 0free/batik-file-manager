@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "Масштаб вида",
         "settings.iconSize": "Размер значка",
         "settings.thumbnailSize": "Размер эскиза",
-        "settings.gridTextPosition": "Положение текста в сетке",
         "settings.gridTextRight": "Рядом с миниатюрой",
         "settings.gridTextBelow": "Под миниатюрой",
         "settings.toolbarIconSize": "Размер значка панели инструментов",

@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "Zoom de las vistas",
         "settings.iconSize": "Tamaño de icono",
         "settings.thumbnailSize": "Tamaño de la miniatura",
-        "settings.gridTextPosition": "Posición del texto en la cuadrícula",
         "settings.gridTextRight": "Junto a la miniatura",
         "settings.gridTextBelow": "Debajo de la miniatura",
         "settings.toolbarIconSize": "Tamaño de icono de la barra de herramientas",

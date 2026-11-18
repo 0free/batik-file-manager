@@ -483,7 +483,7 @@ QtObject {
 
     // Where the name and the size of a tile of the grid view stand: beside
     // the thumbnail ("right") or below it ("below"). This is the place that
-    // every size of a thumbnail follows.
+    // the sizes of the thumbnails follow that have no place of their own.
     property string gridTextPosition: "right"
     // The place of the name for the sizes of the thumbnails that have a
     // place of their own. A size that is not in here follows the place
@@ -974,16 +974,6 @@ QtObject {
         var positions = Object.assign({}, thumbnailTextPositions);
         positions[key] = textPositionForThumbnail(size) === "below" ? "right" : "below";
         thumbnailTextPositions = positions;
-        touch();
-    }
-
-    // The place of the name is set for every size of a thumbnail at once.
-    // The sizes that had a place of their own follow it again.
-    function setGridTextPosition(position) {
-        if (position !== "right" && position !== "below")
-            return;
-        gridTextPosition = position;
-        thumbnailTextPositions = {};
         touch();
     }
 

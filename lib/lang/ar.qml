@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "تكبير العرض",
         "settings.iconSize": "حجم الأيقونة",
         "settings.thumbnailSize": "حجم الصورة المصغرة",
-        "settings.gridTextPosition": "موضع نص الشبكة",
         "settings.gridTextRight": "بجانب الصورة المصغرة",
         "settings.gridTextBelow": "أسفل الصورة المصغرة",
         "settings.toolbarIconSize": "حجم أيقونة شريط الأدوات",

@@ -81,7 +81,6 @@ QtObject {
         "settings.viewZoom": "视图缩放",
         "settings.iconSize": "图标大小",
         "settings.thumbnailSize": "缩略图大小",
-        "settings.gridTextPosition": "网格文字位置",
         "settings.gridTextRight": "缩略图右侧",
         "settings.gridTextBelow": "缩略图下方",
         "settings.toolbarIconSize": "工具栏图标大小",
