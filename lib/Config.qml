@@ -979,7 +979,7 @@ QtObject {
             data["treeTextSize"] !== undefined ? data["treeTextSize"] : legacyTreeSize));
         treeIconSize = Math.max(12, Math.min(36,
             data["treeIconSize"] !== undefined ? data["treeIconSize"] : legacyTreeSize + 4));
-        treeArrowSize = Math.max(18, Math.min(48,
+        treeArrowSize = Math.max(16, Math.min(48,
             data["treeArrowSize"] !== undefined ? data["treeArrowSize"] : legacyTreeSize + 2));
         treeIndentSize = Math.max(4, Math.min(20,
             data["treeIndentSize"] !== undefined ? data["treeIndentSize"]

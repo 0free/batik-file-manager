@@ -730,7 +730,7 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.treeArrowSize")
-                from: 18
+                from: 16
                 to: 48
                 value: Config.treeArrowSize
                 onMoved: (v) => Config.treeArrowSize = v
