@@ -777,7 +777,7 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         showValue: false
                                         from: 100
-                                        to: 2000
+                                        to: Config.maxTileWidth
                                         step: 10
                                         value: Config.tileWidthForThumbnail(modelData)
                                         onMoved: (v) => Config.setTileWidthForThumbnail(modelData, v)

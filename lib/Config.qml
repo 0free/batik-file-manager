@@ -442,7 +442,7 @@ QtObject {
     property real treeViewWidth: 250
     // The sizes of the thumbnails that the settings offer. They stand in a
     // table together with the width of the tile that holds them.
-    readonly property var thumbnailSizes: [32, 64, 128, 256, 512, 1024]
+    readonly property var thumbnailSizes: [32, 64, 128, 256, 512, 1024, 2048]
     // The width of the tile that belongs to a size of a thumbnail, as it is
     // set at the first start.
     readonly property var defaultTileWidths: ({
@@ -451,8 +451,12 @@ QtObject {
         "128": 280,
         "256": 400,
         "512": 660,
-        "1024": 1160
+        "1024": 1160,
+        "2048": 2200
     })
+    // The widest a tile may become. A tile of a big thumbnail needs room
+    // for the picture and for the name beside it.
+    readonly property int maxTileWidth: 2400
     // The width of the tile that belongs to every size of a thumbnail. Every
     // size has a width of its own, the settings let it be moved.
     property var thumbnailTileWidths: Object.assign({}, defaultTileWidths)
@@ -932,7 +936,7 @@ QtObject {
     function setTileWidthForThumbnail(size, width) {
         var key = String(size);
         var widths = Object.assign({}, thumbnailTileWidths);
-        widths[key] = Math.max(100, Math.min(2000, Math.round(width)));
+        widths[key] = Math.max(100, Math.min(maxTileWidth, Math.round(width)));
         thumbnailTileWidths = widths;
         if (thumbnailSize === size)
             gridTileWidth = widths[key];
@@ -951,7 +955,7 @@ QtObject {
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
         toolbarIconSize = Math.min(48, Math.max(32, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
-        thumbnailSize = Math.min(1024, Math.max(32, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
+        thumbnailSize = Math.min(2048, Math.max(32, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
         detailsSpacing = Math.max(2, data["detailsSpacing"] !== undefined ? data["detailsSpacing"] : detailsSpacing);
         gridSpacing = Math.max(8, data["gridSpacing"] !== undefined ? data["gridSpacing"] : gridSpacing);
         listSpacing = Math.max(2, data["listSpacing"] !== undefined ? data["listSpacing"] : listSpacing);
@@ -1035,7 +1039,7 @@ QtObject {
             var savedWidths = data["thumbnailTileWidths"];
             for (var tileKey in savedWidths) {
                 var tileWidth = savedWidths[tileKey];
-                if (typeof tileWidth === "number" && tileWidth >= 100 && tileWidth <= 2000)
+                if (typeof tileWidth === "number" && tileWidth >= 100 && tileWidth <= maxTileWidth)
                     tileWidths[tileKey] = Math.round(tileWidth);
             }
         }
