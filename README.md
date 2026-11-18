@@ -24,7 +24,7 @@ binary.
 * **Full file names** – names are never trimmed. The columns of the list and
   compact view grow to hold the longest name, the details view scrolls
   horizontally and grid tiles widen or wrap the name.
-* **Zoom** – `Ctrl` + mouse wheel zooms the file view.
+* **Zoom** – `Ctrl` + mouse wheel zooms the picture in the grid tiles.
 * **Toolbar buttons** – every button can be dragged to reorder, toggled on and
   off, or hidden/shown from the settings panel. The strip can sit above the
   location bar, upright beside the side panel, or gather in a box under one
@@ -41,7 +41,9 @@ binary.
   thumbnail size comes with the width of its tile, so a bigger thumbnail is
   shown in a bigger tile. The width of every size can be moved on its own
   with the bar beside it, and the tile of the size that is shown now follows
-  the bar. A new size makes the pictures of the files again; they are made
+  the bar. The pixels of the table are the width of the tile on the screen; a
+  tile that is wider than the window makes the view scroll to the side. A new
+  size makes the pictures of the files again; they are made
   in the background, a few at a time, and the app stays quick meanwhile.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0

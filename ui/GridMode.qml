@@ -29,12 +29,14 @@ Item {
     signal interacted()
 
     readonly property int gap: Config.gridSpacing
-    // The zoom of the grid, changed with the mouse wheel and the control
-    // key while the grid view is shown. It is kept in the settings.
+    // The zoom of the picture, changed with the mouse wheel and the control
+    // key while the grid view is shown. It is kept in the settings. It
+    // scales the picture in the tile, the width of the tile itself is set
+    // in pixels by the table of the settings.
     readonly property real iconScale: Config.gridScale
     // The width of the preview in a tile. It follows the size of the
     // thumbnails of the settings, so that a thumbnail of 256 pixels is
-    // shown with 256 pixels. The zoom of the grid scales it, the size of
+    // shown with 256 pixels. The zoom of the picture scales it, the size of
     // the icons is the floor for the files without a preview.
     readonly property int previewWidth: Math.max(64, Math.round(
         Math.max(Theme.iconSize * 2.7, Config.thumbnailSize) * iconScale))
@@ -51,13 +53,12 @@ Item {
     // below it.
     readonly property bool textBelow: Config.gridTextPosition === "below"
 
-    // The width of a tile, set by the table of the settings together with
-    // the size of the thumbnail. The zoom of the grid scales it and the view
-    // can be narrower, but the setting is not a limit: the tile is as wide
-    // as the table says.
+    // The width of a tile, set by the table of the settings. The number of
+    // the table is the width of the tile in pixels, nothing else changes
+    // it: the zoom of the picture does not touch the width of the tile.
     readonly property int minTileWidth: 60
-    readonly property int tileWidth: Math.max(minTileWidth, Math.min(
-        Math.round(Config.gridTileWidth * iconScale), Math.round(width - gap)))
+    readonly property int tileWidth: Math.max(minTileWidth,
+        Math.round(Config.gridTileWidth))
     // The room around the content of a tile.
     readonly property int tilePadding: 10
     // The narrowest the column with the name may become. A name that is
@@ -77,8 +78,14 @@ Item {
     // The width of the preview and the text together, they stand beside
     // each other when the text is not below the preview.
     readonly property int tileRowWidth: tilePreviewWidth + Config.tilesSpacing + tileTextWidth
-    readonly property int columns: Math.max(1, Math.floor((width + gap) / (tileWidth + gap)))
-    readonly property int cellWidth: Math.floor(width / columns)
+    readonly property int columns: Math.max(1, Math.floor((width + gap) / (cellWidth + gap)))
+    // The room around the content of a tile. The cell of a tile is wider
+    // than the tile itself, for this room.
+    readonly property int tileMargin: 3
+    // A tile is exactly as wide as the table of the settings says, the
+    // columns do not share the width of the view between them. A tile that
+    // is wider than the view makes the view scroll to the side.
+    readonly property int cellWidth: tileWidth + tileMargin * 2
     readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / cellHeight))
     readonly property int columnsNeeded: Math.max(1, Math.ceil(Fs.visible.length / rowsPerColumn))
     readonly property int rowsNeeded: Math.max(1, Math.ceil(Fs.visible.length / columns))
@@ -390,8 +397,8 @@ Item {
         // Tiles flow from the right in RTL.
         layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: Config.gridScrollDirection === "horizontal"
-            ? Math.max(width, mode.columnsNeeded * cellWidth) : width
+        contentWidth: Math.max(width, (Config.gridScrollDirection === "horizontal"
+            ? mode.columnsNeeded : mode.columns) * cellWidth)
         contentHeight: Config.gridScrollDirection === "horizontal"
             ? height : Math.max(height, mode.rowsNeeded * cellHeight)
 
@@ -444,7 +451,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: mode.tileMargin
                 radius: Theme.radius
                 color: parent.selected ? Theme.selection : (tileMouse.containsMouse ? Theme.surfaceHover : "transparent")
                 border.width: parent.selected ? 1 : 0
@@ -457,7 +464,7 @@ Item {
             Item {
                 id: tileContent
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: mode.tileMargin
 
                 Item {
                     id: preview

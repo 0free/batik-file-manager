@@ -144,11 +144,17 @@ QtObject {
                     moved = true;
                 }
             }
-            if (!moved && maxX > 0 && stepsX !== 0) {
-                var x2 = clamp(flickable.contentX - stepsX * unitX, 0, maxX);
-                if (x2 !== flickable.contentX) {
-                    flickable.contentX = x2;
-                    moved = true;
+            if (!moved && maxX > 0) {
+                // The content is wider than the view. A wheel that is
+                // tilted sideways scrolls to the side, and a plain wheel
+                // does the same when the view cannot scroll down any more.
+                var sx2 = stepsX !== 0 ? stepsX : stepsY;
+                if (sx2 !== 0) {
+                    var x2 = clamp(flickable.contentX - sx2 * unitX, 0, maxX);
+                    if (x2 !== flickable.contentX) {
+                        flickable.contentX = x2;
+                        moved = true;
+                    }
                 }
             }
         }

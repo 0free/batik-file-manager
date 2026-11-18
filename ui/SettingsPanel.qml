@@ -635,7 +635,7 @@ Rectangle {
 
                 AppSlider {
                     width: body.width
-                    label: I18n.t("settings.gridZoom")
+                    label: I18n.t("settings.pictureZoom")
                     from: 10
                     to: 250
                     step: 10
