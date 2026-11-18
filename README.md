@@ -69,6 +69,9 @@ binary.
   fallback.
 * **File operations** – rename, delete (permanent or to the XDG trash), move,
   copy, new folder, new file, open with the desktop handler.
+* **Archives** – the entries *Extract here* and *Extract to* of the menu only
+  stand there for a file that is an archive; a file that cannot be unpacked
+  does not offer them.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
   default.

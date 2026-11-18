@@ -264,7 +264,9 @@ FloatingWindow {
             { "id": "move", "label": I18n.t("menu.moveTo"), "icon": "move" },
             { "id": "compress", "label": I18n.t("menu.compress"), "icon": "compress" }
         );
-        if (!contextEntry || !contextEntry.dir) {
+        // Only a file that is an archive can be unpacked, the other files
+        // have nothing to extract.
+        if (Fs.isArchive(contextEntry)) {
             items.push(
                 { "id": "extract-here", "label": I18n.t("menu.extractHere"), "icon": "extract" },
                 { "id": "extract-to", "label": I18n.t("menu.extractTo"), "icon": "extract" }

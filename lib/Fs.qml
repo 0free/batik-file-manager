@@ -371,6 +371,21 @@ QtObject {
         return dir.replace(/\/+$/, "") + "/" + name;
     }
 
+    // Whether a file is an archive that can be unpacked. The kind of the
+    // archive is told by its name, a file that is not one of them cannot be
+    // extracted and the menu does not offer it.
+    function isArchive(entry) {
+        if (!entry || entry.dir || entry.link)
+            return false;
+        var name = String(entry.name || "").toLowerCase();
+        return name.endsWith(".tar.gz") || name.endsWith(".tgz")
+            || name.endsWith(".tar.bz2") || name.endsWith(".tbz2")
+            || name.endsWith(".tar.xz") || name.endsWith(".txz")
+            || name.endsWith(".tar") || name.endsWith(".zip")
+            || name.endsWith(".gz") || name.endsWith(".bz2")
+            || name.endsWith(".xz") || name.endsWith(".7z");
+    }
+
     function validLeafName(name) {
         var value = String(name || "");
         return value.length > 0 && value !== "." && value !== ".."
