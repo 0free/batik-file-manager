@@ -973,7 +973,7 @@ QtObject {
         if (data["gridTileWidth"] !== undefined
                 && (data["settingsVersion"] === undefined || data["settingsVersion"] < 2))
             tileWidth = Math.max(tileWidth * 3, gridTileWidth);
-        gridTileWidth = Math.max(60, Math.min(1024, tileWidth));
+        gridTileWidth = Math.max(400, Math.min(1024, tileWidth));
         showStatusBar = data["showStatusBar"] !== undefined ? data["showStatusBar"] : showStatusBar;
         previewImages = data["previewImages"] !== undefined ? data["previewImages"] : previewImages;
         showThumbnails = data["showThumbnails"] !== undefined ? data["showThumbnails"] : showThumbnails;

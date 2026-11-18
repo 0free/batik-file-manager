@@ -418,7 +418,7 @@ Rectangle {
             AppSlider {
                 width: body.width
                 label: I18n.t("settings.gridTileMaxWidth")
-                from: 60
+                from: 400
                 to: 1024
                 value: Config.gridTileWidth
                 onMoved: (v) => Config.gridTileWidth = v
