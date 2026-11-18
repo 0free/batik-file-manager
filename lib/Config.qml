@@ -70,10 +70,9 @@ QtObject {
     property bool hiddenFirst: false
     property bool showExtensions: true
     property bool showMainPanel: true
-    // The tree of the folders, it belongs to the view of the folder and is
-    // remembered for every folder that differs from the default.
+    // The tree of the folders. It belongs to the tab that is shown and is
+    // only changed with its button of the toolbar.
     property bool showTree: true
-    property bool defaultShowTree: true
     property bool showStatusBar: true
     property bool showSettings: false
     property bool previewImages: true
@@ -528,7 +527,10 @@ QtObject {
     onToolbarPositionChanged: touch()
     onToolbarAutoHideChanged: touch()
     onViewModeChanged: viewChanged()
-    onShowTreeChanged: viewChanged()
+    onShowTreeChanged: {
+        touch();
+        saveTabView();
+    }
     onSortKeyChanged: {
         viewChanged();
         if (loaded)
@@ -540,7 +542,6 @@ QtObject {
             Fs.applyFilter();
     }
     onDefaultViewModeChanged: defaultChanged()
-    onDefaultShowTreeChanged: defaultChanged()
     onDefaultSortKeyChanged: defaultChanged()
     onDefaultSortOrderChanged: defaultChanged()
     onFoldersFirstChanged: {
@@ -559,7 +560,10 @@ QtObject {
             Fs.applyFilter();
     }
     onShowExtensionsChanged: touch()
-    onShowMainPanelChanged: touch()
+    onShowMainPanelChanged: {
+        touch();
+        saveTabView();
+    }
     onShowStatusBarChanged: touch()
     onPhotoViewerModeChanged: touch()
     onPhotoPanelWidthChanged: touch()
@@ -591,6 +595,7 @@ QtObject {
             var tab = openTabs[activeTabIndex] || {};
             filters = tab.filters ? tab.filters.slice() : [];
             Fs.applyFilter();
+            applyTabView(tab);
         }
     }
     onToolbarOrderChanged: touch()
@@ -667,7 +672,6 @@ QtObject {
         if (applyingFolderSettings)
             return;
         rememberFolderSetting("viewMode", viewMode);
-        rememberFolderSetting("showTree", showTree);
         rememberFolderSetting("sortKey", sortKey);
         rememberFolderSetting("sortOrder", sortOrder);
         touch();
@@ -687,8 +691,6 @@ QtObject {
         switch (key) {
         case "viewMode":
             return defaultViewMode;
-        case "showTree":
-            return defaultShowTree;
         case "sortKey":
             return defaultSortKey;
         case "sortOrder":
@@ -741,21 +743,40 @@ QtObject {
         var overrides = path && folderSettings[path] ? folderSettings[path] : {};
         applyingFolderSettings = true;
         viewMode = overrides.viewMode !== undefined ? overrides.viewMode : defaultViewMode;
-        showTree = overrides.showTree !== undefined ? overrides.showTree : defaultShowTree;
         sortKey = overrides.sortKey !== undefined ? overrides.sortKey : defaultSortKey;
         sortOrder = overrides.sortOrder !== undefined ? overrides.sortOrder : defaultSortOrder;
         applyingFolderSettings = false;
     }
 
-    // A new tab shows the side panel and the tree, even when the folder of
-    // the tab or the tab before it hides them. The tree belongs to the tab
-    // here, so the setting of the folder is left alone.
-    function newTabView() {
-        showMainPanel = true;
-        applyingFolderSettings = true;
-        showTree = true;
-        applyingFolderSettings = false;
-        touch();
+    // The tree and the side panel belong to the tab that is shown. A tab
+    // keeps the state it had when it was left, a new tab begins with the
+    // state that is shown now.
+    property bool applyingTabView: false
+
+    function applyTabView(tab) {
+        if (!tab)
+            return;
+        applyingTabView = true;
+        if (tab.showTree !== undefined)
+            showTree = !!tab.showTree;
+        if (tab.showMainPanel !== undefined)
+            showMainPanel = !!tab.showMainPanel;
+        applyingTabView = false;
+    }
+
+    function saveTabView() {
+        if (!loaded || applyingTabView)
+            return;
+        if (activeTabIndex < 0 || activeTabIndex >= openTabs.length)
+            return;
+        var tabs = openTabs.slice();
+        var tab = tabs[activeTabIndex] || {};
+        if (tab.showTree === showTree && tab.showMainPanel === showMainPanel)
+            return;
+        tab.showTree = showTree;
+        tab.showMainPanel = showMainPanel;
+        tabs[activeTabIndex] = tab;
+        openTabs = tabs;
     }
 
     // Drop overrides that match the defaults again.
@@ -812,7 +833,6 @@ QtObject {
             "accentName": accentName,
             "iconTheme": iconTheme,
             "defaultViewMode": defaultViewMode,
-            "defaultShowTree": defaultShowTree,
             "defaultSortKey": defaultSortKey,
             "defaultSortOrder": defaultSortOrder,
             "openTabs": openTabs,
@@ -927,8 +947,6 @@ QtObject {
             : (data["sortOrder"] !== undefined ? data["sortOrder"] : defaultSortOrder);
         // The tree used to be one setting for every folder, it is now part
         // of the view of a folder and the tree is shown by default.
-        defaultShowTree = data["defaultShowTree"] !== undefined ? data["defaultShowTree"] : true;
-        showTree = defaultShowTree;
         // The view settings of the folders live in a file of their own now.
         // The ones of the settings file are only read to fill that file the
         // first time.
@@ -1127,12 +1145,14 @@ QtObject {
             return;
         var tabs = openTabs.slice();
         var current = tabs[index] || {};
-        tabs[index] = {
-            "id": current.id || ("tab-" + Date.now()),
-            "path": path !== undefined ? path : (current.path || ""),
-            "search": search !== undefined ? search : (current.search || ""),
-            "filters": filters !== undefined ? filters : (current.filters !== undefined ? current.filters : [])
-        };
+        var tab = {};
+        for (var key in current)
+            tab[key] = current[key];
+        tab.id = current.id || ("tab-" + Date.now());
+        tab.path = path !== undefined ? path : (current.path || "");
+        tab.search = search !== undefined ? search : (current.search || "");
+        tab.filters = filters !== undefined ? filters : (current.filters !== undefined ? current.filters : []);
+        tabs[index] = tab;
         openTabs = tabs;
     }
 

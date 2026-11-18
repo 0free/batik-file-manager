@@ -61,6 +61,7 @@ FloatingWindow {
         // change (for example on startup), Config's change handler does not
         // fire and the saved filters would be lost.
         Config.setFilters(tab.filters ? tab.filters.slice() : []);
+        Config.applyTabView(tab);
         var target = tab.path || Quickshell.env("HOME");
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
@@ -78,9 +79,6 @@ FloatingWindow {
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
         Fs.navigate(tabs[tabs.length - 1].path, false, "");
-        // A new tab starts with the side panel and the tree, whatever the
-        // folder of the tab or the tab before it says.
-        Config.newTabView();
     }
 
     // A folder of the context menu opens in a tab of its own. The tab is
@@ -98,9 +96,6 @@ FloatingWindow {
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
         Fs.navigate(entry.path, false, "");
-        // The tab of a folder starts with the side panel and the tree,
-        // whatever the tab before it says.
-        Config.newTabView();
     }
 
     function closeTab(index) {
@@ -232,10 +227,6 @@ FloatingWindow {
         items.push({ "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" });
         if (!contextEntry || !contextEntry.dir)
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
-        // The editor of the file manager shows the text of a program and of a
-        // file of settings.
-        if (Editor.canOpen(contextEntry))
-            items.push({ "id": "editor", "label": I18n.t("menu.openInEditor"), "icon": "code" });
         // The photo viewer shows the images of the folder.
         if (Photos.isImage(contextEntry))
             items.push({ "id": "photoViewer", "label": I18n.t("menu.photoViewer"), "icon": "image" });
@@ -333,7 +324,10 @@ FloatingWindow {
             window.openInTab(contextEntry);
             break;
         case "edit":
-            Fs.editEntry(contextEntry);
+            if (Editor.canOpen(contextEntry))
+                Editor.open(contextEntry);
+            else
+                Fs.editEntry(contextEntry);
             break;
         case "openwith":
             dialogs.showOpenWith(contextEntry);
@@ -1062,13 +1056,20 @@ FloatingWindow {
     // Window-scoped shortcuts stay active while a search or path input owns
     // focus. The keys can be changed in the settings, they are off while a
     // new key is waited for.
-    Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: {
-        if (dialogs.active) dialogs.close();
+    // Escape leaves what is open, the editing of the place first of all.
+    function handleEscape() {
+        if (addressBar.locationEditing) {
+            addressBar.cancelLocationEdit();
+            viewArea.forceActiveFocus();
+        }
+        else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen) titleBar.closeMenus();
         else if (settings.shown) Config.showSettings = false;
         else Fs.clearSelection();
-    } }
+    }
+
+    Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.handleEscape() }
     Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) window.showDelete() }
     Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) Fs.trashEntries(Fs.selected) }
     Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }

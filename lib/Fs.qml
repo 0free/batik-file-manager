@@ -188,6 +188,7 @@ QtObject {
                     navigate(homeDir(), false);
                     return;
                 }
+                selectAfterLoad = "";
                 error(message);
                 applyFilter();
                 return;
@@ -198,6 +199,16 @@ QtObject {
             entries = res.entries || [];
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || "";
+            if (selectAfterLoad.length > 0) {
+                var wanted = selectAfterLoad;
+                selectAfterLoad = "";
+                for (var k = 0; k < entries.length; k++) {
+                    if (entries[k].path === wanted) {
+                        selected = [wanted];
+                        break;
+                    }
+                }
+            }
             applyFilter();
         };
         if (useRecursive)
@@ -323,8 +334,12 @@ QtObject {
 
     function goUp() {
         var parent = parentOf(path);
-        if (parent && parent !== path)
+        if (parent && parent !== path) {
+            // The folder that is left is picked out in the folder above it,
+            // so that the way back is a double click away.
+            selectAfterLoad = path;
             navigate(parent);
+        }
     }
 
     function goHome() {
@@ -432,6 +447,10 @@ QtObject {
             return Config.dateFilterById(typeId, scope);
         return null;
     }
+
+    // The entry that is picked out when the next listing is there. Going up
+    // puts the folder that was left back under the hand.
+    property string selectAfterLoad: ""
 
     // The path of an entry relative to the folder that is shown. Recursive
     // search uses it so that a match in a parent folder name does not make
@@ -672,44 +691,40 @@ QtObject {
         notice(I18n.t("menu.cut", paths.length));
     }
 
-    // Put the files of the clipboard into the folder that is shown.
+    // Put the files of the clipboard into the folder that is shown. The
+    // files that are already there are asked about first, the same as a
+    // copy or a move to another folder.
     function paste() {
         if (!clipboard || clipboard.length === 0)
             return;
         if (progressActive)
             return;
-        var mode = clipboardMode;
         var items = clipboard.slice();
-        var done = 0;
-        var failed = 0;
-        var lastError = "";
-        var total = items.length;
-        progressOperation = mode === "cut" ? I18n.t("progress.moving") : I18n.t("progress.copying");
-        progressCurrent = 0;
-        progressTotal = total;
-        progressActive = true;
-        // Capture the clipboard up front: a copy/cut issued while the paste is
-        // still running must not change which files this batch acts on.
-        for (var i = 0; i < total; i++) {
-            Helper.exec([mode === "cut" ? "move" : "copy", items[i], path], function (res) {
-                done = done + 1;
-                progressCurrent = done;
-                if (res && !res.ok) {
-                    failed = failed + 1;
-                    lastError = res && res.error ? res.error : "could not paste";
-                }
-                if (done === total) {
-                    progressActive = false;
-                    if (failed > 0)
-                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
-                    else
-                        notice(I18n.t("menu.pasted", total));
-                    if (mode === "cut" && failed === 0)
-                        clipboard = [];
-                    refresh();
-                }
-            });
+        checkTransferTargets(clipboardMode === "cut" ? "move" : "copy", items, path);
+    }
+
+    // The files whose names are free are transferred, the ones that are
+    // already in the folder stay as they are.
+    function skipTransfer(operation, paths, destination, conflicts) {
+        if (!paths || paths.length === 0 || !destination)
+            return;
+        var taken = {};
+        for (var i = 0; i < conflicts.length; i++)
+            taken[conflicts[i]] = true;
+        var rest = [];
+        for (var j = 0; j < paths.length; j++) {
+            var name = String(paths[j]).replace(/\/+$/, "").split("/").pop();
+            if (!taken[joinPath(destination, name)])
+                rest.push(paths[j]);
         }
+        if (rest.length === 0) {
+            notice(I18n.t("op.nothingDone"));
+            return;
+        }
+        if (operation === "move")
+            moveEntries(rest, destination, true);
+        else
+            copyEntries(rest, destination, true);
     }
 
     function createFolder(name) {
@@ -718,16 +733,56 @@ QtObject {
             return;
         }
         var value = String(name);
+        var shown = path;
         // A path that begins with a slash is a path of its own, the other
         // ones are inside the folder that is shown.
-        var target = value.charAt(0) === "/" ? value : joinPath(path, value);
-        Helper.exec(["mkdir", target], function (res) {
-            if (res && res.ok) {
-                notice(I18n.t("op.folderCreated", value));
-                refresh();
-            } else {
-                error(res && res.error ? res.error : I18n.t("op.cannotCreateFolder"));
+        var relative = value.charAt(0) !== "/";
+        var target = relative ? joinPath(shown, value) : value;
+        // Say plainly why a folder could not be made. The text of the system
+        // is not shown, the user gets the reason in the language of the
+        // window.
+        function failed() {
+            error(I18n.t("op.cannotCreateFolder"));
+        }
+        function report(why) {
+            var low = String(why).toLowerCase();
+            if (low.indexOf("permission denied") !== -1
+                    || low.indexOf("read-only file system") !== -1) {
+                error(I18n.t("op.folderNoPermission", shown));
+                return;
             }
+            if (low.indexOf("no such file or directory") !== -1) {
+                error(I18n.t("op.folderMissing", shown));
+                return;
+            }
+            if (low.length > 0)
+                error(why);
+            else
+                failed();
+        }
+        function make() {
+            Helper.exec(["mkdir", target], function (res) {
+                if (res && res.ok) {
+                    notice(I18n.t("op.folderCreated", value));
+                    refresh();
+                    return;
+                }
+                report(res && res.error ? String(res.error) : "");
+            });
+        }
+        if (!relative) {
+            make();
+            return;
+        }
+        // A drive that was taken away leaves the window on a folder that is
+        // no longer there. A new folder there would build the missing way
+        // again, a plain folder in the place of the drive. The folder has to
+        // be there before a folder is put into it.
+        Helper.exec(["stat", shown], function (stat) {
+            if (!stat || !stat.ok)
+                error(I18n.t("op.folderMissing", shown));
+            else
+                make();
         });
     }
 

@@ -686,20 +686,6 @@ Rectangle {
 
             AppSwitch {
                 width: body.width
-                label: I18n.t("settings.sidebar")
-                checked: Config.showMainPanel
-                onToggled: (v) => Config.showMainPanel = v
-            }
-
-            AppSwitch {
-                width: body.width
-                label: I18n.t("settings.defaultTree")
-                checked: Config.defaultShowTree
-                onToggled: (v) => Config.defaultShowTree = v
-            }
-
-            AppSwitch {
-                width: body.width
                 label: I18n.t("settings.showDevices")
                 checked: Config.showDevices
                 onToggled: (v) => Config.showDevices = v

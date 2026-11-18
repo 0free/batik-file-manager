@@ -538,6 +538,32 @@ Item {
                 }
 
                 Rectangle {
+                    visible: dialogs.type === "overwrite"
+                    width: Math.max(96, skipLabel.implicitWidth + 24)
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: skipMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.border
+
+                    Text {
+                        id: skipLabel
+                        anchors.centerIn: parent
+                        text: I18n.t("common.skip")
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: skipMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dialogs.skipOverwrite()
+                    }
+                }
+
+                Rectangle {
                     visible: dialogs.type !== "delete" && dialogs.type !== "confirmDelete"
                     width: Math.max(96, confirmLabelText.implicitWidth + 24)
                     height: 32
@@ -771,6 +797,13 @@ Item {
         compressSources = [];
         openWithApp = null;
         openWithSearch = "";
+    }
+
+    // Take only the files whose names are free, leave the others alone.
+    function skipOverwrite() {
+        Fs.skipTransfer(overwriteOperation, overwritePaths,
+            overwriteDestination, overwriteConflicts);
+        close();
     }
 
     function showOverwrite(operation, paths, destination, conflicts) {
