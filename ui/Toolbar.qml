@@ -196,8 +196,6 @@ Item {
             return Config.showStatusBar;
         if (id === "viewlist")
             return Config.viewMode === "list";
-        if (id === "viewtree")
-            return Config.showTree;
         if (id === "viewdetails")
             return Config.viewMode === "details";
         if (id === "viewgrid")
@@ -282,11 +280,6 @@ Item {
             break;
         case "viewlist":
             Config.viewMode = "list";
-            break;
-        case "viewtree":
-            if (!Config.showTree)
-                Config.viewMode = "list";
-            Config.showTree = !Config.showTree;
             break;
         case "viewdetails":
             Config.viewMode = "details";

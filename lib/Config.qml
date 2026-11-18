@@ -219,7 +219,6 @@ QtObject {
         { "id": "home", "label": "Home", "icon": "home", "key": "nav.home" },
         { "id": "refresh", "label": "Refresh", "icon": "refresh", "key": "nav.refresh" },
         { "id": "newfolder", "label": "New folder", "icon": "foldernew", "key": "nav.newFolder" },
-        { "id": "viewtree", "label": "Tree view", "icon": "tree", "key": "nav.viewTree" },
         { "id": "viewlist", "label": "List view", "icon": "list", "key": "nav.viewList" },
         { "id": "viewdetails", "label": "Details view", "icon": "details", "key": "nav.viewDetails" },
         { "id": "viewgrid", "label": "Grid view", "icon": "grid", "key": "nav.viewGrid" },
@@ -241,7 +240,7 @@ QtObject {
 
     property var toolbarOrder: [
         "back", "forward", "up", "home", "refresh",
-        "newfolder", "viewtree", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
+        "newfolder", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
         "imagePreview", "photoViewer", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
         "settings"
     ]
@@ -1033,7 +1032,7 @@ QtObject {
         detailColumns = columns;
         migrateFilter();
         toolbarOrder = (Array.isArray(data["toolbarOrder"]) ? data["toolbarOrder"] : toolbarOrder)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar" && id !== "viewtree"; });
         // A button that came with a newer version is put at the end of the
         // order of an older one, so that it is there at all.
         var order = toolbarOrder.slice();
@@ -1043,7 +1042,7 @@ QtObject {
         }
         toolbarOrder = order;
         toolbarHidden = (Array.isArray(data["toolbarHidden"]) ? data["toolbarHidden"] : toolbarHidden)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar" && id !== "viewtree"; });
         toolbarPosition = data["toolbarPosition"] !== undefined ? data["toolbarPosition"] : toolbarPosition;
         // Migrate old "titlebar" value to "aboveLocationBar".
         if (toolbarPosition === "titlebar")
@@ -1870,7 +1869,7 @@ QtObject {
     function resetToolbar() {
         toolbarOrder = [
             "back", "forward", "up", "home", "refresh",
-            "newfolder", "viewtree", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
+            "newfolder", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
             "imagePreview", "showThumbnails", "showDevices", "scrollDirection",
             "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar",
             "keyboardShortcuts", "settings"

@@ -173,10 +173,33 @@ import "../lib"
         onClicked: Config.showMainPanel = !Config.showMainPanel
     }
 
+    // The tree of the folders is shown or hidden beside the switch of the
+    // side panel, next to the house of the home folder.
+    AppButton {
+        id: treeButton
+        anchors.left: I18n.rtl ? undefined : sidebarButton.right
+        anchors.right: I18n.rtl ? sidebarButton.left : undefined
+        anchors.leftMargin: I18n.rtl ? 0 : 2
+        anchors.rightMargin: I18n.rtl ? 2 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.toolbarIconSize
+        height: Theme.toolbarIconSize
+        buttonSize: Theme.toolbarIconSize
+        icon: "tree"
+        checked: Config.showTree
+        tooltip: I18n.t("nav.viewTree")
+        visible: !bar.locationEditing
+        onClicked: {
+            if (!Config.showTree)
+                Config.viewMode = "list";
+            Config.showTree = !Config.showTree;
+        }
+    }
+
     ListView {
         id: crumbs
-        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : sidebarButton.right
-        anchors.right: I18n.rtl ? parent.right : (customChip.visible ? customChip.left : search.left)
+        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : treeButton.right
+        anchors.right: I18n.rtl ? treeButton.left : (customChip.visible ? customChip.left : search.left)
         anchors.leftMargin: I18n.rtl ? 12 : 4
         anchors.rightMargin: I18n.rtl ? 0 : 12
         anchors.verticalCenter: parent.verticalCenter
