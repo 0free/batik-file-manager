@@ -16,8 +16,7 @@ Item {
     signal hoverEnded()
 
     // The font of the names and of the size below them. The setting is the
-    // size that is drawn, the zoom of the grid only makes the tiles bigger
-    // or smaller.
+    // size that is drawn.
     readonly property int nameFontSize: Math.max(9, Config.gridFontSize)
     readonly property int sizeFontSize: Math.max(8, Math.round(Config.gridFontSize * 0.85))
     // How many lines a name in a tile may take. A name that is longer is
@@ -29,19 +28,13 @@ Item {
     signal interacted()
 
     readonly property int gap: Config.gridSpacing
-    // The zoom of the picture, changed with the mouse wheel and the control
-    // key while the grid view is shown. It is kept in the settings. It
-    // scales the picture in the tile, the width of the tile itself is set
-    // in pixels by the table of the settings.
-    readonly property real iconScale: Config.gridScale
-    // The width of the preview in a tile. It follows the size of the
-    // thumbnails of the settings, so that a thumbnail of 256 pixels is
-    // shown with 256 pixels. The zoom of the picture scales it, the size of
-    // the icons is the floor for the files without a preview. A zoom that
-    // is very small must not make every size of a thumbnail look the same,
-    // so the picture is only kept from vanishing altogether.
+    // The width of the preview in a tile. It is the size of the thumbnails
+    // of the settings, so that a thumbnail of 256 pixels is shown with
+    // 256 pixels. The size of the icons is the floor for the files without
+    // a preview: the icon takes four fifths of the room, so it gets its
+    // own size back.
     readonly property int previewWidth: Math.max(16, Math.round(
-        Math.max(Theme.iconSize * 2.7, Config.thumbnailSize) * iconScale))
+        Math.max(Theme.iconSize * 1.25, Config.thumbnailSize)))
 
     Measure {
         id: measure
@@ -103,12 +96,17 @@ Item {
             mode.cellHeight, mode.cellWidth);
     }
 
-    // Ctrl + wheel changes the size of the tiles.
+    // Ctrl + wheel changes the size of the thumbnails. The size of the
+    // thumbnails is the size of the pictures in the tiles, so the wheel
+    // walks through the sizes of the table of the settings.
     function zoom(delta) {
-        // The zoom of the grid, it is kept in the settings. It moves in steps
-        // of ten percent, like the slider of the settings.
-        var steps = Math.round(Config.gridScale * 10) + (delta > 0 ? 1 : -1);
-        Config.gridScale = Math.max(0.1, Math.min(2.5, steps / 10));
+        var sizes = Config.thumbnailSizes;
+        var index = sizes.indexOf(Config.thumbnailSize);
+        if (index < 0)
+            index = 0;
+        var next = Math.max(0, Math.min(sizes.length - 1,
+            index + (delta > 0 ? 1 : -1)));
+        Config.thumbnailSize = sizes[next];
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -405,7 +403,7 @@ Item {
         contentHeight: Config.gridScrollDirection === "horizontal"
             ? height : Math.max(height, mode.rowsNeeded * cellHeight)
 
-        // Ctrl + wheel changes the size of the tiles.
+        // Ctrl + wheel changes the size of the thumbnails.
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

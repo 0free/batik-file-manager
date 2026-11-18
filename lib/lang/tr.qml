@@ -287,7 +287,6 @@ QtObject {
         "settings.sectionToolbar": "Araç çubuğu",
         "settings.previousSection": "Önceki bölüm",
         "settings.nextSection": "Sonraki bölüm",
-        "settings.pictureZoom": "Görsel yakınlaştırma",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

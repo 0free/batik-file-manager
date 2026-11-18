@@ -24,7 +24,8 @@ binary.
 * **Full file names** – names are never trimmed. The columns of the list and
   compact view grow to hold the longest name, the details view scrolls
   horizontally and grid tiles widen or wrap the name.
-* **Zoom** – `Ctrl` + mouse wheel zooms the picture in the grid tiles.
+* **Zoom** – `Ctrl` + mouse wheel walks through the sizes of the thumbnails in
+  the grid tiles; in the other views it zooms the text and the icons.
 * **Toolbar buttons** – every button can be dragged to reorder, toggled on and
   off, or hidden/shown from the settings panel. The strip can sit above the
   location bar, upright beside the side panel, or gather in a box under one
@@ -51,6 +52,9 @@ binary.
   The name of a file may stand beside the picture or below it. Every size of
   a thumbnail has a place of its own, and the button at the end of its row
   changes it: the picture of the button shows the place that is used now.
+  The size of a thumbnail is the size of the picture in the tile, there is no
+  zoom of its own: a tile that is too narrow for its picture shows it
+  smaller.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
   switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.

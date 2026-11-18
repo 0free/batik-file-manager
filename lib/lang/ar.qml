@@ -287,7 +287,6 @@ QtObject {
         "settings.sectionToolbar": "شريط الأدوات",
         "settings.previousSection": "القسم السابق",
         "settings.nextSection": "القسم التالي",
-        "settings.pictureZoom": "تكبير الصورة",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

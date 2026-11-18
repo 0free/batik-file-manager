@@ -635,17 +635,6 @@ Rectangle {
 
                 AppSlider {
                     width: body.width
-                    label: I18n.t("settings.pictureZoom")
-                    from: 10
-                    to: 250
-                    step: 10
-                    suffix: " %"
-                    value: Math.round(Config.gridScale * 100)
-                    onMoved: (v) => Config.gridScale = v / 100
-                }
-
-                AppSlider {
-                    width: body.width
                     label: I18n.t("settings.iconSize")
                     from: 28
                     to: 48

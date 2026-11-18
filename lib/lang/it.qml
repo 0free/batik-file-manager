@@ -287,7 +287,6 @@ QtObject {
         "settings.sectionToolbar": "Barra degli strumenti",
         "settings.previousSection": "Sezione precedente",
         "settings.nextSection": "Sezione successiva",
-        "settings.pictureZoom": "Zoom immagine",
         "videos.broken": "Il file video è incompleto o danneggiato. Non contiene informazioni video.",
         "videos.rotate": "Ruota il video",
         "videos.size": "La dimensione dell'immagine",

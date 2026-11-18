@@ -432,9 +432,6 @@ QtObject {
 
     // Zoom of the file views, changed with ctrl + mouse wheel.
     property real viewScale: 1.0
-    // The size of the tiles of the grid view, changed with ctrl + mouse
-    // wheel while the grid is shown.
-    property real gridScale: 1.0
 
     // Width of the left side panel.
     property real mainPanelWidth: 210
@@ -658,7 +655,6 @@ QtObject {
     onLastPathChanged: touch()
     onDetailsFontSizeChanged: touch()
     onViewScaleChanged: touch()
-    onGridScaleChanged: touch()
     onGridTileWidthChanged: touch()
     onListScrollDirectionChanged: touch()
     onGridScrollDirectionChanged: touch()
@@ -910,7 +906,6 @@ QtObject {
             "timeFormat": timeFormat,
             "dateFormat": dateFormat,
             "viewScale": viewScale,
-            "gridScale": gridScale,
             "listScrollDirection": listScrollDirection,
             "gridScrollDirection": gridScrollDirection,
             "gridTextPosition": gridTextPosition,
@@ -1143,9 +1138,6 @@ QtObject {
         dateFormat = data["dateFormat"] !== undefined ? data["dateFormat"] : dateFormat;
         viewScale = Math.max(0.6, Math.min(2.4,
             data["viewScale"] !== undefined ? data["viewScale"] : viewScale));
-        // The zoom of the grid moves in steps of ten percent.
-        gridScale = Math.max(0.1, Math.min(2.5, Math.round(
-            (data["gridScale"] !== undefined ? data["gridScale"] : gridScale) * 10) / 10));
         listScrollDirection = data["listScrollDirection"] !== undefined ? data["listScrollDirection"] : listScrollDirection;
         gridScrollDirection = data["gridScrollDirection"] !== undefined ? data["gridScrollDirection"] : gridScrollDirection;
         gridTextPosition = data["gridTextPosition"] !== undefined ? data["gridTextPosition"] : gridTextPosition;

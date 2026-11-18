@@ -287,7 +287,6 @@ QtObject {
         "settings.sectionToolbar": "Панель инструментов",
         "settings.previousSection": "Предыдущий раздел",
         "settings.nextSection": "Следующий раздел",
-        "settings.pictureZoom": "Масштаб изображения",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",
