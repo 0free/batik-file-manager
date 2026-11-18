@@ -76,6 +76,13 @@ binary.
   while the typed text still fits its name; only a letter or a digit that
   does not fit sends the search on to the next entry that matches, going
   round at the end of the folder.
+* **Search in the whole tree** – the search field looks in the folder that is
+  shown and in every folder below it, so a file that lies deep in the tree is
+  found as well. A plain text is matched as text and without case, so ".pdf"
+  finds the files with that ending. A text that holds one of the signs of a
+  regular expression (`^ $ | ? * + ( ) { } [ ] \`) is read as a pattern and
+  matched as one; the dot is not one of them, it stands in most file names
+  and endings.
 * **Hidden files** – show or hide dot files, and when shown, place them at
   the top or bottom of the list.
 * **Show extensions** – show or hide file extensions in file names.

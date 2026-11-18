@@ -149,6 +149,71 @@ QtObject {
         });
     }
 
+    // True when the query holds the signs of a regular expression and is
+    // therefore a pattern. A dot is not one of them: it stands in most file
+    // names and endings, and a search for ".pdf" has to find the files with
+    // that ending and not be read as a pattern that matches any letter.
+    function isPattern(query) {
+        return /[\^$|?*+(){}\[\]\\]/.test(query);
+    }
+
+    // The longest piece of a pattern that is plain text. The helper looks for
+    // that text while it walks the tree and the pattern itself is checked
+    // afterwards, so a pattern is found in the whole tree and not only in the
+    // first entries of it. A pattern without any plain text (".*" for
+    // example) has no such piece and is left to the plain list.
+    function literalRunOf(pattern) {
+        var runs = [];
+        var current = "";
+        var i = 0;
+        var signs = ".^$*+?(){}|";
+        while (i < pattern.length) {
+            var c = pattern.charAt(i);
+            if (c === "\\") {
+                // An escaped character stands for itself, an escaped letter
+                // such as \d stands for a class of letters.
+                var next = pattern.charAt(i + 1);
+                i += 2;
+                if ("dDwWsS".indexOf(next) === -1)
+                    current += next;
+                else {
+                    if (current.length > 0) {
+                        runs.push(current);
+                        current = "";
+                    }
+                }
+                continue;
+            }
+            if (c === "[") {
+                // A class of characters, up to its end.
+                var end = pattern.indexOf("]", i + 1);
+                if (current.length > 0) {
+                    runs.push(current);
+                    current = "";
+                }
+                i = end === -1 ? pattern.length : end + 1;
+                continue;
+            }
+            if (signs.indexOf(c) !== -1) {
+                if (current.length > 0) {
+                    runs.push(current);
+                    current = "";
+                }
+                i++;
+                continue;
+            }
+            current += c;
+            i++;
+        }
+        if (current.length > 0)
+            runs.push(current);
+        var best = "";
+        for (var k = 0; k < runs.length; k++)
+            if (runs[k].length > best.length)
+                best = runs[k];
+        return best;
+    }
+
     // ------------------------------------------------------------- loading
     function refresh() {
         if (!path || path.trim().length === 0)
@@ -165,12 +230,16 @@ QtObject {
         // A text without the signs of a regular expression is matched in the
         // helper while the tree is walked, so matches in the sub-folders are
         // found however deep they lie and however many files the tree holds.
-        // A pattern with the signs of a regular expression can only be read
-        // in the interface, the tree is then taken as a plain list as before.
-        var literal = useRecursive && !/[\^$.|?*+(){}\[\]\\]/.test(query);
+        // A pattern with the signs of a regular expression is looked for by
+        // its plainest piece in the helper as well, and the pattern itself is
+        // checked in the interface afterwards.
+        var literal = useRecursive && !fs.isPattern(query);
+        var run = useRecursive && !literal ? fs.literalRunOf(query) : "";
         var args;
         if (literal)
             args = ["search", target, query, "5000"];
+        else if (run.length > 0)
+            args = ["search", target, run, "5000"];
         else if (useRecursive)
             args = ["list-recursive", target, "5000"];
         else
@@ -501,6 +570,12 @@ QtObject {
             // the whole pattern would turn escapes such as \D into \d.
             var query = searchText.trim();
             var needle = query.toLowerCase();
+            // A query with the signs of a regular expression is a pattern and
+            // is matched as one. A query without them is a plain text, even
+            // when it holds a dot: ".pdf" has to find the files with that
+            // ending. The helper and the interface must read the query the
+            // same way, or the answers of the two would not agree.
+            var pattern = needle.length > 0 && fs.isPattern(query);
             var regexPattern = null;
             var regexTried = false;
             var out = [];
@@ -523,7 +598,7 @@ QtObject {
                 // such as "file[" never breaks the whole view. The pattern is
                 // compiled once per pass, not once per entry.
                 if (needle.length > 0) {
-                    if (!regexTried) {
+                    if (pattern && !regexTried) {
                         regexTried = true;
                         try { regexPattern = new RegExp(query, "i"); } catch (e2) { regexPattern = null; }
                     }
