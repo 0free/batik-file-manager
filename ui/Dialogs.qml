@@ -20,6 +20,9 @@ Item {
     property var overwriteConflicts: []
     // Paths queued for permanent deletion after the user confirms.
     property var deletePaths: []
+    // The paths a copy or a move works on. They are not always the selection
+    // of the files: a folder of the tree is worked on alone.
+    property var transferPaths: []
     // The name that was refused, it is shown under the field.
     property string nameError: ""
     // The application that was picked in the "open with" chooser and the
@@ -464,7 +467,7 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            Fs.trashEntries(Fs.selected);
+                            Fs.trashEntries(dialogs.deletePaths);
                             dialogs.close();
                         }
                     }
@@ -499,7 +502,11 @@ Item {
                                 Fs.deleteEntries(dialogs.deletePaths);
                                 dialogs.close();
                             } else {
-                                dialogs.deletePaths = Fs.selected;
+                                // The paths were picked when the dialog was
+                                // opened, they are the ones of the tree folder
+                                // as well as of the selection.
+                                if (dialogs.deletePaths.length === 0)
+                                    dialogs.deletePaths = Fs.selected;
                                 dialogs.type = "confirmDelete";
                             }
                         }
@@ -638,13 +645,13 @@ Item {
         case "newfolder":
             return I18n.t("dialog.newFolderMessage", Fs.path);
         case "delete":
-            return I18n.t("dialog.deleteMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+            return I18n.t("dialog.deleteMessage", I18n.t(deletePaths.length === 1 ? "status.item" : "status.items", deletePaths.length));
         case "confirmDelete":
-            return I18n.t("dialog.confirmDeleteMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+            return I18n.t("dialog.confirmDeleteMessage", I18n.t(deletePaths.length === 1 ? "status.item" : "status.items", deletePaths.length));
         case "move":
-            return I18n.t("dialog.moveMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+            return I18n.t("dialog.moveMessage", I18n.t(transferPaths.length === 1 ? "status.item" : "status.items", transferPaths.length));
         case "copy":
-            return I18n.t("dialog.copyMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+            return I18n.t("dialog.copyMessage", I18n.t(transferPaths.length === 1 ? "status.item" : "status.items", transferPaths.length));
         case "openwith":
             return target ? target.name : "";
         case "about":
@@ -652,7 +659,7 @@ Item {
         case "compress":
             return I18n.t("dialog.compressMessage");
         case "extract-to":
-            return I18n.t("dialog.extractToMessage", I18n.t(Fs.selectedCount === 1 ? "status.item" : "status.items", Fs.selectedCount));
+            return I18n.t("dialog.extractToMessage", I18n.t("status.item", 1));
         }
         return "";
     }
@@ -735,11 +742,11 @@ Item {
             break;
         case "move":
             if (value.length > 0)
-                Fs.moveEntries(Fs.selected, value);
+                Fs.moveEntries(transferPaths, value);
             break;
         case "copy":
             if (value.length > 0)
-                Fs.copyEntries(Fs.selected, value);
+                Fs.copyEntries(transferPaths, value);
             break;
         case "overwrite":
             if (overwriteOperation === "move")

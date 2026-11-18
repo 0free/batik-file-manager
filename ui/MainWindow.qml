@@ -169,22 +169,42 @@ FloatingWindow {
         dialogs.type = "rename";
     }
 
-    function showDelete() {
-        if (Fs.selectedCount === 0)
+    // The paths the menu of an entry works on. A folder of the tree is not
+    // part of the selection of the files, so the menu of it works on that
+    // folder alone. In the view the entry is selected by the right click and
+    // a selection of several files stays whole.
+    function contextPaths() {
+        if (!contextEntry)
+            return Fs.selected.slice();
+        if (contextEntry.tree)
+            return [contextEntry.path];
+        if (Fs.selected.length > 0 && Fs.isSelected(contextEntry.path))
+            return Fs.selected.slice();
+        return [contextEntry.path];
+    }
+
+    function showDelete(paths) {
+        var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
+        if (list.length === 0)
             return;
+        dialogs.deletePaths = list;
         dialogs.type = "delete";
     }
 
-    function showMove() {
-        if (Fs.selectedCount === 0)
+    function showMove(paths) {
+        var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
+        if (list.length === 0)
             return;
+        dialogs.transferPaths = list;
         dialogs.inputValue = Fs.path;
         dialogs.type = "move";
     }
 
-    function showCopy() {
-        if (Fs.selectedCount === 0)
+    function showCopy(paths) {
+        var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
+        if (list.length === 0)
             return;
+        dialogs.transferPaths = list;
         dialogs.inputValue = Fs.path;
         dialogs.type = "copy";
     }
@@ -224,9 +244,10 @@ FloatingWindow {
         // it.
         if (contextEntry && contextEntry.dir)
             items.push({ "id": "openintab", "label": I18n.t("menu.openInTab"), "icon": "foldernew" });
-        items.push({ "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" });
-        if (!contextEntry || !contextEntry.dir)
+        if (!contextEntry || !contextEntry.dir) {
+            items.push({ "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" });
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
+        }
         // The photo viewer shows the images of the folder.
         if (Photos.isImage(contextEntry))
             items.push({ "id": "photoViewer", "label": I18n.t("menu.photoViewer"), "icon": "image" });
@@ -241,9 +262,15 @@ FloatingWindow {
             { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
             { "id": "copy", "label": I18n.t("menu.copyTo"), "icon": "copy" },
             { "id": "move", "label": I18n.t("menu.moveTo"), "icon": "move" },
-            { "id": "compress", "label": I18n.t("menu.compress"), "icon": "compress" },
-            { "id": "extract-here", "label": I18n.t("menu.extractHere"), "icon": "extract" },
-            { "id": "extract-to", "label": I18n.t("menu.extractTo"), "icon": "extract" },
+            { "id": "compress", "label": I18n.t("menu.compress"), "icon": "compress" }
+        );
+        if (!contextEntry || !contextEntry.dir) {
+            items.push(
+                { "id": "extract-here", "label": I18n.t("menu.extractHere"), "icon": "extract" },
+                { "id": "extract-to", "label": I18n.t("menu.extractTo"), "icon": "extract" }
+            );
+        }
+        items.push(
             { "id": "trash", "label": I18n.t("menu.trash"), "icon": "trash" },
             { "id": "delete", "label": I18n.t("menu.deletePermanently"), "icon": "trash" }
         );
@@ -356,16 +383,10 @@ FloatingWindow {
             window.showRename(contextEntry);
             break;
         case "copy":
-            // A folder of the tree that was clicked is not part of the
-            // selection of the files.
-            if (Fs.selectedCount === 0)
-                Fs.selectOnly(contextEntry.path);
-            window.showCopy();
+            window.showCopy(window.contextPaths());
             break;
         case "move":
-            if (Fs.selectedCount === 0)
-                Fs.selectOnly(contextEntry.path);
-            window.showMove();
+            window.showMove(window.contextPaths());
             break;
         case "compress":
             dialogs.showCompress(contextEntry);
@@ -387,17 +408,15 @@ FloatingWindow {
             });
             break;
         case "extract-to":
-            if (Fs.selectedCount === 0)
-                Fs.selectOnly(contextEntry.path);
             dialogs.inputValue = Fs.path;
             dialogs.extractSource = contextEntry.path;
             dialogs.type = "extract-to";
             break;
         case "trash":
-            Fs.trashEntries(Fs.selected.length > 0 ? Fs.selected : [contextEntry.path]);
+            Fs.trashEntries(window.contextPaths());
             break;
         case "delete":
-            window.showDelete();
+            window.showDelete(window.contextPaths());
             break;
         case "viewlist":
             Config.viewMode = "list";

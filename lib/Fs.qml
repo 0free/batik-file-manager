@@ -10,6 +10,9 @@ QtObject {
     id: fs
 
     signal changed()
+    // The folders may have changed: a folder was made, renamed or removed,
+    // also one that is only shown in the tree.
+    signal treeChanged()
     signal error(string message)
     signal notice(string message)
     signal overwriteConfirmationRequested(string operation, var paths, string destination, var conflicts)
@@ -765,6 +768,7 @@ QtObject {
                 if (res && res.ok) {
                     notice(I18n.t("op.folderCreated", value));
                     refresh();
+                    treeChanged();
                     return;
                 }
                 report(res && res.error ? String(res.error) : "");
@@ -815,6 +819,7 @@ QtObject {
             if (res && res.ok) {
                 notice(I18n.t("op.renamed", newName));
                 refresh();
+                treeChanged();
             } else {
                 error(res && res.error ? res.error : I18n.t("op.cannotRename"));
             }
@@ -849,6 +854,7 @@ QtObject {
                         notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
                     selected = [];
                     refresh();
+                    treeChanged();
                 }
             });
         }
@@ -882,6 +888,7 @@ QtObject {
                         notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
                     selected = [];
                     refresh();
+                    treeChanged();
                 }
             });
         }
@@ -919,6 +926,7 @@ QtObject {
                         notice(I18n.t("op.moved", destination));
                     selected = [];
                     refresh();
+                    treeChanged();
                 }
             });
         }
@@ -956,6 +964,7 @@ QtObject {
                         notice(I18n.t("op.copied", destination));
                     selected = [];
                     refresh();
+                    treeChanged();
                 }
             });
         }

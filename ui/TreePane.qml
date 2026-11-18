@@ -207,6 +207,14 @@ Item {
         return out;
     }
 
+    // The folders were changed by an action of the menu. The saved lists of
+    // the subfolders are dropped, the open folders are read again.
+    function reloadAll() {
+        folders = ({});
+        forceOpenAncestors();
+        rebuild();
+    }
+
     // The tree is built again. The folder that is shown is always the one
     // that is selected, so the tree follows the place of the file manager.
     function rebuild() {
@@ -307,6 +315,9 @@ Item {
         }
         function onEntriesChanged() {
             mode.rebuild();
+        }
+        function onTreeChanged() {
+            mode.reloadAll();
         }
     }
 
@@ -452,7 +463,11 @@ Item {
                                     mode.contextMenuRequested({
                                         "name": modelData.name,
                                         "path": modelData.path,
-                                        "dir": true
+                                        "dir": true,
+                                        // A folder of the tree is not part of the
+                                        // selection of the files. The menu has
+                                        // to act on this folder alone.
+                                        "tree": true
                                     }, mapToItem(null, m.x, m.y));
                                     return;
                                 }
