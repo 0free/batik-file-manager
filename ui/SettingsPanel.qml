@@ -1107,6 +1107,8 @@ Rectangle {
                     label: I18n.t("settings.treeIconSize")
                     from: 12
                     to: 36
+                    // The pictures of the tree grow by two pixels.
+                    step: 2
                     value: Config.treeIconSize
                     onMoved: (v) => Config.treeIconSize = v
                 }
