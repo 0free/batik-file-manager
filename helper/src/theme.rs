@@ -362,6 +362,49 @@ fn theme_dir(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// The names of the icon themes that are installed, in the order of their
+/// names. A theme is installed when a directory of that name with an index
+/// file lies in one of the icon directories.
+pub fn icon_themes() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for root in icon_dirs() {
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() || !path.join("index.theme").is_file() {
+                continue;
+            }
+            let name = match path.file_name().and_then(|name| name.to_str()) {
+                Some(name) => name.to_string(),
+                None => continue,
+            };
+            // A theme of cursors or a directory that holds nothing but an
+            // index file is no theme of icons.
+            let mut has_icons = false;
+            if let Ok(sub) = fs::read_dir(&path) {
+                for entry in sub.flatten() {
+                    let sub_name = entry.file_name().to_string_lossy().to_string();
+                    if entry.path().is_dir() && !sub_name.starts_with("cursor") {
+                        has_icons = true;
+                        break;
+                    }
+                }
+            }
+            if !has_icons {
+                continue;
+            }
+            if !out.iter().any(|theme| theme == &name) {
+                out.push(name);
+            }
+        }
+    }
+    out.sort_by_key(|name| name.to_lowercase());
+    out
+}
+
 /// Look up an icon of an icon theme. The theme that fits the colour scheme
 /// of the interface is used first, the inherits chain of the theme is
 /// followed, hicolor is the last resort.

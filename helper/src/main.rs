@@ -2738,21 +2738,29 @@ fn cmd_clipboard(text: &str) -> Result<String, String> {
     Err("clipboard tool not available".into())
 }
 
-/// Look up icons of the icon theme of the desktop. The first argument may
-/// be "dark" or "light", it tells which of the two themes of the desktop is
-/// used, the icons of a theme are drawn for one colour scheme. Every name
+/// Look up icons of an icon theme. The first argument may be "dark" or
+/// "light", it tells which of the two themes is used, the icons of a theme
+/// are drawn for one colour scheme. An argument that begins with "--theme="
+/// names the theme; without it the theme of the desktop is taken. Every name
 /// that is not part of the theme is reported with an empty path.
 fn cmd_icons(args: &[String]) -> Result<String, String> {
     let mut dark = true;
     let mut names: Vec<String> = Vec::new();
+    let mut chosen: Option<String> = None;
     for (index, arg) in args.iter().enumerate() {
         if index == 0 && (arg == "dark" || arg == "light") {
             dark = arg == "dark";
             continue;
         }
+        if let Some(theme) = arg.strip_prefix("--theme=") {
+            chosen = Some(theme.to_string());
+            continue;
+        }
         names.push(arg.clone());
     }
-    let icons = theme::icon_theme();
+    let icons = chosen
+        .filter(|theme| !theme.is_empty())
+        .unwrap_or_else(theme::icon_theme);
     let mut entries: Vec<(String, String)> = Vec::new();
     for name in &names {
         let path = theme::lookup_icon(name, &icons, dark)
@@ -2768,6 +2776,17 @@ fn cmd_icons(args: &[String]) -> Result<String, String> {
         "{{\"ok\":true,\"theme\":{},\"dark\":{},\"icons\":{{{}}}}}",
         jstr(&icons),
         dark,
+        body.join(",")
+    ))
+}
+
+/// The icon themes that are installed and the one of the desktop.
+fn cmd_icon_themes() -> Result<String, String> {
+    let themes = theme::icon_themes();
+    let body: Vec<String> = themes.iter().map(|theme| jstr(theme)).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"current\":{},\"themes\":[{}]}}",
+        jstr(&theme::icon_theme()),
         body.join(",")
     ))
 }
@@ -3029,6 +3048,7 @@ fn main() {
         "home" => cmd_home(),
         "system" => cmd_system(),
         "icons" => cmd_icons(rest),
+        "icon-themes" => cmd_icon_themes(),
         "clipboard" => {
             if rest.is_empty() {
                 Err("clipboard requires <text>".into())

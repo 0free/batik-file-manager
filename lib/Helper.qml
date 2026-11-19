@@ -119,6 +119,42 @@ QtObject {
         onExited: (exitCode, exitStatus) => helper.finishSearch(exitCode)
     }
 
+    // The icons of the icon theme. The lookup is quick, but it must not
+    // wait behind a listing of a folder that takes its time, so it gets a
+    // process of its own.
+    property var iconQueue: []
+    property bool iconBusy: false
+    property var iconCallback: null
+    property var _iconOut: []
+    property var _iconErr: []
+
+    property Process iconProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._iconOut.push(data);
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._iconErr.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishIcons(exitCode)
+    }
+
+    property Timer iconWatchdog: Timer {
+        interval: 30000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.iconProc.running)
+                helper.iconProc.running = false;
+            helper.finishIcons(-1);
+        }
+    }
+
     property Timer searchWatchdog: Timer {
         interval: 120000
         repeat: false
@@ -164,6 +200,14 @@ QtObject {
         pictureQueue.push({ "args": args, "cb": callback ? callback : null });
         if (!pictureBusy)
             pumpPicture();
+    }
+
+    // The lookup of the icons. It does not wait for the other commands, so
+    // that a theme is drawn at once even when a folder is being listed.
+    function execIcons(args, callback) {
+        iconQueue.push({ "args": args, "cb": callback ? callback : null });
+        if (!iconBusy)
+            pumpIcons();
     }
 
     // A search that walks a whole tree. It does not wait for the other
@@ -234,6 +278,23 @@ QtObject {
         watchdog.restart();
     }
 
+    function pumpIcons() {
+        if (iconQueue.length === 0) {
+            iconBusy = false;
+            iconCallback = null;
+            iconWatchdog.stop();
+            return;
+        }
+        iconBusy = true;
+        var job = iconQueue.shift();
+        iconCallback = job.cb;
+        _iconOut = [];
+        _iconErr = [];
+        iconProc.command = [binary].concat(job.args);
+        iconProc.running = true;
+        iconWatchdog.restart();
+    }
+
     function pumpSearch() {
         if (searchQueue.length === 0) {
             searchBusy = false;
@@ -301,6 +362,37 @@ QtObject {
             console.warn("helper callback threw:", e);
         } finally {
             pump();
+        }
+    }
+
+    // The lookup of the icons is done.
+    function finishIcons(exitCode) {
+        iconWatchdog.stop();
+        var text = _iconOut.join("").trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = JSON.parse(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": exitCode === 0 ? "empty helper output" : (_iconErr.join("").trim() || ("helper exited with " + exitCode))
+            };
+        }
+        if (parsed.ok === false && parsed.error)
+            failed(parsed.error);
+        var cb = iconCallback;
+        iconCallback = null;
+        try {
+            if (cb)
+                cb(parsed);
+        } catch (e) {
+            console.warn("helper callback threw:", e);
+        } finally {
+            pumpIcons();
         }
     }
 

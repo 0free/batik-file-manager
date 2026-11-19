@@ -547,12 +547,31 @@ Rectangle {
                 AppSelect {
                     width: 200
                     height: 30
-                    model: [
-                        { "value": "batik", "label": I18n.t("settings.iconsBatik") },
-                        { "value": "system", "label": System.iconTheme.length > 0
-                            ? I18n.t("settings.iconsSystem") + " (" + System.iconTheme + ")"
-                            : I18n.t("settings.iconsSystem") }
-                    ]
+                    // The marks of batik, the theme of the desktop and every
+                    // icon theme that is installed on the system.
+                    model: {
+                        var items = [
+                            { "value": "batik", "label": I18n.t("settings.iconsBatik") },
+                            { "value": "system", "label": System.iconTheme.length > 0
+                                ? I18n.t("settings.iconsSystem") + " (" + System.iconTheme + ")"
+                                : I18n.t("settings.iconsSystem") }
+                        ];
+                        var list = System.iconThemes || [];
+                        for (var i = 0; i < list.length; i++) {
+                            var name = list[i];
+                            if (name === System.iconTheme)
+                                continue;
+                            items.push({ "value": name, "label": name });
+                        }
+                        var known = false;
+                        for (var j = 0; j < items.length; j++) {
+                            if (items[j].value === Config.iconTheme)
+                                known = true;
+                        }
+                        if (!known && Config.iconTheme !== "batik")
+                            items.push({ "value": Config.iconTheme, "label": Config.iconTheme });
+                        return items;
+                    }
                     currentValue: Config.iconTheme
                     onActivated: (v) => Config.iconTheme = v
                 }

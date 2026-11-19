@@ -16,7 +16,7 @@ QtObject {
 
     function file(name) {
         var _ = _iconReloadCount;
-        if (_iconTheme === "system") {
+        if (_iconTheme !== "batik" && _iconTheme.length > 0) {
             var path = System.pathFor(System.uiNames[name]);
             if (path.length > 0)
                 return path;
@@ -32,7 +32,7 @@ QtObject {
 
     function type(name) {
         var _ = _iconReloadCount;
-        if (_iconTheme === "system") {
+        if (_iconTheme !== "batik" && _iconTheme.length > 0) {
             var path = System.pathFor(System.typeNames[name]);
             if (path.length > 0)
                 return path;

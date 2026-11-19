@@ -46,12 +46,38 @@ QtObject {
     // The name of the icon theme of the desktop.
     readonly property string iconTheme: detectedIconTheme
 
-    // Are the icons of the desktop used?
-    readonly property bool iconsEnabled: Config.iconTheme === "system"
+    // The icon themes that are installed on the system.
+    property var iconThemes: []
+
+    // The theme that was chosen: "batik" for the marks of batik, "system"
+    // for the theme of the desktop, otherwise the name of an installed
+    // theme.
+    readonly property string requestedTheme: String(Config.iconTheme)
+
+    // The theme whose icons are looked up, empty when the marks of batik
+    // are used.
+    readonly property string lookupTheme: {
+        if (requestedTheme === "batik" || requestedTheme.length === 0)
+            return "";
+        if (requestedTheme === "system")
+            return detectedIconTheme;
+        return requestedTheme;
+    }
+
+    // Are the icons of the system used?
+    readonly property bool iconsEnabled: requestedTheme !== "batik"
+        && requestedTheme.length > 0
 
     onIconsEnabledChanged: {
         if (iconsEnabled)
             loadIcons();
+    }
+
+    // Another theme was chosen: its icons are looked up again.
+    onRequestedThemeChanged: {
+        if (iconsEnabled)
+            loadIcons();
+        loadApplicationIcons();
     }
 
     // The icons of the desktop follow the colour scheme of the interface.
@@ -73,11 +99,21 @@ QtObject {
 
     readonly property bool watched: Config.theme === "system"
         || Config.accentName === "system"
-        || Config.iconTheme === "system"
+        || Config.iconTheme !== "batik"
 
     function start() {
         refresh();
+        loadThemes();
         loadApplications();
+    }
+
+    // Ask the helper for the icon themes that are installed.
+    function loadThemes() {
+        Helper.execIcons(["icon-themes"], function (res) {
+            if (!res || !res.ok)
+                return;
+            iconThemes = res.themes || [];
+        });
     }
 
     // Ask the desktop for its theme.
@@ -99,15 +135,23 @@ QtObject {
     // theme are drawn for one colour scheme, the scheme of the interface
     // decides which of the two themes of the desktop is used.
     function loadIcons() {
+        var theme = lookupTheme;
+        if (theme.length === 0)
+            return;
         var names = iconNames();
         if (names.length === 0)
             return;
-        Helper.exec(["icons", Theme.dark ? "dark" : "light"].concat(names), function (res) {
+        var args = ["icons", Theme.dark ? "dark" : "light", "--theme=" + theme];
+        Helper.execIcons(args.concat(names), function (res) {
             if (!res || !res.ok)
+                return;
+            // Another theme was chosen while the icons were looked up, the
+            // answer of the older one is of no use.
+            if (theme !== lookupTheme)
                 return;
             iconPaths = res.icons || {};
             iconRevision++;
-            if (Config.iconTheme === "system")
+            if (iconsEnabled)
                 Config.iconReloadCount++;
         });
     }
@@ -255,7 +299,10 @@ QtObject {
             applications = withIconPaths(applications, {});
             return;
         }
-        Helper.exec(["icons"].concat(names), function (res) {
+        var args = ["icons"];
+        if (iconsEnabled && lookupTheme.length > 0)
+            args.push("--theme=" + lookupTheme);
+        Helper.execIcons(args.concat(names), function (res) {
             var map = {};
             if (res && res.ok && res.icons)
                 map = res.icons;
