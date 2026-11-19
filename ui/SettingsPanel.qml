@@ -1087,6 +1087,8 @@ Rectangle {
                     label: I18n.t("settings.treeViewWidth")
                     from: 200
                     to: 500
+                    // The width moves in steps of fifty pixels.
+                    step: 50
                     value: Config.treeViewWidth
                     onMoved: (v) => Config.treeViewWidth = v
                 }
