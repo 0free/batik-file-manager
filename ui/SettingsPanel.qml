@@ -1118,6 +1118,8 @@ Rectangle {
                     label: I18n.t("settings.treeArrowSize")
                     from: 16
                     to: 48
+                    // The arrows of the tree grow by two pixels.
+                    step: 2
                     value: Config.treeArrowSize
                     onMoved: (v) => Config.treeArrowSize = v
                 }
