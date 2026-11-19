@@ -116,19 +116,40 @@ Item {
         Config.thumbnailSize = sizes[next];
     }
 
-    // Scroll to the entry at the given index in Fs.visible.
+    // Scroll to the entry at the given index in Fs.visible. The tile comes
+    // wholly into view: a tile that is only half in sight is moved the
+    // little that is needed, so that it can be seen as a whole. A tile that
+    // is not made yet is put in the middle of the view.
     function scrollToIndex(index) {
-        // Only scroll when the tile is not on the page: a click that moves
-        // the grid would pull the tile out from under the cursor and the
-        // second click of a double click would no longer belong to it.
         var item = grid.itemAtIndex(index);
-        if (item) {
-            var pos = item.mapToItem(grid, 0, 0);
-            if (pos.x < grid.width && pos.x + item.width > 0
-                    && pos.y < grid.height && pos.y + item.height > 0)
-                return;
+        if (!item) {
+            grid.positionViewAtIndex(index, GridView.Center);
+            return;
         }
-        grid.positionViewAtIndex(index, GridView.Center);
+        // Where the tile stands in the view. A place that is negative lies
+        // above or beside the window, a place that is too big lies below
+        // it.
+        var pos = item.mapToItem(grid, 0, 0);
+        // The room that is missing on every side.
+        var dx = 0;
+        var dy = 0;
+        if (item.width >= grid.width)
+            dx = pos.x;
+        else if (pos.x < 0)
+            dx = pos.x;
+        else if (pos.x + item.width > grid.width)
+            dx = pos.x + item.width - grid.width;
+        if (item.height >= grid.height)
+            dy = pos.y;
+        else if (pos.y < 0)
+            dy = pos.y;
+        else if (pos.y + item.height > grid.height)
+            dy = pos.y + item.height - grid.height;
+        // The tile lies wholly in the window, nothing is moved.
+        if (dx === 0 && dy === 0)
+            return;
+        grid.contentX = grid.contentX + dx;
+        grid.contentY = grid.contentY + dy;
     }
 
     // Bring the given entry into view after it has been selected. Deferred by
