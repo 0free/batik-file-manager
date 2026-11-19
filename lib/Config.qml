@@ -442,13 +442,13 @@ QtObject {
     // The width of the tile that belongs to a size of a thumbnail, as it is
     // set at the first start.
     readonly property var defaultTileWidths: ({
-        "32": 160,
-        "64": 200,
-        "128": 280,
-        "256": 400,
-        "512": 660,
-        "1024": 1160,
-        "2048": 2200
+        "32": 200,
+        "64": 250,
+        "128": 300,
+        "256": 300,
+        "512": 350,
+        "1024": 400,
+        "2048": 500
     })
     // The widest a tile may become. A tile of a big thumbnail needs room
     // for the picture and for the name beside it.
