@@ -34,6 +34,19 @@ Item {
         }
     }
 
+    // The box of gathered buttons and the popovers are no children of the
+    // strip, so they would stand on their own when the strip goes away with
+    // the window. They go with it: the auto-hide takes the whole window of
+    // icons away, and a strip that has been put elsewhere starts closed.
+    onAwayChanged: {
+        if (away)
+            closeMenus();
+    }
+    onWantedChanged: {
+        if (!wanted)
+            closeMenus();
+    }
+
     readonly property int itemSize: Theme.toolbarIconSize
     readonly property int gap: Config.toolbarSpacing
     // The number of columns of the box.
