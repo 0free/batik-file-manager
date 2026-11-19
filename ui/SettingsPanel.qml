@@ -1140,6 +1140,8 @@ Rectangle {
                     label: I18n.t("settings.statusBarHeight")
                     from: 20
                     to: 60
+                    // The bar grows by two pixels.
+                    step: 2
                     value: Config.statusBarHeight
                     onMoved: (v) => Config.statusBarHeight = v
                 }
