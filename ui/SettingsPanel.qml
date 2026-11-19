@@ -777,7 +777,8 @@ Rectangle {
                                         showValue: false
                                         from: 100
                                         to: Config.maxTileWidth
-                                        step: 10
+                                        // The width grows by fifty pixels.
+                                        step: 50
                                         value: Config.tileWidthForThumbnail(modelData)
                                         onMoved: (v) => Config.setTileWidthForThumbnail(modelData, v)
                                     }
