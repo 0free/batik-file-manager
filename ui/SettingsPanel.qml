@@ -667,50 +667,36 @@ Rectangle {
                             anchors.rightMargin: 6
                             spacing: thumbnailTable.columnGap
 
+                            // The mark of the grid stands in the place of the
+                            // words above the sizes.
                             Item {
                                 width: thumbnailTable.sizeColumn
                                 height: parent.height
 
-                                Text {
-                                    anchors.fill: parent
-                                    text: I18n.t("settings.thumbnailSize")
-                                    color: Theme.textFaint
-                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                    verticalAlignment: Text.AlignVCenter
-                                    horizontalAlignment: I18n.alignment
-                                    elide: Text.ElideRight
+                                Icon {
+                                    anchors.left: I18n.rtl ? undefined : parent.left
+                                    anchors.right: I18n.rtl ? parent.right : undefined
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16
+                                    height: 16
+                                    iconSize: 16
+                                    source: Icons.file("grid")
+                                    opacity: 0.7
                                 }
                             }
 
+                            // The other columns keep their room, so that the
+                            // bars and the numbers stand under their sizes.
                             Item {
                                 width: parent.width - thumbnailTable.sizeColumn
                                     - thumbnailTable.valueColumn - thumbnailTable.iconColumn
                                     - thumbnailTable.columnGap * 3
                                 height: parent.height
-
-                                Text {
-                                    anchors.fill: parent
-                                    text: I18n.t("settings.tileWidth")
-                                    color: Theme.textFaint
-                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                    verticalAlignment: Text.AlignVCenter
-                                    horizontalAlignment: I18n.alignment
-                                    elide: Text.ElideRight
-                                }
                             }
 
                             Item {
                                 width: thumbnailTable.valueColumn
                                 height: parent.height
-
-                                Text {
-                                    anchors.fill: parent
-                                    text: "px"
-                                    color: Theme.textFaint
-                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                                    verticalAlignment: Text.AlignVCenter
-                                    horizontalAlignment: I18n.alignment
-                                }
                             }
 
                             // The column with the button that changes the
