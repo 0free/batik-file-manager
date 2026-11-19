@@ -463,6 +463,9 @@ Rectangle {
                         width: Theme.iconSize * 0.75
                         height: width
                         iconSize: width
+                        // The drives stand upright, the globe of a network
+                        // place stays as it is.
+                        rotation: modelData.kind === "network" ? 0 : 90
                         source: side.iconForDevice(modelData)
                     }
 
@@ -494,15 +497,17 @@ Rectangle {
                             Rectangle {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                height: 4
-                                radius: 2
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 4
+                                height: 6
+                                radius: 3
                                 color: Theme.border
 
                                 Rectangle {
                                     id: usageBar
                                     anchors.left: parent.left
                                     height: parent.height
-                                    radius: 2
+                                    radius: 3
                                     width: modelData.total > 0
                                         ? Math.min(1, (modelData.total - modelData.free) / modelData.total) * parent.width
                                         : 0
