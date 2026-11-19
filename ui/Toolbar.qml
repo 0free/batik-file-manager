@@ -180,8 +180,6 @@ Item {
             return window.settingsShown;
         if (id === "imagePreview")
             return Config.previewImages;
-        if (id === "photoViewer")
-            return Config.photoViewerMode !== "off";
         if (id === "showThumbnails")
             return Config.showThumbnails;
         if (id === "showDevices")
@@ -246,23 +244,6 @@ Item {
             break;
         case "imagePreview":
             Config.previewImages = !Config.previewImages;
-            break;
-        case "photoViewer":
-            if (Config.photoViewerMode !== "off") {
-                Config.photoViewerMode = "off";
-            } else if (Photos.count > 0) {
-                // The selected image is shown, or the first one of the
-                // folder when nothing is selected.
-                var selected = Fs.selectedEntries()[0];
-                if (selected && Photos.isImage(selected))
-                    Photos.open(selected);
-                else
-                    Photos.goTo(0);
-                Config.photoViewerMode = "panel";
-            } else {
-                // There are no pictures in this folder.
-                Fs.notice(I18n.t("photos.none"));
-            }
             break;
         case "showThumbnails":
             Config.showThumbnails = !Config.showThumbnails;

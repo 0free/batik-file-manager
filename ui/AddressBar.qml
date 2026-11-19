@@ -197,10 +197,29 @@ import "../lib"
         }
     }
 
+    // The photo viewer stands beside the tree of the folders, its button
+    // left the toolbar.
+    AppButton {
+        id: photoButton
+        anchors.left: I18n.rtl ? undefined : treeButton.right
+        anchors.right: I18n.rtl ? treeButton.left : undefined
+        anchors.leftMargin: I18n.rtl ? 0 : 2
+        anchors.rightMargin: I18n.rtl ? 2 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.toolbarIconSize
+        height: Theme.toolbarIconSize
+        buttonSize: Theme.toolbarIconSize
+        icon: "window"
+        checked: Config.photoViewerMode !== "off"
+        tooltip: I18n.t("nav.photoViewer")
+        visible: !bar.locationEditing
+        onClicked: Photos.toggle()
+    }
+
     ListView {
         id: crumbs
-        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : treeButton.right
-        anchors.right: I18n.rtl ? treeButton.left : (customChip.visible ? customChip.left : search.left)
+        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : photoButton.right
+        anchors.right: I18n.rtl ? photoButton.left : (customChip.visible ? customChip.left : search.left)
         anchors.leftMargin: I18n.rtl ? 12 : 4
         anchors.rightMargin: I18n.rtl ? 0 : 12
         anchors.verticalCenter: parent.verticalCenter

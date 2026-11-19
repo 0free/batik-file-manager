@@ -225,7 +225,6 @@ QtObject {
         { "id": "viewcompact", "label": "Compact view", "icon": "compact", "key": "nav.viewCompact" },
         { "id": "sort", "label": "Sort by", "icon": "sort", "key": "nav.sort" },
         { "id": "imagePreview", "label": "Image previews", "icon": "image", "key": "nav.imagePreview" },
-        { "id": "photoViewer", "label": "Photo viewer", "icon": "window", "key": "nav.photoViewer" },
         { "id": "showThumbnails", "label": "Thumbnails", "icon": "thumbnails", "key": "nav.showThumbnails" },
         { "id": "showDevices", "label": "Devices", "icon": "drive", "key": "nav.showDevices" },
         { "id": "scrollDirection", "label": "Scroll direction", "icon": "chevdown", "key": "nav.scrollDirection" },
@@ -241,7 +240,7 @@ QtObject {
     property var toolbarOrder: [
         "back", "forward", "up", "home", "refresh",
         "newfolder", "viewlist", "viewdetails", "viewgrid", "viewcompact", "sort",
-        "imagePreview", "photoViewer", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
+        "imagePreview", "showThumbnails", "showDevices", "scrollDirection", "showExtensions", "showHidden", "hiddenFirst", "foldersFirst", "statusBar", "keyboardShortcuts",
         "settings"
     ]
     property var toolbarHidden: []
@@ -1116,7 +1115,7 @@ QtObject {
         detailColumns = columns;
         migrateFilter();
         toolbarOrder = (Array.isArray(data["toolbarOrder"]) ? data["toolbarOrder"] : toolbarOrder)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar" && id !== "viewtree"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar" && id !== "viewtree" && id !== "photoViewer"; });
         // A button that came with a newer version is put at the end of the
         // order of an older one, so that it is there at all.
         var order = toolbarOrder.slice();
@@ -1126,7 +1125,7 @@ QtObject {
         }
         toolbarOrder = order;
         toolbarHidden = (Array.isArray(data["toolbarHidden"]) ? data["toolbarHidden"] : toolbarHidden)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar" && id !== "viewtree"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar" && id !== "viewtree" && id !== "photoViewer"; });
         toolbarPosition = data["toolbarPosition"] !== undefined ? data["toolbarPosition"] : toolbarPosition;
         // Migrate old "titlebar" value to "aboveLocationBar".
         if (toolbarPosition === "titlebar")

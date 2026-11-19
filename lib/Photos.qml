@@ -101,6 +101,26 @@ QtObject {
         Config.photoViewerMode = "off";
     }
 
+    // Show the viewer or put it away. The selected image is shown, or the
+    // first image of the folder when nothing is selected.
+    function toggle() {
+        if (Config.photoViewerMode !== "off") {
+            Config.photoViewerMode = "off";
+            return;
+        }
+        if (images.length === 0) {
+            // There are no pictures in this folder.
+            Fs.notice(I18n.t("photos.none"));
+            return;
+        }
+        var selected = Fs.selectedEntries()[0];
+        if (selected && isImage(selected))
+            open(selected);
+        else
+            goTo(0);
+        Config.photoViewerMode = "panel";
+    }
+
     // The folder that is shown has changed: the image that was shown may be
     // gone, the first image of the new folder takes its place.
     property var folderWatcher: Connections {
