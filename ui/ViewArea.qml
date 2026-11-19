@@ -145,6 +145,31 @@ Item {
         return null;
     }
 
+    // A row that was picked out after the listing (the row of a deleted
+    // entry) comes into sight once the view has taken the new entries. It is
+    // deferred by one event loop turn so the delegates are laid out already.
+    property int pendingRow: -1
+    Timer {
+        id: rowTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (area.pendingRow < 0)
+                return;
+            var view = area.activeView();
+            if (view && typeof view.scrollToIndex === "function")
+                view.scrollToIndex(area.pendingRow);
+            area.pendingRow = -1;
+        }
+    }
+    Connections {
+        target: Fs
+        function onSelectionIndexRequested(index) {
+            area.pendingRow = index;
+            rowTimer.restart();
+        }
+    }
+
     // The arrow keys belong to the tree as long as it is shown. A field
     // that has the focus keeps them, the cursor is moved with them.
     Keys.onPressed: (event) => {

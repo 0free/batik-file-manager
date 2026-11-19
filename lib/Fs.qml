@@ -17,6 +17,9 @@ QtObject {
     signal notice(string message)
     signal overwriteConfirmationRequested(string operation, var paths, string destination, var conflicts)
     signal locationChanged()
+    // The row that was picked out after a listing, so the view can keep it
+    // in sight without guessing it from the selection.
+    signal selectionIndexRequested(int index)
 
     property string path: ""
     property var entries: []
@@ -261,6 +264,7 @@ QtObject {
                     return;
                 }
                 selectAfterLoad = "";
+                selectIndexAfterLoad = -1;
                 error(message);
                 applyFilter();
                 return;
@@ -539,6 +543,23 @@ QtObject {
     // puts the folder that was left back under the hand.
     property string selectAfterLoad: ""
 
+    // The row that is picked out when the next listing is there, -1 for none.
+    // Deleting an entry leaves the view on the row it was done on: the entry
+    // that takes the place of the deleted one is selected, so the view does
+    // not jump back to the first row.
+    property int selectIndexAfterLoad: -1
+
+    // The row of the first entry of `paths` that is on view, -1 when none of
+    // them is. The row is remembered before the entries are gone, so the same
+    // row can be picked out in the listing that follows.
+    function visibleRowOfAny(paths) {
+        for (var i = 0; i < visible.length; i++) {
+            if (paths.indexOf(visible[i].path) !== -1)
+                return i;
+        }
+        return -1;
+    }
+
     // The path of an entry relative to the folder that is shown. Recursive
     // search uses it so that a match in a parent folder name does not make
     // every file below it match as well.
@@ -612,6 +633,23 @@ QtObject {
             // Always assign: a filter that keeps the same number of entries
             // can still change which entries (or their order) are visible.
             visible = newVisible;
+            // A row that was asked for before the listing came (the row of a
+            // deleted entry) is picked out now: the entry that moved into that
+            // place takes the selection, so the view stays where it was.
+            if (selectIndexAfterLoad >= 0) {
+                var wantedRow = selectIndexAfterLoad;
+                selectIndexAfterLoad = -1;
+                if (newVisible.length > 0) {
+                    if (wantedRow >= newVisible.length)
+                        wantedRow = newVisible.length - 1;
+                    selected = [newVisible[wantedRow].path];
+                    changed();
+                    selectionIndexRequested(wantedRow);
+                } else {
+                    selected = [];
+                    changed();
+                }
+            }
             // Do not keep files selected after a search or file type filter
             // made them invisible, otherwise a copy would act on files the
             // user cannot see.
@@ -921,6 +959,10 @@ QtObject {
             return;
         if (progressActive)
             return;
+        // The row the entries stand on is kept, so the view does not jump
+        // back to the first row when they are gone.
+        var target = path;
+        var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
         var lastError = "";
@@ -942,6 +984,7 @@ QtObject {
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
+                    selectIndexAfterLoad = path === target ? row : -1;
                     selected = [];
                     refresh();
                     treeChanged();
@@ -955,6 +998,10 @@ QtObject {
             return;
         if (progressActive)
             return;
+        // The row the entries stand on is kept, so the view does not jump
+        // back to the first row when they are gone.
+        var target = path;
+        var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
         var lastError = "";
@@ -976,6 +1023,7 @@ QtObject {
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
+                    selectIndexAfterLoad = path === target ? row : -1;
                     selected = [];
                     refresh();
                     treeChanged();
