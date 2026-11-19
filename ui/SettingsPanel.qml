@@ -1076,6 +1076,8 @@ Rectangle {
                     label: I18n.t("settings.mainPanelWidth")
                     from: 150
                     to: 400
+                    // The width moves in steps of fifty pixels.
+                    step: 50
                     value: Config.mainPanelWidth
                     onMoved: (v) => Config.mainPanelWidth = v
                 }
