@@ -1129,6 +1129,8 @@ Rectangle {
                     label: I18n.t("settings.treeIndentSize")
                     from: 4
                     to: 20
+                    // The rows of the tree step in by two pixels.
+                    step: 2
                     value: Config.treeIndentSize
                     onMoved: (v) => Config.treeIndentSize = v
                 }
