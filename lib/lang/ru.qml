@@ -237,7 +237,6 @@ QtObject {
         "status.totalSize": "Общий размер: {0}",
         "status.filter": "Фильтр:",
         "status.loading": "Загрузка...",
-        "status.emptyFolder": "Пустая папка",
         "status.noMatches": "Нет совпадений",
         "status.tryAnotherSearch": "Попробуйте другой поиск",
         "search.placeholder": "Поиск...",

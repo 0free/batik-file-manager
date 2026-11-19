@@ -237,7 +237,6 @@ QtObject {
         "status.totalSize": "الحجم الإجمالي: {0}",
         "status.filter": "تصفية:",
         "status.loading": "جاري التحميل...",
-        "status.emptyFolder": "مجلد فارغ",
         "status.noMatches": "لا توجد نتائج",
         "status.tryAnotherSearch": "حاول بحثًا آخر",
         "search.placeholder": "البحث...",

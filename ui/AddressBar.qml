@@ -152,7 +152,8 @@ import "../lib"
 
     FontMetrics {
         id: metrics
-        font.family: "Noto Sans"
+        // The same font as the crumbs write with, so the width that is
+        // measured for a name is the width it takes on screen.
         font.pixelSize: Theme.fontSize
     }
 
@@ -224,10 +225,17 @@ import "../lib"
             // folder is a little house.
             readonly property bool hasIcon: modelData.icon !== undefined
                 && String(modelData.icon).length > 0
-            readonly property int textStartInset: 8
-            readonly property int buttonWidth: hasIcon ? 30 : Math.max(40,
-                metrics.advanceWidth(modelData.label) + textStartInset + 8)
-            width: buttonWidth + (index > 0 ? 14 : 0)
+            // The room around a name, on both sides. The arrow between two
+            // crumbs sits in its own slot and takes the same room on both
+            // sides, so every name is equally far from the arrows and the
+            // names do not stick to each other.
+            readonly property int crumbInset: 10
+            readonly property int separatorSlot: 16
+            readonly property int iconSlot: Math.round(Theme.toolbarIconSize * 0.58)
+            readonly property int buttonWidth: hasIcon
+                ? iconSlot + crumbInset * 2
+                : Math.max(40, metrics.advanceWidth(modelData.label) + crumbInset * 2)
+            width: buttonWidth + (index > 0 ? separatorSlot : 0)
             height: crumbs.height
 
             Icon {
@@ -236,9 +244,9 @@ import "../lib"
                 anchors.left: I18n.rtl ? undefined : parent.left
                 anchors.right: I18n.rtl ? parent.right : undefined
                 anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                iconSize: 14
+                width: parent.separatorSlot
+                height: parent.separatorSlot
+                iconSize: parent.separatorSlot
                 source: Icons.file("chevright")
                 mirrored: I18n.rtl
                 opacity: 0.55
@@ -250,11 +258,11 @@ import "../lib"
                 visible: parent.hasIcon
                 anchors.left: I18n.rtl ? undefined : (sepIcon.visible ? sepIcon.right : parent.left)
                 anchors.right: I18n.rtl ? (sepIcon.visible ? sepIcon.left : parent.right) : undefined
-                anchors.leftMargin: I18n.rtl ? 0 : (sepIcon.visible ? 2 : 5)
-                anchors.rightMargin: I18n.rtl ? (sepIcon.visible ? 2 : 5) : 0
+                anchors.leftMargin: parent.crumbInset
+                anchors.rightMargin: parent.crumbInset
                 anchors.verticalCenter: parent.verticalCenter
                 // The size of the pictures of the toolbar.
-                width: Theme.toolbarIconSize * 0.58
+                width: parent.iconSlot
                 height: width
                 iconSize: width
                 source: parent.hasIcon ? Icons.file(parent.modelData.icon) : ""
@@ -264,9 +272,9 @@ import "../lib"
                 id: crumbText
                 visible: !parent.hasIcon
                 anchors.left: I18n.rtl ? parent.left : (sepIcon.visible ? sepIcon.right : parent.left)
-                anchors.leftMargin: I18n.rtl ? 8 : parent.textStartInset
                 anchors.right: I18n.rtl ? (sepIcon.visible ? sepIcon.left : parent.right) : parent.right
-                anchors.rightMargin: I18n.rtl ? parent.textStartInset : 8
+                anchors.leftMargin: parent.crumbInset
+                anchors.rightMargin: parent.crumbInset
                 anchors.verticalCenter: parent.verticalCenter
                 text: modelData.label
                 color: crumbMouse.containsMouse ? Theme.accent : (parent.last ? Theme.text : Theme.textDim)

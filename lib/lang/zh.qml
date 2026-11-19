@@ -237,7 +237,6 @@ QtObject {
         "status.totalSize": "总大小: {0}",
         "status.filter": "过滤器:",
         "status.loading": "加载中...",
-        "status.emptyFolder": "空文件夹",
         "status.noMatches": "没有匹配项",
         "status.tryAnotherSearch": "尝试另一种搜索",
         "search.placeholder": "搜索...",

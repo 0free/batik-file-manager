@@ -406,15 +406,18 @@ Item {
             Image {
                 width: 48
                 height: 48
-                source: Icons.type("folder")
+                // An empty folder says so with a mark of its own instead of
+                // the picture of a folder and the words "Empty folder".
+                source: Fs.searchText.length > 0
+                    ? Icons.type("folder")
+                    : Icons.file("exclamation")
                 opacity: 0.55
                 fillMode: Image.PreserveAspectFit
             }
 
             Text {
-                text: Fs.searchText.length > 0
-                    ? I18n.t("status.noMatches")
-                    : I18n.t("status.emptyFolder")
+                visible: Fs.searchText.length > 0
+                text: I18n.t("status.noMatches")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSize
                 horizontalAlignment: Text.AlignHCenter

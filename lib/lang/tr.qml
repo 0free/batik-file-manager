@@ -237,7 +237,6 @@ QtObject {
         "status.totalSize": "Toplam boyut: {0}",
         "status.filter": "Filtre:",
         "status.loading": "Yükleniyor...",
-        "status.emptyFolder": "Boş klasör",
         "status.noMatches": "Eşleşme yok",
         "status.tryAnotherSearch": "Başka bir arama deneyin",
         "search.placeholder": "Ara...",

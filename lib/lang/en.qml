@@ -237,7 +237,6 @@ QtObject {
         "status.totalSize": "Total size: {0}",
         "status.filter": "Filter:",
         "status.loading": "Loading...",
-        "status.emptyFolder": "Empty folder",
         "status.noMatches": "No matches",
         "status.tryAnotherSearch": "Try another search",
         "search.placeholder": "Search...",
