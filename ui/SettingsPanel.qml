@@ -895,6 +895,8 @@ Rectangle {
                     label: I18n.t("settings.spacing")
                     from: 2
                     to: 22
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.spacing
                     onMoved: (v) => Config.spacing = v
                 }
@@ -904,6 +906,8 @@ Rectangle {
                     label: I18n.t("settings.detailsSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.detailsSpacing
                     onMoved: (v) => Config.detailsSpacing = v
                 }
@@ -913,6 +917,8 @@ Rectangle {
                     label: I18n.t("settings.gridSpacing")
                     from: 8
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.gridSpacing
                     onMoved: (v) => Config.gridSpacing = v
                 }
@@ -922,6 +928,8 @@ Rectangle {
                     label: I18n.t("settings.listSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.listSpacing
                     onMoved: (v) => Config.listSpacing = v
                 }
@@ -931,6 +939,8 @@ Rectangle {
                     label: I18n.t("settings.compactSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.compactSpacing
                     onMoved: (v) => Config.compactSpacing = v
                 }
@@ -940,6 +950,8 @@ Rectangle {
                     label: I18n.t("settings.tabsSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.tabsSpacing
                     onMoved: (v) => Config.tabsSpacing = v
                 }
@@ -949,6 +961,8 @@ Rectangle {
                     label: I18n.t("settings.tilesSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.tilesSpacing
                     onMoved: (v) => Config.tilesSpacing = v
                 }
@@ -958,6 +972,8 @@ Rectangle {
                     label: I18n.t("settings.treeSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.treeSpacing
                     onMoved: (v) => Config.treeSpacing = v
                 }
@@ -967,6 +983,8 @@ Rectangle {
                     label: I18n.t("settings.sidebarSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.sidebarSpacing
                     onMoved: (v) => Config.sidebarSpacing = v
                 }
@@ -976,6 +994,8 @@ Rectangle {
                     label: I18n.t("settings.toolbarSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.toolbarSpacing
                     onMoved: (v) => Config.toolbarSpacing = v
                 }
@@ -985,6 +1005,8 @@ Rectangle {
                     label: I18n.t("settings.dialogSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.dialogSpacing
                     onMoved: (v) => Config.dialogSpacing = v
                 }
@@ -994,6 +1016,8 @@ Rectangle {
                     label: I18n.t("settings.statusBarSpacing")
                     from: 2
                     to: 32
+                    // The space grows by two pixels.
+                    step: 2
                     value: Config.statusBarSpacing
                     onMoved: (v) => Config.statusBarSpacing = v
                 }
