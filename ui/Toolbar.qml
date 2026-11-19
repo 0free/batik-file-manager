@@ -953,10 +953,11 @@ Item {
             if (!bar.overlay)
                 return 0;
             var p = bar.mapToItem(bar.overlay, 0, 0);
+            // The box of the gathered buttons stands over the whole window,
+            // so every click beside it belongs to the catcher. The box
+            // itself lies above the catcher and keeps its buttons working.
             if (bar.collapsed)
-                // Do not cover the dots button itself so it can still toggle
-                // the box menu open/closed.
-                return I18n.rtl ? 0 : Math.max(0, p.x + bar.itemSize);
+                return 0;
             if (bar.vertical)
                 return I18n.rtl ? 0 : p.x + bar.contentWidth + 4;
             return 0;
@@ -974,9 +975,7 @@ Item {
                 return 0;
             var p = bar.mapToItem(bar.overlay, 0, 0);
             if (bar.collapsed)
-                return I18n.rtl
-                    ? Math.max(0, p.x)
-                    : Math.max(0, bar.overlay.width - (p.x + bar.itemSize));
+                return bar.overlay.width;
             if (bar.vertical && I18n.rtl)
                 return Math.max(0, p.x - 4);
             return Math.max(0, bar.overlay.width - x);

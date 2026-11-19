@@ -157,6 +157,7 @@ FloatingWindow {
     }
 
     function showNewFolder() {
+        titleBar.closeMenus();
         dialogs.inputValue = "";
         dialogs.type = "newfolder";
     }
@@ -210,6 +211,7 @@ FloatingWindow {
     }
 
     function showAbout() {
+        titleBar.closeMenus();
         dialogs.type = "about";
     }
 
@@ -226,11 +228,13 @@ FloatingWindow {
     }
 
     function showPeriodsPanel() {
+        titleBar.closeMenus();
         Config.showSettings = true;
         settings.showPeriodManager();
     }
 
     function showShortcutSettings() {
+        titleBar.closeMenus();
         shortcutSettings.shown = true;
     }
 
@@ -480,6 +484,9 @@ FloatingWindow {
 
     // Open a context menu at the given place of the window.
     function openContextMenu(items, point) {
+        // An open window of toolbar icons goes away when a menu opens, the
+        // two of them would lie over one another.
+        titleBar.closeMenus();
         menuItems = items;
         closeSubMenu();
         menuPoint = point;
