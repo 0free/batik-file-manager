@@ -50,13 +50,28 @@ Item {
     readonly property bool textBelow: Config.textPositionForThumbnail(Config.thumbnailSize) === "below"
 
     // The width of a tile, set by the table of the settings. The number of
-    // the table is the width of the tile in pixels, nothing else changes
-    // it: the zoom of the picture does not touch the width of the tile.
+    // the table is the least width of a tile: the columns share the room of
+    // the view between them, so a row of tiles fills the window. The zoom
+    // of the picture does not touch the width of the tile.
     readonly property int minTileWidth: 60
-    readonly property int tileWidth: Math.max(minTileWidth,
+    readonly property int configuredTileWidth: Math.max(minTileWidth,
         Math.round(Config.gridTileWidth))
     // The room around the content of a tile.
     readonly property int tilePadding: 10
+    // The room around the content of a tile. The cell of a tile is wider
+    // than the tile itself, for this room.
+    readonly property int tileMargin: 3
+    // How many tiles stand next to each other. The least width of a tile
+    // tells how many fit into the view.
+    readonly property int configuredCellWidth: configuredTileWidth + tileMargin * 2
+    readonly property int columns: Math.max(1,
+        Math.floor((width + gap) / (configuredCellWidth + gap)))
+    // The columns share the width of the view, the room between them is the
+    // spacing of the grid. A view that is narrower than one tile keeps the
+    // least width, the view scrolls to the side then.
+    readonly property int cellWidth: Math.max(configuredCellWidth,
+        Math.floor((width - gap * (columns - 1)) / columns))
+    readonly property int tileWidth: cellWidth - tileMargin * 2
     // The narrowest the column with the name may become. A name that is
     // narrower than that would break into single letters, the preview gives
     // up its room instead.
@@ -74,14 +89,6 @@ Item {
     // The width of the preview and the text together, they stand beside
     // each other when the text is not below the preview.
     readonly property int tileRowWidth: tilePreviewWidth + Config.tilesSpacing + tileTextWidth
-    readonly property int columns: Math.max(1, Math.floor((width + gap) / (cellWidth + gap)))
-    // The room around the content of a tile. The cell of a tile is wider
-    // than the tile itself, for this room.
-    readonly property int tileMargin: 3
-    // A tile is exactly as wide as the table of the settings says, the
-    // columns do not share the width of the view between them. A tile that
-    // is wider than the view makes the view scroll to the side.
-    readonly property int cellWidth: tileWidth + tileMargin * 2
     readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / cellHeight))
     readonly property int columnsNeeded: Math.max(1, Math.ceil(Fs.visible.length / rowsPerColumn))
     readonly property int rowsNeeded: Math.max(1, Math.ceil(Fs.visible.length / columns))

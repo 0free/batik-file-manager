@@ -42,8 +42,10 @@ binary.
   thumbnail size comes with the width of its tile, so a bigger thumbnail is
   shown in a bigger tile. The width of every size can be moved on its own
   with the bar beside it, and the tile of the size that is shown now follows
-  the bar. The pixels of the table are the width of the tile on the screen; a
-  tile that is wider than the window makes the view scroll to the side. A new
+  the bar. The pixels of the table are the least width of a tile: the view
+  puts as many tiles next to each other as fit into the window, and the room
+  is shared between them, so a row of tiles fills the window. A tile that is
+  wider than the window makes the view scroll to the side. A new
   size makes the pictures of the files again; they are made
   in the background, a few at a time, and the app stays quick meanwhile.
   The button *Reset the widths* under the table puts the widths back to the
