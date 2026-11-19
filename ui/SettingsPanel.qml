@@ -652,10 +652,26 @@ Rectangle {
                     LayoutMirroring.enabled: I18n.rtl
                     // The width of the column with the sizes, the width of the
                     // column with the numbers and the room between them.
-                    readonly property int sizeColumn: 90
+                    // The sizes and the button of the text position take only
+                    // the room they need, so the bar of the tile width keeps
+                    // the rest.
+                    readonly property int sizeColumn: {
+                        var widest = 0;
+                        for (var i = 0; i < Config.thumbnailSizes.length; i++) {
+                            var size = String(Config.thumbnailSizes[i]);
+                            widest = Math.max(widest, sizeMetrics.advanceWidth(size));
+                        }
+                        return Math.max(28, Math.round(widest) + 12);
+                    }
                     readonly property int valueColumn: 74
-                    readonly property int iconColumn: 32
+                    readonly property int iconColumn: Math.max(24,
+                        Math.round(Theme.fontSize * 1.6))
                     readonly property int columnGap: 8
+
+                    FontMetrics {
+                        id: sizeMetrics
+                        font.pixelSize: Theme.fontSize
+                    }
 
                     Item {
                         width: thumbnailTable.width
@@ -805,6 +821,9 @@ Rectangle {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         width: thumbnailTable.iconColumn
                                         height: thumbnailTable.iconColumn
+                                        // The button takes no more room than its
+                                        // column.
+                                        buttonSize: thumbnailTable.iconColumn
                                         mirrorIcon: false
                                         icon: Config.textPositionForThumbnail(modelData) === "below"
                                             ? "textbelow" : "textbeside"
