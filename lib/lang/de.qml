@@ -284,6 +284,7 @@ QtObject {
         "settings.sectionToolbar": "Werkzeugleiste",
         "settings.previousSection": "Vorheriger Abschnitt",
         "settings.nextSection": "Nächster Abschnitt",
+        "link.broken": "Dieser Verweis zeigt auf {0}, das es nicht gibt.",
         "videos.broken": "Die Videodatei ist unvollständig oder beschädigt. Sie enthält keine Videoinformationen.",
         "videos.rotate": "Das Video drehen",
         "videos.size": "Die Größe des Bildes",

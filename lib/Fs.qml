@@ -1240,6 +1240,11 @@ QtObject {
             navigate(entry.path);
             return;
         }
+        // A link that leads nowhere cannot be opened.
+        if (entry.broken) {
+            error(I18n.t("link.broken", entry.target || entry.path));
+            return;
+        }
         Helper.exec(["open", entry.path], function (res) {
             if (!res || !res.ok)
                 error(res && res.error ? res.error : I18n.t("op.cannotOpen", entry.name));
@@ -1254,6 +1259,11 @@ QtObject {
     function editEntry(entry) {
         if (!entry)
             return;
+        // A link that leads nowhere cannot be edited.
+        if (entry.broken) {
+            error(I18n.t("link.broken", entry.target || entry.path));
+            return;
+        }
         Helper.exec(["edit", entry.path], function (res) {
             if (!res || !res.ok)
                 error(res && res.error ? res.error : I18n.t("op.cannotEdit"));

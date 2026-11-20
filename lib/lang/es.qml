@@ -284,6 +284,7 @@ QtObject {
         "settings.sectionToolbar": "Barra de herramientas",
         "settings.previousSection": "Sección anterior",
         "settings.nextSection": "Sección siguiente",
+        "link.broken": "Este enlace apunta a {0}, que no está ahí.",
         "videos.broken": "El archivo de vídeo está incompleto o dañado. No contiene información de vídeo.",
         "videos.rotate": "Girar el vídeo",
         "videos.size": "El tamaño de la imagen",

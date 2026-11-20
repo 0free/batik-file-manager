@@ -11,7 +11,7 @@
 // language.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::jstr;
 
@@ -1356,15 +1356,27 @@ fn states_json(states: &[u8]) -> String {
 
 // ------------------------------------------------------------- the answers
 
+/// The file that a path really names. A link leads to the file it points
+/// at, so that the file that is saved later is that file and not the link.
+fn real_path(file: &Path) -> PathBuf {
+    fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
+}
+
 /// Read a text file and tell what is in it.
 pub fn cmd_text_read(path: &str) -> Result<String, String> {
     let file = Path::new(path);
+    let real = real_path(file);
+    // A link that leads nowhere says where it wanted to go.
+    if let Some(target) = crate::broken_link_target(file) {
+        return Err(format!("{} is a broken link to {}", file.display(), target));
+    }
     let content = fs::read_to_string(file)
         .map_err(|e| format!("could not read {}: {}", path, e))?;
-    let lang = lang_of(file);
+    let lang = lang_of(&real);
     let (lines, states) = tokenize_all(lang, &content);
     Ok(format!(
-        "{{\"ok\":true,\"lang\":{},\"content\":{},\"tokens\":{},\"states\":{}}}",
+        "{{\"ok\":true,\"path\":{},\"lang\":{},\"content\":{},\"tokens\":{},\"states\":{}}}",
+        jstr(&real.to_string_lossy()),
         jstr(lang.name),
         jstr(&content),
         lines_json(&lines),

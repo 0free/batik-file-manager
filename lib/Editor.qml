@@ -109,7 +109,11 @@ QtObject {
     function open(entry) {
         if (!entry || entry.dir)
             return;
-        editor.path = entry.path;
+        // A link that leads nowhere has no text to show.
+        if (entry.broken) {
+            Fs.error(I18n.t("link.broken", entry.target || entry.path));
+            return;
+        }
         editor.name = entry.name;
         editor.errorText = "";
         editor.opened = false;
@@ -122,6 +126,10 @@ QtObject {
                 Fs.editEntry(entry);
                 return;
             }
+            // The file that is written is the file the link points to: the
+            // editor writes a file in one piece and would replace a link
+            // with a plain file.
+            editor.path = res.path || entry.path;
             editor.language = res.lang || "txt";
             editor.setContent(res.content || "", res.tokens || [], res.states || []);
             editor.opened = true;

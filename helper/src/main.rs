@@ -1890,10 +1890,42 @@ fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     (y, m, d, h, mi, s)
 }
 
+/// The place a broken link points at, when the path is a link that leads
+/// nowhere. A relative target is resolved against the folder of the link.
+pub(crate) fn broken_link_target(path: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_symlink() {
+        return None;
+    }
+    let target = fs::read_link(path).ok()?;
+    let place: PathBuf = if target.is_absolute() {
+        target
+    } else {
+        match path.parent() {
+            Some(parent) => parent.join(&target),
+            None => target,
+        }
+    };
+    // The place is there when the link leads to something that exists.
+    if place.exists() {
+        return None;
+    }
+    Some(place.to_string_lossy().to_string())
+}
+
+/// The words for a path that is not there. A link that leads nowhere says
+/// where it wanted to go.
+pub(crate) fn missing_message(path: &Path) -> String {
+    match broken_link_target(path) {
+        Some(target) => format!("{} is a broken link to {}", path.display(), target),
+        None => format!("{} does not exist", path.display()),
+    }
+}
+
 fn cmd_open(target: &str) -> Result<String, String> {
     let path = PathBuf::from(target);
     if !path.exists() {
-        return Err(format!("{} does not exist", path.display()));
+        return Err(missing_message(&path));
     }
 
     // An application that the user set as the default for this kind of file
@@ -1950,7 +1982,7 @@ fn cmd_open(target: &str) -> Result<String, String> {
 fn cmd_edit(target: &str) -> Result<String, String> {
     let path = PathBuf::from(target);
     if !path.exists() {
-        return Err(format!("{} does not exist", path.display()));
+        return Err(missing_message(&path));
     }
 
     // The application of the desktop for this kind of file.
@@ -2010,7 +2042,7 @@ fn cmd_openwith(template: &str, paths: &[String]) -> Result<String, String> {
     }
     for path in paths {
         if !Path::new(path).exists() {
-            return Err(format!("{} does not exist", path));
+            return Err(missing_message(Path::new(path)));
         }
     }
 

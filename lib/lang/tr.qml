@@ -284,6 +284,7 @@ QtObject {
         "settings.sectionToolbar": "Araç çubuğu",
         "settings.previousSection": "Önceki bölüm",
         "settings.nextSection": "Sonraki bölüm",
+        "link.broken": "Bu bağlantı {0} konumuna işaret ediyor, ancak orada bir şey yok.",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

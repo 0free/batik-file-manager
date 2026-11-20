@@ -284,6 +284,7 @@ QtObject {
         "settings.sectionToolbar": "شريط الأدوات",
         "settings.previousSection": "القسم السابق",
         "settings.nextSection": "القسم التالي",
+        "link.broken": "هذه الوصلة تشير إلى {0} وهو غير موجود.",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

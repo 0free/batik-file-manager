@@ -284,6 +284,7 @@ QtObject {
         "settings.sectionToolbar": "Панель инструментов",
         "settings.previousSection": "Предыдущий раздел",
         "settings.nextSection": "Следующий раздел",
+        "link.broken": "Эта ссылка указывает на {0}, которого нет.",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",
