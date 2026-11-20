@@ -24,6 +24,16 @@ QtObject {
         return Qt.resolvedUrl("../icons/ui/" + name + ".svg");
     }
 
+    // Does the icon theme of the system have a file type icon of its own?
+    // A theme that has none falls back to the marks of batik, which are drawn
+    // differently and may need another place than the icons of a theme.
+    function usesSystemType(name) {
+        var _ = _iconReloadCount;
+        if (_iconTheme === "batik" || _iconTheme.length === 0)
+            return false;
+        return System.pathFor(System.typeNames[name]).length > 0;
+    }
+
     // The white icons are drawn on the accent colour, they stay the ones of
     // batik.
     function white(name) {

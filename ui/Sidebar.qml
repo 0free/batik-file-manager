@@ -15,9 +15,9 @@ Rectangle {
         color: Theme.borderSoft
     }
 
-    // The icon of a mounted device, every kind of drive has one of its
-    // own. A mount that tells no kind keeps the plain disk.
-    function iconForDevice(mount) {
+    // The kind of icon that a mounted device uses. A mount that tells no
+    // kind keeps the plain disk.
+    function deviceIconName(mount) {
         switch (mount.kind) {
         case "network":
         case "usb":
@@ -25,9 +25,24 @@ Rectangle {
         case "ssd":
         case "hdd":
         case "sata":
-            return Icons.type(mount.kind);
+            return mount.kind;
         }
-        return Icons.type("disk");
+        return "disk";
+    }
+
+    // The icon of a mounted device, every kind of drive has one of its
+    // own.
+    function iconForDevice(mount) {
+        return Icons.type(side.deviceIconName(mount));
+    }
+
+    // The drives of batik are drawn lying down and stand upright when they
+    // are turned. The drives of a theme of the system are drawn upright
+    // already, and the globe of a network place is never turned.
+    function deviceIconRotated(mount) {
+        if (mount.kind === "network")
+            return false;
+        return !Icons.usesSystemType(side.deviceIconName(mount));
     }
 
     function iconForPlace(place) {
@@ -463,9 +478,7 @@ Rectangle {
                         width: Theme.iconSize * 0.75
                         height: width
                         iconSize: width
-                        // The drives stand upright, the globe of a network
-                        // place stays as it is.
-                        rotation: modelData.kind === "network" ? 0 : 90
+                        rotation: side.deviceIconRotated(modelData) ? 90 : 0
                         source: side.iconForDevice(modelData)
                     }
 

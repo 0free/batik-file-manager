@@ -70,13 +70,15 @@ QtObject {
 
     onIconsEnabledChanged: {
         if (iconsEnabled)
-            loadIcons();
+            Qt.callLater(loadIcons);
     }
 
-    // Another theme was chosen: its icons are looked up again.
+    // Another theme was chosen: its icons are looked up again. The lookup
+    // waits for the event loop, so that the theme that was chosen is the
+    // one that is read: inside the handler the other properties that are
+    // built on it can still hold the old theme.
     onRequestedThemeChanged: {
-        if (iconsEnabled)
-            loadIcons();
+        Qt.callLater(loadIcons);
         loadApplicationIcons();
     }
 
@@ -221,6 +223,15 @@ QtObject {
         "pause": ["media-playback-pause", "media-playback-pause-symbolic"],
         "volume": ["audio-volume-high", "audio-volume-medium"],
         "muted": ["audio-volume-muted", "audio-volume-muted-symbolic"],
+        "thumbnails": ["view-preview", "view-grid", "image-x-generic"],
+        "exclamation": ["dialog-warning", "emblem-important", "dialog-information"],
+        "compress": ["archive-insert", "package-x-generic", "document-save"],
+        "extract": ["archive-extract", "package-x-generic", "folder-download"],
+        "openwith": ["application-x-executable", "system-run", "document-open"],
+        "format": ["format-indent-more", "format-justify-fill", "text-x-generic"],
+        "save": ["document-save", "document-save-as", "document-new"],
+        "undo": ["edit-undo", "edit-undo-symbolic", "go-previous"],
+        "redo": ["edit-redo", "edit-redo-symbolic", "go-next"],
         "rotate": ["object-rotate-right", "object-rotate-left", "view-refresh"],
         "fitsize": ["zoom-fit-best-fit", "zoom-fit", "object-fit"],
         "hdr": ["video-display", "preferences-desktop-display", "display-brightness"],
