@@ -73,9 +73,28 @@ QtObject {
         repeat: false
         running: false
         onTriggered: {
+            if (!helper.proc.running) {
+                // The program never began, nothing will tell about its end.
+                helper.finish(-1);
+                return;
+            }
+            // The program is asked to end and says so when it is gone. It
+            // must not be taken for gone here: the next command would start
+            // while this one was still on its way, and its end would then be
+            // read as the end of the next command.
+            helper.proc.running = false;
+            helper.killWatchdog.restart();
+        }
+    }
+
+    // A program that does not end when it is asked is killed.
+    property Timer killWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
             if (helper.proc.running)
-                helper.proc.running = false;
-            helper.finish(-1);
+                helper.proc.signal(9);
         }
     }
 
@@ -86,9 +105,22 @@ QtObject {
         repeat: false
         running: false
         onTriggered: {
+            if (!helper.pictureProc.running) {
+                helper.finishPicture(-1);
+                return;
+            }
+            helper.pictureProc.running = false;
+            helper.pictureKillWatchdog.restart();
+        }
+    }
+
+    property Timer pictureKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
             if (helper.pictureProc.running)
-                helper.pictureProc.running = false;
-            helper.finishPicture(-1);
+                helper.pictureProc.signal(9);
         }
     }
 
@@ -149,9 +181,22 @@ QtObject {
         repeat: false
         running: false
         onTriggered: {
+            if (!helper.iconProc.running) {
+                helper.finishIcons(-1);
+                return;
+            }
+            helper.iconProc.running = false;
+            helper.iconKillWatchdog.restart();
+        }
+    }
+
+    property Timer iconKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
             if (helper.iconProc.running)
-                helper.iconProc.running = false;
-            helper.finishIcons(-1);
+                helper.iconProc.signal(9);
         }
     }
 
@@ -266,6 +311,7 @@ QtObject {
             busy = false;
             currentCallback = null;
             watchdog.stop();
+            killWatchdog.stop();
             return;
         }
         busy = true;
@@ -276,6 +322,11 @@ QtObject {
         proc.command = [binary].concat(job.args);
         proc.running = true;
         watchdog.restart();
+        Qt.callLater(function () {
+            // The program did not begin, there is nothing to wait for.
+            if (busy && !proc.running)
+                finish(-1);
+        });
     }
 
     function pumpIcons() {
@@ -283,6 +334,7 @@ QtObject {
             iconBusy = false;
             iconCallback = null;
             iconWatchdog.stop();
+            iconKillWatchdog.stop();
             return;
         }
         iconBusy = true;
@@ -293,6 +345,10 @@ QtObject {
         iconProc.command = [binary].concat(job.args);
         iconProc.running = true;
         iconWatchdog.restart();
+        Qt.callLater(function () {
+            if (iconBusy && !iconProc.running)
+                finishIcons(-1);
+        });
     }
 
     function pumpSearch() {
@@ -322,6 +378,7 @@ QtObject {
             pictureBusy = false;
             pictureCallback = null;
             pictureWatchdog.stop();
+            pictureKillWatchdog.stop();
             return;
         }
         pictureBusy = true;
@@ -332,10 +389,17 @@ QtObject {
         pictureProc.command = [binary].concat(job.args);
         pictureProc.running = true;
         pictureWatchdog.restart();
+        Qt.callLater(function () {
+            if (pictureBusy && !pictureProc.running)
+                finishPicture(-1);
+        });
     }
 
     function finish(exitCode) {
         watchdog.stop();
+        killWatchdog.stop();
+        if (!busy)
+            return;
         var text = _out.join("").trim();
         var parsed = null;
         if (text.length > 0) {
@@ -368,6 +432,9 @@ QtObject {
     // The lookup of the icons is done.
     function finishIcons(exitCode) {
         iconWatchdog.stop();
+        iconKillWatchdog.stop();
+        if (!iconBusy)
+            return;
         var text = _iconOut.join("").trim();
         var parsed = null;
         if (text.length > 0) {
@@ -437,6 +504,9 @@ QtObject {
 
     function finishPicture(exitCode) {
         pictureWatchdog.stop();
+        pictureKillWatchdog.stop();
+        if (!pictureBusy)
+            return;
         var text = _pictureOut.join("").trim();
         var parsed = null;
         if (text.length > 0) {
