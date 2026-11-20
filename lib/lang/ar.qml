@@ -296,6 +296,8 @@ QtObject {
         "archive.extract": "استخراج في مجلد خاص",
         "archive.extractedToFolder": "تم الاستخراج في المجلد {0}",
         "menu.extractToFolder": "استخراج في مجلد جديد",
+        "videos.frameSize": "حجم الصورة",
+        "videos.sizeDouble": "ضعف الحجم",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

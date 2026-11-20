@@ -49,10 +49,17 @@ QtObject {
     // The turn of the video, in degrees. The pictures are turned by the
     // decoder, so that they stand the right way up.
     property int rotation: 0
-    // The size of the picture: "fit" (the whole picture is seen), "fill"
-    // (the picture covers the stage) or "actual" (a pixel is a pixel).
+    // The way the frame of the video is shown: "actual" (a pixel of the
+    // video is a pixel of the screen), "double" (two pixels of the screen
+    // for a pixel of the video), "fit" (the whole frame is seen inside the
+    // window) and "full" (the window takes the whole screen).
     // A video is shown the way the last one was shown.
-    property string sizeMode: "actual"
+    property string frameMode: "actual"
+    // The way the frame was shown before the whole screen was taken.
+    property string frameModeBeforeFull: "actual"
+    // How much bigger the frame of the video is shown: twice as big or as
+    // it is.
+    readonly property real frameScale: frameMode === "double" ? 2 : 1
     // The size of the video in pixels, as it stands after the turn. A
     // picture of it is a pixel is a pixel.
     property int videoWidth: 0
@@ -70,8 +77,8 @@ QtObject {
 
     // The size of the pictures that are decoded. Zero means that the video
     // keeps its own size.
-    readonly property int decodeWidth: sizeMode === "actual" ? 0 : 960
-    readonly property int decodeHeight: sizeMode === "actual" ? 0 : 540
+    readonly property int decodeWidth: frameMode === "fit" ? 1280 : 0
+    readonly property int decodeHeight: frameMode === "fit" ? 720 : 0
 
     // The message that is shown. The reason of the decoder is kept, but a
     // file that holds no video information at all gets a clear word: it is
@@ -298,7 +305,7 @@ QtObject {
         // Every video begins as it is, the turn of the last one is gone.
         videos.rotation = 0;
         // The picture is shown the way the last video was shown.
-        videos.sizeMode = Config.videoSizeMode;
+        videos.frameMode = Config.videoFrameMode;
         videos.videoWidth = 0;
         videos.videoHeight = 0;
         videos.stalls = 0;
@@ -355,19 +362,47 @@ QtObject {
         videos.restart();
     }
 
-    // The next size of the picture.
-    function cycleSize() {
+    // The frame of the video is shown in the next of its ways: as it is,
+    // twice as big, fitted into the window and the whole screen.
+    function cycleFrameMode() {
         if (videos.current.length === 0)
             return;
-        if (videos.sizeMode === "fit")
-            videos.sizeMode = "fill";
-        else if (videos.sizeMode === "fill")
-            videos.sizeMode = "actual";
+        if (videos.frameMode === "actual")
+            videos.setFrameMode("double");
+        else if (videos.frameMode === "double")
+            videos.setFrameMode("fit");
+        else if (videos.frameMode === "fit")
+            videos.setFrameMode("full");
         else
-            videos.sizeMode = "fit";
-        // The next video is shown the same way.
-        Config.videoSizeMode = videos.sizeMode;
-        videos.restart();
+            videos.setFrameMode("actual");
+    }
+
+    // The frame of the video is shown in the given way. The window takes
+    // the size of the frame, the pictures of the video are made again.
+    function setFrameMode(mode) {
+        if (mode !== "actual" && mode !== "double" && mode !== "fit"
+                && mode !== "full")
+            return;
+        if (mode === videos.frameMode)
+            return;
+        if (mode === "full") {
+            // The way the frame was shown is kept for the screen.
+            videos.frameModeBeforeFull = videos.frameMode;
+            videos.fullScreen = true;
+        } else {
+            videos.fullScreen = false;
+        }
+        // The pictures of the video are made again when their size changes.
+        var wasSmall = videos.frameMode === "fit";
+        var isSmall = mode === "fit";
+        videos.frameMode = mode;
+        // The next video is shown the same way, the screen is not kept.
+        if (mode !== "full")
+            Config.videoFrameMode = mode;
+        if (wasSmall !== isSmall)
+            videos.restart();
+        // The window takes the size of the frame.
+        videos.windowFitRequested();
     }
 
     // The window of the player shall take the size of the video.
@@ -387,7 +422,10 @@ QtObject {
 
     // The window of the player is in the full screen or not.
     function toggleFullScreen() {
-        videos.fullScreen = !videos.fullScreen;
+        if (videos.fullScreen)
+            videos.setFrameMode(videos.frameModeBeforeFull);
+        else
+            videos.setFrameMode("full");
     }
 
     // The decoding begins again at the place where the video is now.
@@ -416,6 +454,9 @@ QtObject {
         videos.duration = 0;
         videos.error = "";
         videos.fullScreen = false;
+        // The whole screen is left, the frame is shown as it was.
+        if (videos.frameMode === "full")
+            videos.frameMode = videos.frameModeBeforeFull;
         videos.pauseWhenReady = false;
         videos.videoWidth = 0;
         videos.videoHeight = 0;

@@ -296,6 +296,8 @@ QtObject {
         "archive.extract": "Kendi klasörüne çıkart",
         "archive.extractedToFolder": "{0} klasörüne çıkartıldı",
         "menu.extractToFolder": "Yeni bir klasöre çıkart",
+        "videos.frameSize": "Görüntünün boyutu",
+        "videos.sizeDouble": "İki katı",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

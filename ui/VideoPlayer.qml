@@ -14,21 +14,26 @@ Rectangle {
     property real seekValue: 0
     // The bar is moved by the mouse.
     property bool seeking: false
-    // The picture is shown in the size of the video, a pixel is a pixel.
-    readonly property bool naturalSize: Videos.sizeMode === "actual"
+    // The picture is shown in the size of the video, a pixel of the video
+    // is a pixel of the screen. Twice as big every pixel of the video is
+    // two pixels of the screen.
+    readonly property bool naturalSize: Videos.frameMode === "actual"
+        || Videos.frameMode === "double"
     // The room that the header and the bar of the controls take. The
     // window of the player needs it when it takes the size of the video.
     readonly property int chromeHeight: header.height + controls.height
     // The room around the picture of the video. The window of the player is
     // that much bigger than the picture.
     readonly property int framePadding: 20
-    // The name of the way the picture is shown.
-    readonly property string sizeName: {
-        if (Videos.sizeMode === "fill")
-            return I18n.t("videos.sizeFill");
-        if (Videos.sizeMode === "actual")
-            return I18n.t("videos.sizeActual");
-        return I18n.t("videos.sizeFit");
+    // The name of the way the frame of the video is shown.
+    readonly property string frameModeName: {
+        if (Videos.frameMode === "double")
+            return I18n.t("videos.sizeDouble");
+        if (Videos.frameMode === "fit")
+            return I18n.t("videos.sizeFit");
+        if (Videos.frameMode === "full")
+            return I18n.t("videos.fullScreen");
+        return I18n.t("videos.sizeActual");
     }
 
     color: Theme.bg
@@ -45,7 +50,7 @@ Rectangle {
         if (key === Qt.Key_Escape) {
             // In the full screen the escape key only leaves it.
             if (Videos.fullScreen)
-                Videos.fullScreen = false;
+                Videos.toggleFullScreen();
             else
                 Videos.close();
             return true;
@@ -59,7 +64,7 @@ Rectangle {
             return true;
         }
         if (key === Qt.Key_S) {
-            Videos.cycleSize();
+            Videos.cycleFrameMode();
             return true;
         }
         if (key === Qt.Key_H) {
@@ -163,13 +168,16 @@ Rectangle {
                 id: frame
                 // In the size of the video the picture is not made bigger
                 // than it is, a pixel is a pixel.
-                width: player.naturalSize ? Math.max(1, frame.sourceSize.width) : area.width
-                height: player.naturalSize ? Math.max(1, frame.sourceSize.height) : area.height
+                width: player.naturalSize
+                    ? Math.max(1, Math.round(frame.sourceSize.width * Videos.frameScale))
+                    : area.width
+                height: player.naturalSize
+                    ? Math.max(1, Math.round(frame.sourceSize.height * Videos.frameScale))
+                    : area.height
                 x: Math.max(0, (area.contentWidth - width) / 2)
                 y: Math.max(0, (area.contentHeight - height) / 2)
                 source: Videos.frameUrl
-                fillMode: Videos.sizeMode === "fill" ? Image.PreserveAspectCrop
-                    : Image.PreserveAspectFit
+                fillMode: Image.PreserveAspectFit
                 // The picture is read in the thread of the interface. A
                 // picture that is read in a thread of its own has to wait
                 // for the pictures of the other windows, and then the
@@ -380,10 +388,10 @@ Rectangle {
             }
 
             AppButton {
-                icon: "fitsize"
+                icon: "videoframe"
                 buttonSize: Theme.toolbarIconSize
-                tooltip: I18n.t("videos.size") + ": " + player.sizeName
-                onClicked: Videos.cycleSize()
+                tooltip: I18n.t("videos.frameSize") + ": " + player.frameModeName
+                onClicked: Videos.cycleFrameMode()
             }
 
             AppButton {

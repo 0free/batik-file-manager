@@ -91,11 +91,11 @@ QtObject {
     // picture gets the room that the strip does not use.
     property int photoStripHeight: 88
 
-    // The video player: the way the picture is shown, "fit" (the whole
-    // picture is seen), "fill" (the picture covers the stage) or "actual"
-    // (a pixel is a pixel). The player shows the video the way the last
-    // one was shown.
-    property string videoSizeMode: "actual"
+    // The video player: the way the frame of the video is shown, "actual"
+    // (a pixel of the video is a pixel of the screen), "double" (twice as
+    // big) or "fit" (the whole frame is seen inside the window). The player
+    // shows the video the way the last one was shown.
+    property string videoFrameMode: "actual"
     // The size of the window of the video player. Zero means that the
     // window has no size of its own yet and takes the size of the video.
     property int videoWindowWidth: 0
@@ -602,7 +602,7 @@ QtObject {
     onPhotoViewerModeChanged: touch()
     onPhotoPanelWidthChanged: touch()
     onPhotoStripHeightChanged: touch()
-    onVideoSizeModeChanged: touch()
+    onVideoFrameModeChanged: touch()
     onVideoWindowWidthChanged: touch()
     onVideoWindowHeightChanged: touch()
     onPreviewImagesChanged: touch()
@@ -885,7 +885,7 @@ QtObject {
             "photoViewerMode": photoViewerMode,
             "photoPanelWidth": photoPanelWidth,
             "photoStripHeight": photoStripHeight,
-            "videoSizeMode": videoSizeMode,
+            "videoFrameMode": videoFrameMode,
             "videoWindowWidth": videoWindowWidth,
             "videoWindowHeight": videoWindowHeight,
             "treeViewWidth": treeViewWidth,
@@ -1058,9 +1058,15 @@ QtObject {
         photoPanelWidth = data["photoPanelWidth"] !== undefined ? data["photoPanelWidth"] : photoPanelWidth;
         photoStripHeight = Math.max(40, Math.min(400, data["photoStripHeight"] !== undefined ? data["photoStripHeight"] : photoStripHeight));
         // The way the video is shown and the size of its window.
-        videoSizeMode = data["videoSizeMode"] !== undefined ? data["videoSizeMode"] : videoSizeMode;
-        if (videoSizeMode !== "fit" && videoSizeMode !== "fill" && videoSizeMode !== "actual")
-            videoSizeMode = "actual";
+        // The old way of showing the video is still read.
+        var videoFrame = data["videoFrameMode"] !== undefined
+            ? data["videoFrameMode"] : data["videoSizeMode"];
+        if (videoFrame === "fill")
+            videoFrame = "fit";
+        if (videoFrame !== "fit" && videoFrame !== "double"
+                && videoFrame !== "actual")
+            videoFrame = "actual";
+        videoFrameMode = videoFrame;
         videoWindowWidth = Math.max(0, Math.min(16384,
             data["videoWindowWidth"] !== undefined ? data["videoWindowWidth"] : videoWindowWidth));
         videoWindowHeight = Math.max(0, Math.min(16384,

@@ -94,6 +94,11 @@ binary.
   the whole view or in a window of their own. The border between the picture
   and the strip of the small pictures below it can be taken with the mouse:
   the strip becomes shorter and the picture grows, or the other way round.
+* **The video player** – the size of the frame of the video is changed with one
+  button: the frame is shown as it is (a pixel of the video is a pixel of the
+  screen), twice as big, fitted into the window, or the window takes the whole
+  screen. The window takes the size of the frame with a small border around it
+  and never grows beyond the screen.
 * **Status bar** – show or hide the item count at the bottom of the view.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be

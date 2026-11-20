@@ -296,6 +296,8 @@ QtObject {
         "archive.extract": "解压到同名文件夹",
         "archive.extractedToFolder": "已解压到文件夹 {0}",
         "menu.extractToFolder": "解压到新建文件夹",
+        "videos.frameSize": "画面大小",
+        "videos.sizeDouble": "两倍大小",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

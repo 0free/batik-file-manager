@@ -296,6 +296,8 @@ QtObject {
         "archive.extract": "Распаковать в отдельную папку",
         "archive.extractedToFolder": "Распаковано в папку {0}",
         "menu.extractToFolder": "Распаковать в новую папку",
+        "videos.frameSize": "Размер изображения",
+        "videos.sizeDouble": "Вдвое больше",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",

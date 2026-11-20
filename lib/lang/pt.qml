@@ -296,6 +296,8 @@ QtObject {
         "archive.extract": "Extrair para uma pasta própria",
         "archive.extractedToFolder": "Extraído para a pasta {0}",
         "menu.extractToFolder": "Extrair para uma nova pasta",
+        "videos.frameSize": "O tamanho da imagem",
+        "videos.sizeDouble": "O dobro do tamanho",
         "videos.broken": "O ficheiro de vídeo está incompleto ou danificado. Não contém informações de vídeo.",
         "videos.rotate": "Girar o vídeo",
         "videos.size": "O tamanho da imagem",
