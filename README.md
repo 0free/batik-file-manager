@@ -98,6 +98,10 @@ binary.
   the desktop (Plasma, GNOME, GTK) and looks the icons up in the icon theme
   of the freedesktop icon theme specification, the icons of batik are the
   fallback.
+* **The icon theme** – besides the marks of batik and the icon theme of the
+  desktop, every icon theme that is installed on the system can be chosen by
+  its name. A theme that is chosen by name is used as it is, only the theme
+  of the desktop follows the colour scheme of the interface.
 * **File operations** – rename, delete (permanent or to the XDG trash), move,
   copy, new folder, new file, open with the desktop handler.
 * **Archives** – the entries *Extract here* and *Extract to* of the menu only
@@ -247,6 +251,7 @@ batik-helper places              # standard directories that exist
 batik-helper mounts              # mounted volumes with free space
 batik-helper system              # colour scheme, accent colour and icon theme
 batik-helper icons <name>...     # the icons of the icon theme of the desktop
+batik-helper icon-themes         # the icon themes that are installed
 batik-helper config get settings
 batik-helper config set settings '{"fontSize":14}'
 ```
@@ -254,6 +259,10 @@ batik-helper config set settings '{"fontSize":14}'
 `copy` and `move` take a directory as their destination, the files keep their
 name in it. A destination that is not there is refused, it would put every
 file of a selection in the same place.
+
+`icons` looks the icons up in the icon theme of the desktop. With
+`--theme=<name>` it looks them up in another theme, `--exact` uses that theme
+as it is instead of taking the dark one of it when the interface is dark.
 
 ## Keyboard shortcuts
 

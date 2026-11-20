@@ -312,7 +312,7 @@ QtObject {
         interval: 5000
         repeat: true
         running: !Config.showSettings
-        onTriggered: loadPlaces()
+        onTriggered: Fs.loadPlaces()
     }
 
     function loadPlaces() {
