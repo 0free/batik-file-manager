@@ -101,17 +101,13 @@ QtObject {
         Config.photoViewerMode = "off";
     }
 
-    // Show the viewer or put it away. The selected image is shown, or the
-    // first image of the folder when nothing is selected.
-    function toggle() {
-        if (Config.photoViewerMode !== "off") {
-            Config.photoViewerMode = "off";
-            return;
-        }
+    // Show the viewer as a panel beside the files. The selected image is
+    // shown, or the first image of the folder when nothing is selected.
+    function show() {
         if (images.length === 0) {
             // There are no pictures in this folder.
             Fs.notice(I18n.t("photos.none"));
-            return;
+            return false;
         }
         var selected = Fs.selectedEntries()[0];
         if (selected && isImage(selected))
@@ -119,6 +115,28 @@ QtObject {
         else
             goTo(0);
         Config.photoViewerMode = "panel";
+        return true;
+    }
+
+    // Show the viewer or put it away.
+    function toggle() {
+        if (Config.photoViewerMode !== "off") {
+            Config.photoViewerMode = "off";
+            return;
+        }
+        show();
+    }
+
+    // Walk through the three places of the viewer: the side panel, the
+    // whole view and hidden. The window of its own that the menu opens is
+    // put away as well.
+    function cycle() {
+        if (Config.photoViewerMode === "off")
+            show();
+        else if (Config.photoViewerMode === "panel")
+            Config.photoViewerMode = "view";
+        else
+            Config.photoViewerMode = "off";
     }
 
     // The folder that is shown has changed: the image that was shown may be

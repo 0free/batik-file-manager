@@ -197,29 +197,35 @@ import "../lib"
         }
     }
 
-    // The photo viewer stands beside the tree of the folders, its button
-    // left the toolbar.
+    // The photo viewer stands at the right end of the bar, behind the field
+    // of the search. The one button walks through its three places: the side
+    // panel, the whole view and hidden. The picture on the button tells the
+    // place that is shown now.
     AppButton {
         id: photoButton
-        anchors.left: I18n.rtl ? undefined : treeButton.right
-        anchors.right: I18n.rtl ? treeButton.left : undefined
-        anchors.leftMargin: I18n.rtl ? 0 : 2
-        anchors.rightMargin: I18n.rtl ? 2 : 0
+        anchors.right: I18n.rtl ? undefined : parent.right
+        anchors.left: I18n.rtl ? parent.left : undefined
+        anchors.rightMargin: I18n.rtl ? 0 : 6
+        anchors.leftMargin: I18n.rtl ? 6 : 0
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.toolbarIconSize
         height: Theme.toolbarIconSize
         buttonSize: Theme.toolbarIconSize
-        icon: "window"
+        icon: Config.photoViewerMode === "panel" ? "sidebar"
+            : (Config.photoViewerMode === "view" ? "fullscreen"
+            : (Config.photoViewerMode === "window" ? "window" : "image"))
         checked: Config.photoViewerMode !== "off"
-        tooltip: I18n.t("nav.photoViewer")
+        tooltip: Config.photoViewerMode === "off" ? I18n.t("photos.panel")
+            : (Config.photoViewerMode === "panel" ? I18n.t("photos.fullView")
+            : I18n.t("photos.close"))
         visible: !bar.locationEditing
-        onClicked: Photos.toggle()
+        onClicked: Photos.cycle()
     }
 
     ListView {
         id: crumbs
-        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : photoButton.right
-        anchors.right: I18n.rtl ? photoButton.left : (customChip.visible ? customChip.left : search.left)
+        anchors.left: I18n.rtl ? (customChip.visible ? customChip.right : search.right) : treeButton.right
+        anchors.right: I18n.rtl ? treeButton.left : (customChip.visible ? customChip.left : search.left)
         anchors.leftMargin: I18n.rtl ? 12 : 4
         anchors.rightMargin: I18n.rtl ? 0 : 12
         anchors.verticalCenter: parent.verticalCenter
@@ -526,8 +532,8 @@ import "../lib"
     // Search ---------------------------------------------------------------
     AppInput {
         id: search
-        anchors.right: I18n.rtl ? undefined : parent.right
-        anchors.left: I18n.rtl ? parent.left : undefined
+        anchors.right: I18n.rtl ? undefined : photoButton.left
+        anchors.left: I18n.rtl ? photoButton.right : undefined
         anchors.rightMargin: 6
         anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
