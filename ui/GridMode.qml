@@ -34,7 +34,7 @@ Item {
     // a preview: the icon takes four fifths of the room, so it gets its
     // own size back.
     readonly property int previewWidth: Math.max(16, Math.round(
-        Math.max(Theme.iconSize * 1.25, Config.thumbnailSize)))
+        Math.max(Theme.fileIconSize * 1.25, Config.thumbnailSize)))
 
     Measure {
         id: measure

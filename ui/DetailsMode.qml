@@ -21,7 +21,7 @@ Item {
 
     readonly property real scale: Config.viewScale
     readonly property int gap: Config.detailsSpacing
-    readonly property int iconWidth: Math.round(Theme.iconSize * 0.85 * scale)
+    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.85 * scale)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.detailsFontSize
@@ -83,7 +83,7 @@ Item {
 
     // Measured widths for each visible column based on content (header + all entries).
     // Only the first 200 entries are measured; measuring thousands of search
-    // results would freeze the UI. Column widths are capped at 2x the catalog width.
+    // results would freeze the UI. A column is as wide as its content needs.
     readonly property var columnWidths: {
         var out = [];
         var measureCount = Math.min(Fs.visible.length, 200);
@@ -98,8 +98,7 @@ Item {
                     maxWidth = w;
             }
             maxWidth = Math.ceil(maxWidth + 12);
-            var catalogWidth = visibleColumns[i].width;
-            maxWidth = Math.min(Math.max(maxWidth, 40), catalogWidth * 2);
+            maxWidth = Math.max(maxWidth, 40);
             out.push(maxWidth);
         }
         return out;
@@ -177,7 +176,7 @@ Item {
     // Ctrl + wheel makes the entries bigger or smaller.
     function zoom(delta) {
         var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
-        Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
+        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(scale * 100) / 100));
     }
 
     // Scroll to the entry at the given index in Fs.visible.

@@ -22,7 +22,7 @@ Item {
 
     readonly property int gap: Config.compactSpacing
     readonly property real scale: Config.viewScale
-    readonly property int iconWidth: Math.round(Theme.iconSize * 0.62 * scale)
+    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.62 * scale)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.compactFontSize
@@ -95,7 +95,7 @@ Item {
     // Ctrl + wheel makes the entries bigger or smaller.
     function zoom(delta) {
         var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
-        Config.viewScale = Math.max(0.6, Math.min(2.4, Math.round(scale * 100) / 100));
+        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(scale * 100) / 100));
     }
 
     // Scroll to the entry at the given index in Fs.visible. When center is

@@ -645,8 +645,9 @@ Rectangle {
                 AppSlider {
                     width: body.width
                     label: I18n.t("settings.viewZoom")
-                    from: 60
-                    to: 240
+                    from: 50
+                    to: 200
+                    step: 10
                     suffix: " %"
                     value: Math.round(Config.viewScale * 100)
                     onMoved: (v) => Config.viewScale = v / 100
@@ -657,6 +658,7 @@ Rectangle {
                     label: I18n.t("settings.iconSize")
                     from: 28
                     to: 48
+                    step: 2
                     value: Config.iconSize
                     onMoved: (v) => Config.iconSize = v
                 }

@@ -91,6 +91,10 @@ QtObject {
     readonly property int fontSizeSmall: Math.max(8, Config.fontSize - 2)
     readonly property int fontSizeLarge: Config.fontSize + 3
     readonly property int iconSize: Config.iconSize
+    // The icons of the files in the views have a size of their own. The
+    // setting of the icon size of the interface does not change them, the
+    // zoom of the views does.
+    readonly property int fileIconSize: 28
     readonly property int toolbarIconSize: Config.toolbarIconSize
     readonly property int spacing: Config.spacing
     readonly property int spacingDetails: Config.detailsSpacing

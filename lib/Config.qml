@@ -14,7 +14,7 @@ QtObject {
     property int listFontSize: 13
     property int detailsFontSize: 13
     property int editorFontSize: 13
-    property int iconSize: 22
+    property int iconSize: 28
     property int toolbarIconSize: 32
     // Thumbnail size in pixels for video/PDF previews.
     property int thumbnailSize: 256
@@ -42,8 +42,8 @@ QtObject {
     // they turn the number of lines into the distance of one notch.
     property int scrollRows: 3
     property int radius: 0
-    property int statusBarHeight: 26
-    property int statusBarFontSize: 13
+    property int statusBarHeight: 32
+    property int statusBarFontSize: 16
     property string theme: "dark"
     property string accentName: "blue"
     // The icons of the interface, "batik" uses the icons of batik, "system"
@@ -433,9 +433,9 @@ QtObject {
     property real viewScale: 1.0
 
     // Width of the left side panel.
-    property real mainPanelWidth: 210
+    property real mainPanelWidth: 250
     // Width of the tree view panel inside ViewArea.
-    property real treeViewWidth: 250
+    property real treeViewWidth: 300
     // The sizes of the thumbnails that the settings offer. They stand in a
     // table together with the width of the tile that holds them.
     readonly property var thumbnailSizes: [32, 64, 128, 256, 512, 1024, 2048]
@@ -463,8 +463,8 @@ QtObject {
     // setting changes, so that the old value can be moved to the new one.
     property int settingsVersion: 3
     // Text and icon size of each folder row in the tree.
-    property int treeTextSize: 13
-    property int treeIconSize: 16
+    property int treeTextSize: 16
+    property int treeIconSize: 18
     property int treeArrowSize: 24
     property int treeIndentSize: 8
 
@@ -485,6 +485,15 @@ QtObject {
     // place of their own. A size that is not in here follows the place
     // above.
     property var thumbnailTextPositions: ({})
+    // The place of the name for the sizes of the thumbnails that come with a
+    // place of their own. A size that is not in the map of the settings
+    // follows this place, a size that is in it follows its own.
+    readonly property var defaultThumbnailTextPositions: ({
+        "256": "below",
+        "512": "below",
+        "1024": "below",
+        "2048": "below"
+    })
 
     // ------------------------------------------------------------ internal
     property bool loaded: false
@@ -955,9 +964,13 @@ QtObject {
     // The place of the name in a tile for a size of a thumbnail. A size that
     // has no place of its own follows the place of all the sizes.
     function textPositionForThumbnail(size) {
-        var own = thumbnailTextPositions[String(size)];
+        var key = String(size);
+        var own = thumbnailTextPositions[key];
         if (own === "right" || own === "below")
             return own;
+        var fallback = defaultThumbnailTextPositions[key];
+        if (fallback === "right" || fallback === "below")
+            return fallback;
         return gridTextPosition;
     }
 
@@ -1135,7 +1148,7 @@ QtObject {
         language = data["language"] !== undefined ? data["language"] : language;
         timeFormat = data["timeFormat"] !== undefined ? data["timeFormat"] : timeFormat;
         dateFormat = data["dateFormat"] !== undefined ? data["dateFormat"] : dateFormat;
-        viewScale = Math.max(0.6, Math.min(2.4,
+        viewScale = Math.max(0.5, Math.min(2.0,
             data["viewScale"] !== undefined ? data["viewScale"] : viewScale));
         listScrollDirection = data["listScrollDirection"] !== undefined ? data["listScrollDirection"] : listScrollDirection;
         gridScrollDirection = data["gridScrollDirection"] !== undefined ? data["gridScrollDirection"] : gridScrollDirection;
