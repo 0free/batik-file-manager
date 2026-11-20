@@ -2782,6 +2782,7 @@ fn cmd_clipboard(text: &str) -> Result<String, String> {
 /// that is not part of the theme is reported with an empty path.
 fn cmd_icons(args: &[String]) -> Result<String, String> {
     let mut dark = true;
+    let mut exact = false;
     let mut names: Vec<String> = Vec::new();
     let mut chosen: Option<String> = None;
     for (index, arg) in args.iter().enumerate() {
@@ -2793,6 +2794,12 @@ fn cmd_icons(args: &[String]) -> Result<String, String> {
             chosen = Some(theme.to_string());
             continue;
         }
+        if arg == "--exact" {
+            // The theme was chosen by name: it is used as it is, the dark
+            // look of it is a theme of its own.
+            exact = true;
+            continue;
+        }
         names.push(arg.clone());
     }
     let icons = chosen
@@ -2800,9 +2807,13 @@ fn cmd_icons(args: &[String]) -> Result<String, String> {
         .unwrap_or_else(theme::icon_theme);
     let mut entries: Vec<(String, String)> = Vec::new();
     for name in &names {
-        let path = theme::lookup_icon(name, &icons, dark)
-            .map(|path| path.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let path = if exact {
+            theme::lookup_icon_exact(name, &icons)
+        } else {
+            theme::lookup_icon(name, &icons, dark)
+        }
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default();
         entries.push((name.clone(), path));
     }
     let body: Vec<String> = entries

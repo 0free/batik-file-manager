@@ -68,6 +68,14 @@ QtObject {
     readonly property bool iconsEnabled: requestedTheme !== "batik"
         && requestedTheme.length > 0
 
+    // Was the theme chosen by name? A theme that is chosen is used as it is:
+    // the dark look of a theme is a theme of its own, and a user who picks
+    // "breeze" wants the icons of breeze and not the ones of the dark look
+    // of it. The theme of the desktop follows the colour scheme instead.
+    readonly property bool exactTheme: requestedTheme !== "batik"
+        && requestedTheme !== "system"
+        && requestedTheme.length > 0
+
     onIconsEnabledChanged: {
         if (iconsEnabled)
             Qt.callLater(loadIcons);
@@ -144,6 +152,8 @@ QtObject {
         if (names.length === 0)
             return;
         var args = ["icons", Theme.dark ? "dark" : "light", "--theme=" + theme];
+        if (exactTheme)
+            args.push("--exact");
         Helper.execIcons(args.concat(names), function (res) {
             if (!res || !res.ok)
                 return;
@@ -311,8 +321,11 @@ QtObject {
             return;
         }
         var args = ["icons"];
-        if (iconsEnabled && lookupTheme.length > 0)
+        if (iconsEnabled && lookupTheme.length > 0) {
             args.push("--theme=" + lookupTheme);
+            if (exactTheme)
+                args.push("--exact");
+        }
         Helper.execIcons(args.concat(names), function (res) {
             var map = {};
             if (res && res.ok && res.icons)

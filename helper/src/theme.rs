@@ -422,6 +422,18 @@ pub fn lookup_icon(name: &str, theme: &str, dark: bool) -> Option<PathBuf> {
     None
 }
 
+/// Look up an icon of a theme that was chosen by name. The theme is used as
+/// it is: the dark look of a theme is a theme of its own, and a user who
+/// picks "breeze" wants the icons of breeze and not the ones of the dark
+/// look of it.
+pub fn lookup_icon_exact(name: &str, theme: &str) -> Option<PathBuf> {
+    let mut visited = Vec::new();
+    if let Some(path) = lookup_in_theme(name, theme, &mut visited) {
+        return Some(path);
+    }
+    lookup_in_theme(name, "hicolor", &mut visited)
+}
+
 /// Is the directory of a theme safe to look into? The entry is a directory
 /// of the theme ("places/16"), it may not leave the directory of the theme.
 fn safe_entry(entry: &str) -> bool {
