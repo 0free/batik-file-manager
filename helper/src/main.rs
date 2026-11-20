@@ -939,6 +939,11 @@ fn cmd_stat(target: &str) -> Result<String, String> {
 
 fn cmd_mkdir(target: &str) -> Result<String, String> {
     let path = PathBuf::from(target);
+    // A folder that is already there is not made again; the one that is
+    // there stays as it is.
+    if fs::symlink_metadata(&path).is_ok() {
+        return Err(format!("{} already exists", path.display()));
+    }
     fs::create_dir_all(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
     Ok(format!(
         "{{\"ok\":true,\"path\":{}}}",
@@ -969,7 +974,7 @@ fn cmd_rename(src: &str, dst: &str) -> Result<String, String> {
     let from = PathBuf::from(src);
     let to = PathBuf::from(dst);
     if !from.exists() {
-        return Err(format!("{} does not exist", from.display()));
+        return Err(missing_message(&from));
     }
     if to.exists() {
         return Err(format!("{} already exists", to.display()));
