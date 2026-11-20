@@ -26,6 +26,7 @@ mod media;
 mod theme;
 mod video;
 mod ffmpeg;
+mod archive;
 
 // ---------------------------------------------------------------- json utils
 
@@ -1013,7 +1014,7 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
     }
 }
 
-fn entry_exists(path: &Path) -> bool {
+pub(crate) fn entry_exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
@@ -1406,14 +1407,14 @@ fn cmd_trash(target: &str) -> Result<String, String> {
 // ---------------------------------------------------------- archives
 
 /// The name of a file without the folder that holds it.
-fn base_name(path: &Path) -> String {
+pub(crate) fn base_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| path.to_string_lossy().to_string())
 }
 
 /// The folder that holds a file. The root of the computer is "." then.
-fn parent_dir(path: &Path) -> PathBuf {
+pub(crate) fn parent_dir(path: &Path) -> PathBuf {
     match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("."),
@@ -1433,7 +1434,7 @@ fn member_name(name: &str) -> String {
 /// The name of a file for a tool of the system. A name that begins with a
 /// dash is hidden behind "./", so that the tool does not read it as an
 /// order.
-fn tool_path(path: &Path) -> String {
+pub(crate) fn tool_path(path: &Path) -> String {
     let name = path.to_string_lossy().to_string();
     if name.starts_with('-') {
         format!("./{}", name)
@@ -1443,7 +1444,7 @@ fn tool_path(path: &Path) -> String {
 }
 
 /// Is a tool of the system installed?
-fn tool_exists(name: &str) -> bool {
+pub(crate) fn tool_exists(name: &str) -> bool {
     Command::new(name)
         .arg("--version")
         .stdout(std::process::Stdio::null())
@@ -1854,8 +1855,51 @@ fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
     cmd_extract_to_inner(path, dest)
 }
 
+/// The files that are in an archive, with their size and their date.
+fn cmd_archive_list(path: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    let kind = archive_kind(&archive);
+    let entries = archive::entries(&archive, &kind)?;
+    let files = entries.iter().filter(|e| !e.dir).count();
+    let size: u64 = entries.iter().filter(|e| !e.dir).map(|e| e.size).sum();
+    let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"kind\":{},\"count\":{},\"files\":{},\"size\":{},\"entries\":[{}]}}",
+        jstr(path),
+        jstr(&kind),
+        entries.len(),
+        files,
+        size,
+        body.join(",")
+    ))
+}
+
+/// Unpack an archive in a new folder that has the name of the archive. When
+/// a folder of that name is there already, the new one gets a number behind
+/// its name, so that nothing is written over.
+fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    let parent = parent_dir(&archive);
+    let name = archive::folder_name(&archive);
+    let dest = archive::unique_folder(&parent, &name);
+    fs::create_dir_all(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    cmd_extract_to_inner(path, &dest.to_string_lossy())?;
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{}}}",
+        jstr(path),
+        jstr(&dest.to_string_lossy()),
+        jstr(&base_name(&dest))
+    ))
+}
+
 /// The local time of a moment as "YYYY-MM-DDTHH:MM:SS".
-fn local_time_string(epoch: i64) -> Option<String> {
+pub(crate) fn local_time_string(epoch: i64) -> Option<String> {
     let output = Command::new("date")
         .arg("-d")
         .arg(format!("@{}", epoch))
@@ -1874,7 +1918,7 @@ fn local_time_string(epoch: i64) -> Option<String> {
 }
 
 /// Days-from-civil algorithm (Howard Hinnant), used for trashinfo timestamps.
-fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+pub(crate) fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (h, mi, s) = (
@@ -3123,6 +3167,20 @@ fn main() {
                 Err("extract-to requires <path> <dest>".into())
             } else {
                 cmd_extract_to(&rest[0], &rest[1])
+            }
+        }
+        "extract-to-folder" => {
+            if rest.is_empty() {
+                Err("extract-to-folder requires <path>".into())
+            } else {
+                cmd_extract_to_folder(&rest[0])
+            }
+        }
+        "archive-list" => {
+            if rest.is_empty() {
+                Err("archive-list requires <path>".into())
+            } else {
+                cmd_archive_list(&rest[0])
             }
         }
         "image-hash" | "find-similar" => {

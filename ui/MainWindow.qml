@@ -272,6 +272,7 @@ FloatingWindow {
         // have nothing to extract.
         if (Fs.isArchive(contextEntry)) {
             items.push(
+                { "id": "extract-to-folder", "label": I18n.t("menu.extractToFolder"), "icon": "foldernew" },
                 { "id": "extract-here", "label": I18n.t("menu.extractHere"), "icon": "extract" },
                 { "id": "extract-to", "label": I18n.t("menu.extractTo"), "icon": "extract" }
             );
@@ -396,6 +397,9 @@ FloatingWindow {
             break;
         case "compress":
             dialogs.showCompress(contextEntry);
+            break;
+        case "extract-to-folder":
+            Archive.extractToFolder(contextEntry.path);
             break;
         case "extract-here":
             Fs.progressOperation = I18n.t("progress.extracting");

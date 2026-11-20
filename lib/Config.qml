@@ -87,6 +87,9 @@ QtObject {
     property string photoViewerMode: "off"
     // The width of the panel of the photo viewer.
     property int photoPanelWidth: 380
+    // The height of the strip of photos that stands under the picture. The
+    // picture gets the room that the strip does not use.
+    property int photoStripHeight: 88
 
     // The video player: the way the picture is shown, "fit" (the whole
     // picture is seen), "fill" (the picture covers the stage) or "actual"
@@ -470,11 +473,10 @@ QtObject {
 
     // How the list, grid, compact and details views are arranged: the columns
     // stand next to each other (horizontal) or one below the other (vertical).
-    // Details view always scrolls vertically because its rows span the full
-    // width of the view; the other views default to horizontal.
-    property string listScrollDirection: "horizontal"
-    property string gridScrollDirection: "horizontal"
-    property string compactScrollDirection: "horizontal"
+    // The views scroll down by default.
+    property string listScrollDirection: "vertical"
+    property string gridScrollDirection: "vertical"
+    property string compactScrollDirection: "vertical"
     property string detailsScrollDirection: "vertical"
 
     // Where the name and the size of a tile of the grid view stand: beside
@@ -599,6 +601,7 @@ QtObject {
     onShowStatusBarChanged: touch()
     onPhotoViewerModeChanged: touch()
     onPhotoPanelWidthChanged: touch()
+    onPhotoStripHeightChanged: touch()
     onVideoSizeModeChanged: touch()
     onVideoWindowWidthChanged: touch()
     onVideoWindowHeightChanged: touch()
@@ -881,6 +884,7 @@ QtObject {
             "mainPanelWidth": mainPanelWidth,
             "photoViewerMode": photoViewerMode,
             "photoPanelWidth": photoPanelWidth,
+            "photoStripHeight": photoStripHeight,
             "videoSizeMode": videoSizeMode,
             "videoWindowWidth": videoWindowWidth,
             "videoWindowHeight": videoWindowHeight,
@@ -1052,6 +1056,7 @@ QtObject {
         mainPanelWidth = data["mainPanelWidth"] !== undefined ? data["mainPanelWidth"] : mainPanelWidth;
         photoViewerMode = data["photoViewerMode"] !== undefined ? data["photoViewerMode"] : photoViewerMode;
         photoPanelWidth = data["photoPanelWidth"] !== undefined ? data["photoPanelWidth"] : photoPanelWidth;
+        photoStripHeight = Math.max(40, Math.min(400, data["photoStripHeight"] !== undefined ? data["photoStripHeight"] : photoStripHeight));
         // The way the video is shown and the size of its window.
         videoSizeMode = data["videoSizeMode"] !== undefined ? data["videoSizeMode"] : videoSizeMode;
         if (videoSizeMode !== "fit" && videoSizeMode !== "fill" && videoSizeMode !== "actual")

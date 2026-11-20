@@ -33,6 +33,19 @@ Rectangle {
             Math.max(240, Math.min(1200, Number(width))));
     }
 
+    // The height of the strip of photos under the picture. The strip is never
+    // taller than the room that is left for the picture.
+    readonly property int stripHeight: Math.max(40, Math.min(
+        Config.photoStripHeight,
+        Math.max(40, viewer.height - header.height - 20)))
+
+    // The height of the strip is changed with the mouse. The picture gets the
+    // room that the strip does not use.
+    function setStripHeight(height) {
+        Config.photoStripHeight = Math.round(
+            Math.max(40, Math.min(400, Number(height))));
+    }
+
     color: Theme.bg
 
     // The keyboard ----------------------------------------------------------
@@ -287,13 +300,17 @@ Rectangle {
             cursorShape: Qt.SplitHCursor
             onPressed: (m) => {
                 resizeHandle.startWidth = Config.photoPanelWidth;
-                resizeHandle.startX = m.x;
+                // The place of the mouse is taken in the scene, the edge
+                // moves while the drag goes on and the mouse would keep
+                // its place inside it.
+                resizeHandle.startX = resizeMouse.mapToItem(null, m.x, m.y).x;
             }
             onPositionChanged: (m) => {
                 if (!pressed)
                     return;
                 // Moving the edge away from the files makes the panel wider.
-                var delta = m.x - resizeHandle.startX;
+                var x = resizeMouse.mapToItem(null, m.x, m.y).x;
+                var delta = x - resizeHandle.startX;
                 if (!I18n.rtl)
                     delta = -delta;
                 viewer.setPanelWidth(resizeHandle.startWidth + delta);
@@ -307,7 +324,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: viewer.narrow ? 62 : 88
+        height: viewer.stripHeight
         color: Theme.bgAlt
 
         Rectangle {
@@ -376,6 +393,49 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: Photos.goTo(thumb.index)
                 }
+            }
+        }
+    }
+
+    // The edge that changes the height ----------------------------------------
+    // The top border of the strip is taken with the mouse to make the strip
+    // taller or shorter. The picture grows when the strip becomes shorter.
+    Rectangle {
+        id: stripHandle
+        // The edge lies on the border between the picture and the strip, half
+        // of it is over the picture and half of it over the strip.
+        anchors.top: strip.top
+        anchors.topMargin: -5
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 10
+        z: 5
+        color: stripMouse.containsMouse || stripMouse.pressed
+            ? Theme.accent : "transparent"
+
+        // The height and the place of the mouse when the drag began.
+        property real startHeight: 0
+        property real startY: 0
+
+        MouseArea {
+            id: stripMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.SplitVCursor
+            onPressed: (m) => {
+                stripHandle.startHeight = viewer.stripHeight;
+                // The place of the mouse is taken in the scene, the edge
+                // moves while the drag goes on and the mouse would keep
+                // its place inside it.
+                stripHandle.startY = stripMouse.mapToItem(null, m.x, m.y).y;
+            }
+            onPositionChanged: (m) => {
+                if (!pressed)
+                    return;
+                // Moving the edge up makes the strip taller.
+                var y = stripMouse.mapToItem(null, m.x, m.y).y;
+                var delta = stripHandle.startY - y;
+                viewer.setStripHeight(stripHandle.startHeight + delta);
             }
         }
     }

@@ -277,6 +277,41 @@ ShellRoot {
         }
     }
 
+    // The viewer of the archives in a window of its own.
+    FloatingWindow {
+        id: archiveWindow
+        implicitWidth: 720
+        implicitHeight: 520
+        minimumSize: Qt.size(420, 280)
+        color: Theme.bg
+        title: Archive.name.length > 0 ? Archive.name + " - Batik Archive"
+            : "Batik Archive"
+        visible: false
+
+        // The window comes up when an archive is opened.
+        Connections {
+            target: Archive
+            function onOpenedChanged() {
+                if (Archive.opened)
+                    archiveWindow.visible = true;
+            }
+        }
+
+        onVisibleChanged: {
+            // The window was closed: the archive goes with it.
+            if (!visible && Archive.opened)
+                Archive.close();
+        }
+
+        ArchiveWindow {
+            anchors.fill: parent
+            onCloseRequested: {
+                Archive.close();
+                archiveWindow.visible = false;
+            }
+        }
+    }
+
     // The player of the files of sound in a window of its own.
     FloatingWindow {
         id: audioWindow

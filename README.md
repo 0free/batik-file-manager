@@ -18,9 +18,9 @@ binary.
   * *Compact* – dense single line entries, also flowing into several columns.
 * **Scroll direction** – the list, grid and compact views either arrange their
   columns next to each other (horizontal) or one below the other (vertical,
-  like a newspaper). The mouse wheel scrolls to the side when the columns
-  stand next to each other, and the compact view fills the width with columns
-  when they stand below each other.
+  like a newspaper, which is the default). The mouse wheel scrolls to the side
+  when the columns stand next to each other, and the compact view fills the
+  width with columns when they stand below each other.
 * **Full file names** – names are never trimmed. The columns of the list and
   compact view grow to hold the longest name, the details view scrolls
   horizontally and grid tiles widen or wrap the name.
@@ -90,6 +90,10 @@ binary.
 * **Show extensions** – show or hide file extensions in file names.
 * **Folders first** – folders are listed before files.
 * **Image previews** – show thumbnails in grid view.
+* **The photo viewer** – the pictures of a folder are shown beside the files, in
+  the whole view or in a window of their own. The border between the picture
+  and the strip of the small pictures below it can be taken with the mouse:
+  the strip becomes shorter and the picture grows, or the other way round.
 * **Status bar** – show or hide the item count at the bottom of the view.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
@@ -104,9 +108,14 @@ binary.
   of the desktop follows the colour scheme of the interface.
 * **File operations** – rename, delete (permanent or to the XDG trash), move,
   copy, new folder, new file, open with the desktop handler.
-* **Archives** – the entries *Extract here* and *Extract to* of the menu only
-  stand there for a file that is an archive; a file that cannot be unpacked
-  does not offer them.
+* **Archives** – the entries *Extract to a new folder*, *Extract here* and
+  *Extract to* of the menu only stand there for a file that is an archive; a
+  file that cannot be unpacked does not offer them. *Extract to a new folder*
+  makes a folder beside the archive that has the name of the archive and puts
+  the files of the archive into it.
+* **The viewer of the archives** – opening an archive shows what is in it, the
+  files with their size and the date they were made, without unpacking it.
+  The viewer can unpack the archive into a folder of its own as well.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
   default.
@@ -245,6 +254,8 @@ batik-helper delete <path>       # permanent
 batik-helper compress <path> <format> <dest>
 batik-helper extract-here <path>
 batik-helper extract-to <path> <dest>
+batik-helper extract-to-folder <path>   # a folder of its own beside it
+batik-helper archive-list <path>        # the files an archive holds
 batik-helper thumbnail <path> <out> [size]
 batik-helper open <path>         # xdg-open
 batik-helper places              # standard directories that exist

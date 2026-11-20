@@ -12,5 +12,6 @@ singleton Photos 1.0 Photos.qml
 singleton Videos 1.0 Videos.qml
 singleton Audios 1.0 Audios.qml
 singleton Editor 1.0 Editor.qml
+singleton Archive 1.0 Archive.qml
 ClickTracker 1.0 ClickTracker.qml
 Measure 1.0 Measure.qml

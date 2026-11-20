@@ -1245,6 +1245,12 @@ QtObject {
             error(I18n.t("link.broken", entry.target || entry.path));
             return;
         }
+        // An archive is shown in the viewer of batik, the files it holds
+        // are seen without unpacking it.
+        if (isArchive(entry)) {
+            Archive.open(entry);
+            return;
+        }
         Helper.exec(["open", entry.path], function (res) {
             if (!res || !res.ok)
                 error(res && res.error ? res.error : I18n.t("op.cannotOpen", entry.name));
