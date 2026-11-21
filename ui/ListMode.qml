@@ -282,67 +282,42 @@ Item {
             }
             return out;
         }
-        // The columns stand one below the other: the folders fill the first
-        // row of columns, the files begin in the row under them. A column
-        // never holds folders and files together.
-        var groups = [];
-        var folderEntries = [];
-        var folderIndices = [];
-        var fileEntries = [];
-        var fileIndices = [];
-        for (var f = 0; f < Fs.visible.length; f++) {
-            if (Fs.visible[f].dir) {
-                folderEntries.push(Fs.visible[f]);
-                folderIndices.push(f);
-            } else {
-                fileEntries.push(Fs.visible[f]);
-                fileIndices.push(f);
-            }
-        }
-        if (folderEntries.length > 0)
-            groups.push({ "entries": folderEntries, "indices": folderIndices });
-        if (fileEntries.length > 0)
-            groups.push({ "entries": fileEntries, "indices": fileIndices });
+        // The columns stand next to each other as many as the view holds and
+        // the rest comes below them, so that the page scrolls down. The
+        // entries keep their order: the folders first, then the files, and
+        // the files follow in the same column.
+        var cols = measure.columns(Fs.visible, rowsPerColumn);
         // A band is a row of columns that stand next to each other. The
         // bands come one below the other.
         var bandY = 0;
         var bandRows = 0;
         var bandWidth = 0;
-        for (var g = 0; g < groups.length; g++) {
-            var cols = measure.columns(groups[g].entries, rowsPerColumn);
-            for (var c = 0; c < cols.length; c++) {
-                var w = cols[c].width + nameSpace + fieldSpace;
-                // The row of columns is full, the next one comes below it.
-                if (c > 0 && bandWidth + w > mode.width) {
-                    bandY += bandRows * rowHeight;
-                    bandRows = 0;
-                    bandWidth = 0;
-                }
-                var x = bandWidth;
-                bandWidth += w;
-                if (cols[c].count > bandRows)
-                    bandRows = cols[c].count;
-                if (I18n.rtl)
-                    x = mode.width - x - w;
-                var ci = [];
-                for (var n = 0; n < cols[c].count; n++)
-                    ci.push(groups[g].indices[cols[c].start + n]);
-                out.push({
-                    "x": x,
-                    "y": bandY,
-                    "width": w,
-                    "start": ci[0],
-                    "count": cols[c].count,
-                    "indices": ci,
-                    "rows": groups[g].entries.slice(cols[c].start, cols[c].start + cols[c].count)
-                });
-            }
-            // The files begin in a row of their own, under the folders.
-            if (g < groups.length - 1) {
+        for (var c = 0; c < cols.length; c++) {
+            var w = cols[c].width + nameSpace + fieldSpace;
+            // The row of columns is full, the next one comes below it.
+            if (c > 0 && bandWidth + w > mode.width) {
                 bandY += bandRows * rowHeight;
                 bandRows = 0;
                 bandWidth = 0;
             }
+            var x = bandWidth;
+            bandWidth += w;
+            if (cols[c].count > bandRows)
+                bandRows = cols[c].count;
+            if (I18n.rtl)
+                x = mode.width - x - w;
+            var ci = [];
+            for (var n = 0; n < cols[c].count; n++)
+                ci.push(cols[c].start + n);
+            out.push({
+                "x": x,
+                "y": bandY,
+                "width": w,
+                "start": cols[c].start,
+                "count": cols[c].count,
+                "indices": ci,
+                "rows": Fs.visible.slice(cols[c].start, cols[c].start + cols[c].count)
+            });
         }
         return out;
     }
