@@ -113,8 +113,17 @@ Item {
         return width;
     }
 
-    readonly property int minimumContentWidth: 12 + iconWidth + 10 + 220 + 14
-        + columnsWidth + 20
+    // The name column is as wide as the longest name it holds, so that no
+    // name is cut off. Only the first 200 entries are measured; measuring
+    // thousands of search results would freeze the UI.
+    readonly property int nameColumnWidth: {
+        var count = Math.min(Fs.visible.length, 200);
+        var info = columnMeasure.measure(Fs.visible.slice(0, count));
+        return Math.max(220, info.width + 8);
+    }
+
+    readonly property int minimumContentWidth: 12 + iconWidth + 10
+        + nameColumnWidth + 14 + columnsWidth + 20
 
     // The width of the column that stands at the edge of the view, the wheel
     // scrolls to the side by it. The table has the name in the middle and

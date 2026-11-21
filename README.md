@@ -21,12 +21,15 @@ binary.
   like a newspaper, which is the default). The mouse wheel scrolls to the side
   when the columns stand next to each other, and the compact view fills the
   width with columns when they stand below each other. In the list view the
-  columns stand next to each other as many as the window holds; the folders
-  fill the first row of columns and the files begin in the row below, so a
-  column never holds folders and files together.
-* **Full file names** – names are never trimmed. The columns of the list and
-  compact view grow to hold the longest name, the details view scrolls
-  horizontally and grid tiles widen or wrap the name.
+  columns stand next to each other as many as the window holds and the rest
+  comes below them. The entries keep their order: the folders come first and
+  the files follow in the same column, so the folders never stand in a row or
+  a column of their own.
+* **Full file names** – names are never trimmed. Every column of the list
+  and compact view is as wide as the longest name it holds, so a column is
+  never wider than it needs to be and no name is cut off. The name column of
+  the details view is as wide as the longest name, and the table scrolls
+  sideways when the names do not fit. Grid tiles widen or wrap the name.
 * **Zoom** – `Ctrl` + mouse wheel walks through the sizes of the thumbnails in
   the grid tiles; in the other views it zooms the text and the icons.
 * **Toolbar buttons** – every button can be dragged to reorder, toggled on and

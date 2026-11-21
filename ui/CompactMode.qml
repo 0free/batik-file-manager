@@ -229,10 +229,8 @@ Item {
     // The height of a row of columns in the stacked layout.
     readonly property int bandHeight: rowsPerColumn * rowHeight
 
-    // In the stacked layout every column is as wide as the longest name, so
-    // that they all have the same width from top to bottom. In the layout
-    // next to each other every column is as wide as the longest name it
-    // holds.
+    // Every column is as wide as the longest name it holds, so that the
+    // names are not cut off and no column is wider than it needs to be.
     readonly property var columnData: {
         var raw = Config.flowColumns
             ? measure.columns(Fs.visible, rowsPerColumn)
@@ -242,7 +240,7 @@ Item {
         var y = 0;
         var bandX = 0;
         for (var i = 0; i < raw.length; i++) {
-            var w = (mode.stacked ? mode.nameWidth : raw[i].width) + nameSpace;
+            var w = raw[i].width + nameSpace;
             // The stacked columns fill the width, a new row of columns
             // starts when the next one does not fit any more.
             if (mode.stacked && bandX > 0 && bandX + w > mode.width) {
