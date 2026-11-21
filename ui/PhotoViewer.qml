@@ -151,7 +151,7 @@ Rectangle {
 
             AppButton {
                 icon: "back"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.previous")
                 enabled: Photos.count > 0
                 onClicked: Photos.previous()
@@ -159,7 +159,7 @@ Rectangle {
 
             AppButton {
                 icon: "forward"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.next")
                 enabled: Photos.count > 0
                 onClicked: Photos.next()
@@ -172,7 +172,7 @@ Rectangle {
 
             AppButton {
                 icon: "sidebar"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.panel")
                 checked: Config.photoViewerMode === "panel"
                 onClicked: Config.photoViewerMode = "panel"
@@ -180,7 +180,7 @@ Rectangle {
 
             AppButton {
                 icon: "image"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.fullView")
                 checked: Config.photoViewerMode === "view"
                 onClicked: Config.photoViewerMode = "view"
@@ -188,7 +188,7 @@ Rectangle {
 
             AppButton {
                 icon: "window"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.window")
                 checked: Config.photoViewerMode === "window"
                 onClicked: Config.photoViewerMode = "window"
@@ -201,7 +201,7 @@ Rectangle {
 
             AppButton {
                 icon: "close"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.photoIconSize
                 tooltip: I18n.t("photos.close")
                 onClicked: Photos.close()
             }

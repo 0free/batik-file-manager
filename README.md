@@ -20,7 +20,10 @@ binary.
   columns next to each other (horizontal) or one below the other (vertical,
   like a newspaper, which is the default). The mouse wheel scrolls to the side
   when the columns stand next to each other, and the compact view fills the
-  width with columns when they stand below each other.
+  width with columns when they stand below each other. In the list view the
+  columns stand next to each other as many as the window holds; the folders
+  fill the first row of columns and the files begin in the row below, so a
+  column never holds folders and files together.
 * **Full file names** – names are never trimmed. The columns of the list and
   compact view grow to hold the longest name, the details view scrolls
   horizontally and grid tiles widen or wrap the name.
@@ -32,10 +35,12 @@ binary.
   button.
 * **Settings panel** – the settings are grouped in sections; the arrows at the
   top of the panel walk from one section to the next: general, appearance,
-  sizes, spacing, layout, files, periods, toolbar and about. The panel holds
-  the dark/light theme, nine accent colours, font size (10+), icon size
-  (28–48), spacing, title bar height (32+), row height (30+), corner radius
-  (0+), default view, default sorting, filters, sidebar and status bar.
+  sizes, icons, spacing, layout, files, periods, toolbar and about. The panel
+  holds the dark/light theme, nine accent colours, font size (10+), the sizes
+  of the marks (the interface, the toolbar, the tree, the list and the
+  compact view, the video, the photo and the archive viewer), spacing, title
+  bar height (32+), row height (30+), corner radius (0+), default view,
+  default sorting, filters, sidebar and status bar.
   Everything is stored in `~/.config/batik/settings.json`.
 * **Thumbnails and grid tiles** – the size of the thumbnails and the width of
   the grid tiles that hold them stand in one table of the settings; every
@@ -100,6 +105,8 @@ binary.
   screen. The window takes the size of the frame with a small border around it
   and never grows beyond the screen.
 * **Status bar** – show or hide the item count at the bottom of the view.
+* **Progress bar** – while files are copied, moved or deleted, a bar above
+  the status bar shows how far the work has come.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
   used instead of one of the nine colours, and the icon theme of the desktop
@@ -117,13 +124,19 @@ binary.
   *Extract to* of the menu only stand there for a file that is an archive; a
   file that cannot be unpacked does not offer them. *Extract to a new folder*
   makes a folder beside the archive that has the name of the archive and puts
-  the files of the archive into it.
+  the files of the archive into it. Beside the zips, the tars and the 7z
+  archives, the rar archives are read as well.
 * **The viewer of the archives** – opening an archive shows what is in it, the
   files with their size and the date they were made, without unpacking it.
-  The viewer can unpack the archive into a folder of its own as well.
+  The viewer can unpack the archive into a folder of its own as well. The
+  columns of the list can be sorted by clicking on them, the files can be
+  chosen with the mouse, and only the chosen files can be unpacked into a
+  folder of their own.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
-  default.
+  default. Under *Other* stand the sorts by the creation time, the place, the
+  dimensions, the width, the height, the bit rate, the duration and the
+  permissions.
 * **Per folder view settings** – the view mode, the tree of the folders and
   the sort order are remembered for every folder that differs from the
   default; folders that match the default are not stored at all.

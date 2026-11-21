@@ -73,7 +73,7 @@ Item {
         color: Theme.surface
         border.width: 1
         border.color: Theme.border
-        visible: Fs.progressActive
+        visible: Fs.progressActive && Fs.progressInCard
 
         Column {
             id: progressBody
@@ -773,8 +773,10 @@ Item {
                 Fs.progressOperation = I18n.t("progress.extracting");
                 Fs.progressCurrent = 0;
                 Fs.progressTotal = 1;
+                Fs.progressInCard = true;
                 Fs.progressActive = true;
                 Helper.exec(["extract-to", extractSource, value], function (res) {
+                    Fs.progressInCard = false;
                     Fs.progressActive = false;
                     if (res && res.ok) {
                         toast.show(I18n.t("menu.extracted"));
@@ -946,8 +948,10 @@ Item {
         Fs.progressOperation = I18n.t("progress.compressing");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
+        Fs.progressInCard = true;
         Fs.progressActive = true;
         Helper.exec(["compress", compressFormat, targetPath].concat(sources), function (res) {
+            Fs.progressInCard = false;
             Fs.progressActive = false;
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));

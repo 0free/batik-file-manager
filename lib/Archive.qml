@@ -27,6 +27,27 @@ QtObject {
     property int files: 0
     property int size: 0
 
+    // The way the files of the archive are sorted: "name", "size" or "date".
+    property string sortKey: "name"
+    // The files stand the other way round.
+    property bool sortAscending: true
+    // The names of the files that are chosen.
+    property var selected: []
+    // The files of the archive in the order they are shown.
+    property var sortedEntries: {
+        var list = archive.entries.slice();
+        var key = archive.sortKey;
+        var sign = archive.sortAscending ? 1 : -1;
+        list.sort(function (a, b) {
+            if (key === "size")
+                return sign * ((a.size || 0) - (b.size || 0));
+            if (key === "date")
+                return sign * String(a.date || "").localeCompare(String(b.date || ""));
+            return sign * String(a.name || "").localeCompare(String(b.name || ""));
+        });
+        return list;
+    }
+
     // The name of a file of the archive without the folders it stands in.
     function baseName(name) {
         var text = String(name);
@@ -62,6 +83,7 @@ QtObject {
         archive.count = 0;
         archive.files = 0;
         archive.size = 0;
+        archive.selected = [];
         Helper.exec(["archive-list", entry.path], function (res) {
             archive.busy = false;
             if (!res || !res.ok) {
@@ -91,6 +113,47 @@ QtObject {
         archive.files = 0;
         archive.size = 0;
         archive.errorText = "";
+        archive.selected = [];
+    }
+
+    // Sort the files by the given column. The second time the same column
+    // is used, the order is the other way round.
+    function toggleSort(key) {
+        if (archive.sortKey === key)
+            archive.sortAscending = !archive.sortAscending;
+        else {
+            archive.sortKey = key;
+            archive.sortAscending = true;
+        }
+    }
+
+    // Choose a file of the archive or let it go.
+    function toggleSelect(name) {
+        var list = archive.selected.slice();
+        var at = list.indexOf(name);
+        if (at === -1)
+            list.push(name);
+        else
+            list.splice(at, 1);
+        archive.selected = list;
+    }
+
+    // Is the file with this name chosen?
+    function isSelected(name) {
+        return archive.selected.indexOf(name) !== -1;
+    }
+
+    // Choose all the files of the archive.
+    function selectAll() {
+        var list = [];
+        for (var i = 0; i < archive.entries.length; i++)
+            list.push(archive.entries[i].name);
+        archive.selected = list;
+    }
+
+    // Let every file go.
+    function clearSelection() {
+        archive.selected = [];
     }
 
     // Unpack an archive into a folder of its own that stands next to it. The
@@ -103,13 +166,44 @@ QtObject {
         Fs.progressOperation = I18n.t("progress.extracting");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
+        Fs.progressInCard = true;
         Fs.progressActive = true;
         Helper.exec(["extract-to-folder", source], function (res) {
+            Fs.progressInCard = false;
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
                 Fs.notice(I18n.t("archive.extractedToFolder",
                     res.folder ? res.folder : res.dest ? res.dest : ""));
+                Fs.refresh();
+            } else {
+                Fs.error(I18n.t("menu.extractFailed") + ": "
+                    + (res && res.error ? res.error : "unknown error"));
+            }
+        });
+    }
+
+    // Unpack the chosen files of the archive into a folder of its own that
+    // stands next to the archive.
+    function extractSelected() {
+        if (archive.busy || archive.selected.length === 0)
+            return;
+        var names = archive.selected.slice();
+        var args = ["archive-extract", archive.path].concat(names);
+        archive.busy = true;
+        Fs.progressOperation = I18n.t("progress.extracting");
+        Fs.progressCurrent = 0;
+        Fs.progressTotal = names.length;
+        Fs.progressInCard = true;
+        Fs.progressActive = true;
+        Helper.exec(args, function (res) {
+            Fs.progressInCard = false;
+            Fs.progressActive = false;
+            archive.busy = false;
+            if (res && res.ok) {
+                Fs.notice(I18n.t("archive.extractedToFolder",
+                    res.folder ? res.folder : res.dest ? res.dest : ""));
+                archive.clearSelection();
                 Fs.refresh();
             } else {
                 Fs.error(I18n.t("menu.extractFailed") + ": "

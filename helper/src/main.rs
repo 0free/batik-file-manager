@@ -1493,6 +1493,8 @@ fn archive_kind(path: &Path) -> &'static str {
         "xz"
     } else if name.ends_with(".7z") {
         "7z"
+    } else if name.ends_with(".rar") {
+        "rar"
     } else {
         "other"
     }
@@ -1762,6 +1764,63 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     ))
 }
 
+/// Unpack the files of an archive that are named. Without a name every file
+/// of the archive is unpacked.
+fn extract_entries(
+    archive: &Path,
+    kind: &str,
+    dest_dir: &Path,
+    names: &[String],
+) -> Result<(), String> {
+    match kind {
+        "zip" => {
+            let mut command = Command::new("unzip");
+            command.arg("-o").arg(tool_path(archive)).arg("-d").arg(dest_dir);
+            for name in names {
+                command.arg(name);
+            }
+            run_tool(&mut command, "unzip")?;
+        }
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let flag = match kind {
+                "tar" => "-xf",
+                "tar.gz" => "-xzf",
+                "tar.bz2" => "-xjf",
+                _ => "-xJf",
+            };
+            // The files belong to the one who unpacks them, not to the one
+            // that is written in the archive.
+            let mut command = Command::new("tar");
+            command
+                .arg(flag)
+                .arg(tool_path(archive))
+                .arg("-C")
+                .arg(dest_dir)
+                .arg("--no-same-owner");
+            for name in names {
+                command.arg(name);
+            }
+            run_tool(&mut command, "tar")?;
+        }
+        _ => {
+            if !tool_exists("7z") {
+                return Err(format!("unsupported archive format: {}", kind));
+            }
+            let mut command = Command::new("7z");
+            command
+                .arg("x")
+                .arg("-y")
+                .arg(format!("-o{}", dest_dir.to_string_lossy()))
+                .arg(tool_path(archive));
+            for name in names {
+                command.arg(name);
+            }
+            run_tool(&mut command, "7z")?;
+        }
+    }
+    Ok(())
+}
+
 /// Unpack an archive into a folder.
 fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
     let archive = PathBuf::from(path);
@@ -1789,48 +1848,7 @@ fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
         }
     }
 
-    match kind {
-        "zip" => {
-            run_tool(
-                Command::new("unzip")
-                    .arg("-o")
-                    .arg(tool_path(&archive))
-                    .arg("-d")
-                    .arg(&dest_dir),
-                "unzip",
-            )?;
-        }
-        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
-            let flag = match kind {
-                "tar" => "-xf",
-                "tar.gz" => "-xzf",
-                "tar.bz2" => "-xjf",
-                _ => "-xJf",
-            };
-            // The files belong to the one who unpacks them, not to the one
-            // that is written in the archive.
-            let mut command = Command::new("tar");
-            command
-                .arg(flag)
-                .arg(tool_path(&archive))
-                .arg("-C")
-                .arg(&dest_dir)
-                .arg("--no-same-owner");
-            run_tool(&mut command, "tar")?;
-        }
-        _ => {
-            if !tool_exists("7z") {
-                return Err(format!("unsupported archive format: {}", kind));
-            }
-            let mut command = Command::new("7z");
-            command
-                .arg("x")
-                .arg("-y")
-                .arg(format!("-o{}", dest_dir.to_string_lossy()))
-                .arg(tool_path(&archive));
-            run_tool(&mut command, "7z")?;
-        }
-    }
+    extract_entries(&archive, kind, &dest_dir, &[])?;
 
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
@@ -1895,6 +1913,51 @@ fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
         jstr(path),
         jstr(&dest.to_string_lossy()),
         jstr(&base_name(&dest))
+    ))
+}
+
+/// Unpack the files of an archive that are chosen into a new folder that has
+/// the name of the archive.
+fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    let kind = archive_kind(&archive);
+    let parent = parent_dir(&archive);
+    let name = archive::folder_name(&archive);
+    let dest = archive::unique_folder(&parent, &name);
+    fs::create_dir_all(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+
+    // A file that is only compressed and not an archive of many files.
+    if matches!(kind, "gz" | "bz2" | "xz") {
+        extract_one_file(&archive, kind, &dest)?;
+        return Ok(format!(
+            "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{},\"files\":1}}",
+            jstr(path),
+            jstr(&dest.to_string_lossy()),
+            jstr(&base_name(&dest))
+        ));
+    }
+    // The names are read before anything is written, a file that leaves the
+    // place must not be unpacked.
+    let entries = list_archive(&archive, kind)?;
+    for entry in &entries {
+        if entry_leaves_place(entry) {
+            return Err(format!(
+                "the archive holds a name that leaves the place: {}",
+                entry
+            ));
+        }
+    }
+    extract_entries(&archive, kind, &dest, names)?;
+    let files = if names.is_empty() { entries.len() } else { names.len() };
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{},\"files\":{}}}",
+        jstr(path),
+        jstr(&dest.to_string_lossy()),
+        jstr(&base_name(&dest)),
+        files
     ))
 }
 
@@ -3176,6 +3239,13 @@ fn main() {
                 cmd_extract_to_folder(&rest[0])
             }
         }
+        "archive-extract" => {
+            if rest.is_empty() {
+                Err("archive-extract requires <path>".into())
+            } else {
+                cmd_archive_extract(&rest[0], &rest[1..])
+            }
+        }
         "archive-list" => {
             if rest.is_empty() {
                 Err("archive-list requires <path>".into())
@@ -3210,6 +3280,17 @@ fn say(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_kind_of_an_archive_is_told() {
+        assert_eq!(archive_kind(Path::new("/tmp/a.zip")), "zip");
+        assert_eq!(archive_kind(Path::new("/tmp/a.tar.gz")), "tar.gz");
+        assert_eq!(archive_kind(Path::new("/tmp/a.tar.bz2")), "tar.bz2");
+        assert_eq!(archive_kind(Path::new("/tmp/a.rar")), "rar");
+        assert_eq!(archive_kind(Path::new("/tmp/a.7z")), "7z");
+        assert_eq!(archive_kind(Path::new("/tmp/a.gz")), "gz");
+        assert_eq!(archive_kind(Path::new("/tmp/a.txt")), "other");
+    }
 
     #[test]
     fn the_view_settings_of_the_folders_are_stored_in_one_file() {

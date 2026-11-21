@@ -22,7 +22,7 @@ Item {
 
     readonly property int gap: Config.compactSpacing
     readonly property real scale: Config.viewScale
-    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.62 * scale)
+    readonly property int iconWidth: Math.round(Config.compactIconSize * scale)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.compactFontSize

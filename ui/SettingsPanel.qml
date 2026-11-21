@@ -25,7 +25,7 @@ Rectangle {
 
     // The sections of the settings. The arrows at the top walk from one
     // section to the next, only the section that is chosen is shown.
-    readonly property int sectionCount: 9
+    readonly property int sectionCount: 10
     property int sectionIndex: 0
     readonly property string sectionLabel: sectionName(sectionIndex)
 
@@ -34,6 +34,7 @@ Rectangle {
             I18n.t("settings.sectionGeneral"),
             I18n.t("settings.appearance"),
             I18n.t("settings.sectionSizes"),
+            I18n.t("settings.sectionIcons"),
             I18n.t("settings.spacing"),
             I18n.t("settings.sectionLayout"),
             I18n.t("settings.sectionFiles"),
@@ -653,16 +654,6 @@ Rectangle {
                     onMoved: (v) => Config.viewScale = v / 100
                 }
 
-                AppSlider {
-                    width: body.width
-                    label: I18n.t("settings.iconSize")
-                    from: 28
-                    to: 48
-                    step: 2
-                    value: Config.iconSize
-                    onMoved: (v) => Config.iconSize = v
-                }
-
                 // The table of the thumbnails. Every size of a thumbnail comes
                 // with the width of the tile that holds it, and the width of
                 // every size can be moved on its own.
@@ -873,15 +864,6 @@ Rectangle {
 
                 AppSlider {
                     width: body.width
-                    label: I18n.t("settings.toolbarIconSize")
-                    from: 32
-                    to: 48
-                    value: Config.toolbarIconSize
-                    onMoved: (v) => Config.toolbarIconSize = v
-                }
-
-                AppSlider {
-                    width: body.width
                     label: I18n.t("settings.titleBarHeight")
                     from: 32
                     to: 64
@@ -909,9 +891,9 @@ Rectangle {
 
             }
 
-            // The section "spacing".
+            // The section "icons".
             Column {
-                id: sectionspacing
+                id: sectionicons
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
                 visible: panel.sectionIndex === 3
@@ -919,7 +901,96 @@ Rectangle {
 
                 AppSlider {
                     width: body.width
-                    label: I18n.t("settings.spacing")
+                    label: I18n.t("settings.iconSize")
+                    from: 28
+                    to: 48
+                    step: 2
+                    value: Config.iconSize
+                    onMoved: (v) => Config.iconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.toolbarIconSize")
+                    from: 32
+                    to: 48
+                    value: Config.toolbarIconSize
+                    onMoved: (v) => Config.toolbarIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.treeIconSize")
+                    from: 12
+                    to: 36
+                    step: 2
+                    value: Config.treeIconSize
+                    onMoved: (v) => Config.treeIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.listIconSize")
+                    from: 12
+                    to: 48
+                    step: 2
+                    value: Config.listIconSize
+                    onMoved: (v) => Config.listIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.compactIconSize")
+                    from: 12
+                    to: 48
+                    step: 2
+                    value: Config.compactIconSize
+                    onMoved: (v) => Config.compactIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.videoIconSize")
+                    from: 16
+                    to: 48
+                    step: 2
+                    value: Config.videoIconSize
+                    onMoved: (v) => Config.videoIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.photoIconSize")
+                    from: 16
+                    to: 48
+                    step: 2
+                    value: Config.photoIconSize
+                    onMoved: (v) => Config.photoIconSize = v
+                }
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.archiveIconSize")
+                    from: 12
+                    to: 48
+                    step: 2
+                    value: Config.archiveIconSize
+                    onMoved: (v) => Config.archiveIconSize = v
+                }
+
+            }
+
+            // The section "spacing".
+            Column {
+                id: sectionspacing
+                width: body.width
+                spacing: Math.max(Theme.spacing, 10)
+                visible: panel.sectionIndex === 4
+                LayoutMirroring.enabled: I18n.rtl
+
+                AppSlider {
+                    width: body.width
+                    label: I18n.t("settings.generalSpacing")
                     from: 2
                     to: 22
                     // The space grows by two pixels.
@@ -1056,7 +1127,7 @@ Rectangle {
                 id: sectionlayout
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
-                visible: panel.sectionIndex === 4
+                visible: panel.sectionIndex === 5
                 LayoutMirroring.enabled: I18n.rtl
 
                 Text {
@@ -1155,17 +1226,6 @@ Rectangle {
 
                 AppSlider {
                     width: body.width
-                    label: I18n.t("settings.treeIconSize")
-                    from: 12
-                    to: 36
-                    // The pictures of the tree grow by two pixels.
-                    step: 2
-                    value: Config.treeIconSize
-                    onMoved: (v) => Config.treeIconSize = v
-                }
-
-                AppSlider {
-                    width: body.width
                     label: I18n.t("settings.treeArrowSize")
                     from: 16
                     to: 48
@@ -1213,7 +1273,7 @@ Rectangle {
                 id: sectionfiles
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
-                visible: panel.sectionIndex === 5
+                visible: panel.sectionIndex === 6
                 LayoutMirroring.enabled: I18n.rtl
 
                 Text {
@@ -1241,7 +1301,15 @@ Rectangle {
                             { "value": "size", "label": I18n.t("sort.size") },
                             { "value": "mtime", "label": I18n.t("sort.mtime") },
                             { "value": "type", "label": I18n.t("sort.type") },
-                            { "value": "ext", "label": I18n.t("sort.ext") }
+                            { "value": "ext", "label": I18n.t("sort.ext") },
+                            { "value": "ctime", "label": I18n.t("column.created") },
+                            { "value": "location", "label": I18n.t("column.location") },
+                            { "value": "dimensions", "label": I18n.t("column.dimensions") },
+                            { "value": "width", "label": I18n.t("column.width") },
+                            { "value": "height", "label": I18n.t("column.height") },
+                            { "value": "bitrate", "label": I18n.t("column.bitrate") },
+                            { "value": "duration", "label": I18n.t("column.duration") },
+                            { "value": "perms", "label": I18n.t("column.permissions") },
                         ]
                         currentValue: Config.defaultSortKey
                         onActivated: (v) => {
@@ -1311,7 +1379,7 @@ Rectangle {
                 id: sectionperiods
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
-                visible: panel.sectionIndex === 6
+                visible: panel.sectionIndex === 7
                 LayoutMirroring.enabled: I18n.rtl
 
                 Text {
@@ -1447,7 +1515,7 @@ Rectangle {
                 id: sectiontoolbar
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
-                visible: panel.sectionIndex === 7
+                visible: panel.sectionIndex === 8
                 LayoutMirroring.enabled: I18n.rtl
 
                 Text {
@@ -1556,7 +1624,7 @@ Rectangle {
                 id: sectionabout
                 width: body.width
                 spacing: Math.max(Theme.spacing, 10)
-                visible: panel.sectionIndex === 8
+                visible: panel.sectionIndex === 9
                 LayoutMirroring.enabled: I18n.rtl
 
                 Rectangle {

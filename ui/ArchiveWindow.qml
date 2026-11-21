@@ -21,6 +21,14 @@ Rectangle {
     // The height of a row of the list.
     readonly property int rowHeight: Math.max(24, Theme.rowHeight)
 
+    // The name of a column with the mark of the order, when the files are
+    // sorted by that column.
+    function sortLabel(key, text) {
+        if (Archive.sortKey !== key)
+            return text;
+        return Archive.sortAscending ? text + " \u25b2" : text + " \u25bc";
+    }
+
     // The header ------------------------------------------------------------
     Rectangle {
         id: topBar
@@ -63,6 +71,14 @@ Rectangle {
             }
 
             AppButton {
+                icon: "extractselected"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("archive.extractSelected")
+                enabled: Archive.selected.length > 0 && !Archive.busy
+                onClicked: Archive.extractSelected()
+            }
+
+            AppButton {
                 icon: "close"
                 buttonSize: Theme.toolbarIconSize
                 tooltip: I18n.t("common.close")
@@ -97,26 +113,47 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
-                text: I18n.t("archive.name")
+                text: window.sortLabel("name", I18n.t("archive.name"))
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+
+                // The files are sorted by the name when the column is taken.
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Archive.toggleSort("name")
+                }
             }
 
             Text {
                 Layout.preferredWidth: window.sizeWidth
-                text: I18n.t("archive.size")
+                text: window.sortLabel("size", I18n.t("archive.size"))
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+
+                // The files are sorted by this column when it is taken.
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Archive.toggleSort("size")
+                }
             }
 
             Text {
                 Layout.preferredWidth: window.dateWidth
-                text: I18n.t("archive.date")
+                text: window.sortLabel("date", I18n.t("archive.date"))
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+
+                // The files are sorted by this column when it is taken.
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Archive.toggleSort("date")
+                }
             }
         }
     }
@@ -130,10 +167,10 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        model: Archive.entries
+        model: Archive.sortedEntries
         boundsBehavior: Flickable.StopAtBounds
         // The archive has no files, it says so.
-        visible: Archive.entries.length > 0
+        visible: Archive.sortedEntries.length > 0
 
         delegate: Item {
             id: row
@@ -150,6 +187,13 @@ Rectangle {
                 color: Theme.surfaceAlt
             }
 
+            // The files that are chosen are marked.
+            Rectangle {
+                anchors.fill: parent
+                visible: Archive.isSelected(row.modelData.name)
+                color: Theme.selection
+            }
+
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.spacing
@@ -158,15 +202,16 @@ Rectangle {
                 LayoutMirroring.enabled: I18n.rtl
 
                 Icon {
-                    Layout.preferredWidth: Theme.fileIconSize
-                    Layout.preferredHeight: Theme.fileIconSize
+                    Layout.preferredWidth: Config.archiveIconSize
+                    Layout.preferredHeight: Config.archiveIconSize
                     source: Archive.iconFor(row.modelData)
                 }
 
                 Text {
                     Layout.fillWidth: true
                     text: Archive.baseName(row.modelData.name)
-                    color: Theme.text
+                    color: Archive.isSelected(row.modelData.name)
+                        ? Theme.selectionText : Theme.text
                     font.pixelSize: Theme.fontSize
                     elide: Text.ElideMiddle
                     horizontalAlignment: I18n.alignment
@@ -187,6 +232,13 @@ Rectangle {
                     font.pixelSize: Theme.fontSize
                     horizontalAlignment: I18n.alignment
                 }
+            }
+
+            // The file is chosen or unchosen when it is taken.
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Archive.toggleSelect(row.modelData.name)
             }
         }
     }
@@ -239,6 +291,15 @@ Rectangle {
 
             Text {
                 text: I18n.t("archive.items", Archive.count)
+                color: Theme.textDim
+                font.pixelSize: Config.statusBarFontSize - 1
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            // How many files are chosen.
+            Text {
+                visible: Archive.selected.length > 0
+                text: I18n.t("archive.selected", Archive.selected.length)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize - 1
                 Layout.alignment: Qt.AlignVCenter

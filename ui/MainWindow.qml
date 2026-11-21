@@ -318,6 +318,27 @@ FloatingWindow {
                 ]
             },
             {
+                "id": "sortother", "label": I18n.t("sort.other"), "icon": "sort",
+                "items": [
+                    { "id": "sortctime", "label": I18n.t("column.created"),
+                        "checked": Config.sortKey === "ctime" },
+                    { "id": "sortlocation", "label": I18n.t("column.location"),
+                        "checked": Config.sortKey === "location" },
+                    { "id": "sortdimensions", "label": I18n.t("column.dimensions"),
+                        "checked": Config.sortKey === "dimensions" },
+                    { "id": "sortwidth", "label": I18n.t("column.width"),
+                        "checked": Config.sortKey === "width" },
+                    { "id": "sortheight", "label": I18n.t("column.height"),
+                        "checked": Config.sortKey === "height" },
+                    { "id": "sortbitrate", "label": I18n.t("column.bitrate"),
+                        "checked": Config.sortKey === "bitrate" },
+                    { "id": "sortduration", "label": I18n.t("column.duration"),
+                        "checked": Config.sortKey === "duration" },
+                    { "id": "sortperms", "label": I18n.t("column.permissions"),
+                        "checked": Config.sortKey === "perms" },
+                ]
+            },
+            {
                 "id": "order", "label": I18n.t("menu.order"), "icon": "sort",
                 "items": [
                     { "id": "ascending", "label": I18n.t("sort.ascending"),
@@ -405,8 +426,10 @@ FloatingWindow {
             Fs.progressOperation = I18n.t("progress.extracting");
             Fs.progressCurrent = 0;
             Fs.progressTotal = 1;
+            Fs.progressInCard = true;
             Fs.progressActive = true;
             Helper.exec(["extract-here", contextEntry.path], function (res) {
+                Fs.progressInCard = false;
                 Fs.progressActive = false;
                 if (res && res.ok) {
                     toast.show(I18n.t("menu.extracted"));
@@ -454,6 +477,30 @@ FloatingWindow {
             break;
         case "sortext":
             Config.sortKey = "ext";
+            break;
+        case "sortctime":
+            Config.sortKey = "ctime";
+            break;
+        case "sortlocation":
+            Config.sortKey = "location";
+            break;
+        case "sortdimensions":
+            Config.sortKey = "dimensions";
+            break;
+        case "sortwidth":
+            Config.sortKey = "width";
+            break;
+        case "sortheight":
+            Config.sortKey = "height";
+            break;
+        case "sortbitrate":
+            Config.sortKey = "bitrate";
+            break;
+        case "sortduration":
+            Config.sortKey = "duration";
+            break;
+        case "sortperms":
+            Config.sortKey = "perms";
             break;
         case "ascending":
             Config.sortOrder = "asc";
@@ -727,6 +774,12 @@ FloatingWindow {
             Layout.preferredHeight: Theme.toolbarSize
             wanted: Config.toolbarPosition === "aboveStatusBar"
             away: Config.toolbarAway
+        }
+
+        // The bar that shows the progress of a work above the status bar.
+        TransferBar {
+            Layout.fillWidth: true
+            visible: Fs.progressActive && !Fs.progressInCard
         }
 
         StatusBar {

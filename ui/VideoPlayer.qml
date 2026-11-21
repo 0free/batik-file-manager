@@ -137,7 +137,7 @@ Rectangle {
 
             AppButton {
                 icon: "close"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: I18n.t("videos.close")
                 onClicked: Videos.close()
             }
@@ -282,7 +282,7 @@ Rectangle {
 
             AppButton {
                 icon: Videos.playing ? "pause" : "play"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: Videos.playing ? I18n.t("videos.pause") : I18n.t("videos.play")
                 onClicked: Videos.toggle()
             }
@@ -375,35 +375,35 @@ Rectangle {
 
             AppButton {
                 icon: Videos.muted ? "muted" : "volume"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: Videos.muted ? I18n.t("videos.unmute") : I18n.t("videos.mute")
                 onClicked: Videos.toggleMute()
             }
 
             AppButton {
                 icon: "rotate"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: I18n.t("videos.rotate")
                 onClicked: Videos.rotate()
             }
 
             AppButton {
                 icon: "videoframe"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: I18n.t("videos.frameSize") + ": " + player.frameModeName
                 onClicked: Videos.cycleFrameMode()
             }
 
             AppButton {
                 icon: "window"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: I18n.t("videos.fitWindow")
                 onClicked: Videos.fitWindow()
             }
 
             AppButton {
                 icon: "hdr"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: I18n.t("videos.hdr")
                 // The button is only of use in a video with a wide range of
                 // brightness.
@@ -414,7 +414,7 @@ Rectangle {
 
             AppButton {
                 icon: "fullscreen"
-                buttonSize: Theme.toolbarIconSize
+                buttonSize: Config.videoIconSize
                 tooltip: Videos.fullScreen ? I18n.t("videos.exitFullScreen")
                     : I18n.t("videos.fullScreen")
                 onClicked: Videos.toggleFullScreen()

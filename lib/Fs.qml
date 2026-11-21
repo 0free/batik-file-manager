@@ -75,6 +75,9 @@ QtObject {
     property int progressCurrent: 0
     property int progressTotal: 0
     property string progressOperation: ""
+    // True while a work that has a card of its own is done. The card stands
+    // in the middle of the window, the bar under it is for the other works.
+    property bool progressInCard: false
 
     property Timer directoryWatch: Timer {
         interval: 2000
@@ -456,7 +459,8 @@ QtObject {
             || name.endsWith(".tar.xz") || name.endsWith(".txz")
             || name.endsWith(".tar") || name.endsWith(".zip")
             || name.endsWith(".gz") || name.endsWith(".bz2")
-            || name.endsWith(".xz") || name.endsWith(".7z");
+            || name.endsWith(".xz") || name.endsWith(".7z")
+            || name.endsWith(".rar");
     }
 
     function validLeafName(name) {

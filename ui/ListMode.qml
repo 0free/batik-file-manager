@@ -23,7 +23,7 @@ Item {
 
     readonly property real scale: Config.viewScale
     readonly property int gap: Config.listSpacing
-    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.82 * scale)
+    readonly property int iconWidth: Math.round(Config.listIconSize * scale)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.listFontSize
@@ -109,9 +109,10 @@ Item {
     function scrollToIndex(index, center) {
         for (var i = 0; i < mode.columnData.length; i++) {
             var col = mode.columnData[i];
-            if (index >= col.start && index < col.start + col.count) {
+            var at = col.indices.indexOf(index);
+            if (at !== -1) {
                 // Where the row of the entry stands on the page.
-                var top = col.y + (index - col.start) * mode.rowHeight;
+                var top = col.y + at * mode.rowHeight;
                 var bottom = top + mode.rowHeight;
                 // The row is on the page when its column is in sight and the
                 // row itself lies in the visible band. Nothing is scrolled
@@ -231,40 +232,117 @@ Item {
         return true;
     }
 
-    // In the stacked layout every column is as wide as the longest name, so
-    // that they all have the same width from top to bottom. In the layout
-    // next to each other every column is as wide as the longest name it
-    // holds.
+    // Every column is as wide as the longest name it holds. In the stacked
+    // layout the columns stand next to each other as many as the view holds
+    // and the rest comes below them, so that the page scrolls down.
     readonly property var columnData: {
-        var raw = Config.flowColumns
-            ? measure.columns(Fs.visible, rowsPerColumn)
-            : [{ "width": nameWidth, "start": 0, "count": Fs.visible.length }];
         var out = [];
-        var offset = 0;
-        var y = 0;
-        for (var i = 0; i < raw.length; i++) {
-            var w = (mode.stacked ? mode.nameWidth : raw[i].width) + nameSpace + fieldSpace;
+        if (!Config.flowColumns) {
+            // One column, the entries stand one below the other.
+            var indices = [];
+            for (var i = 0; i < Fs.visible.length; i++)
+                indices.push(i);
             out.push({
-                "x": mode.stacked
-                    ? (I18n.rtl ? mode.width - w : 0)
-                    : offset,
-                "y": mode.stacked ? y : 0,
-                "width": w,
-                "start": raw[i].start,
-                "count": raw[i].count,
-                // The rows of the column. They are kept here, so that the
-                // rows are not made again when the page is scrolled.
-                "rows": Fs.visible.slice(raw[i].start, raw[i].start + raw[i].count)
+                "x": 0,
+                "y": 0,
+                "width": nameWidth + nameSpace + fieldSpace,
+                "start": 0,
+                "count": Fs.visible.length,
+                "indices": indices,
+                "rows": Fs.visible.slice(0)
             });
-            offset += w;
-            y += raw[i].count * rowHeight;
+            return out;
         }
-        // In a right to left language the first column stands at the right
-        // and the columns grow to the left.
-        if (I18n.rtl && !mode.stacked) {
-            var total = offset;
-            for (var j = 0; j < out.length; j++)
-                out[j].x = total - out[j].x - out[j].width;
+        if (!mode.stacked) {
+            // The columns stand next to each other, the page scrolls to the
+            // side.
+            var raw = measure.columns(Fs.visible, rowsPerColumn);
+            var side = 0;
+            for (var r = 0; r < raw.length; r++) {
+                var rw = raw[r].width + nameSpace + fieldSpace;
+                var ri = [];
+                for (var k = 0; k < raw[r].count; k++)
+                    ri.push(raw[r].start + k);
+                out.push({
+                    "x": side,
+                    "y": 0,
+                    "width": rw,
+                    "start": raw[r].start,
+                    "count": raw[r].count,
+                    "indices": ri,
+                    "rows": Fs.visible.slice(raw[r].start, raw[r].start + raw[r].count)
+                });
+                side += rw;
+            }
+            // In a right to left language the first column stands at the
+            // right and the columns grow to the left.
+            if (I18n.rtl) {
+                for (var j = 0; j < out.length; j++)
+                    out[j].x = side - out[j].x - out[j].width;
+            }
+            return out;
+        }
+        // The columns stand one below the other: the folders fill the first
+        // row of columns, the files begin in the row under them. A column
+        // never holds folders and files together.
+        var groups = [];
+        var folderEntries = [];
+        var folderIndices = [];
+        var fileEntries = [];
+        var fileIndices = [];
+        for (var f = 0; f < Fs.visible.length; f++) {
+            if (Fs.visible[f].dir) {
+                folderEntries.push(Fs.visible[f]);
+                folderIndices.push(f);
+            } else {
+                fileEntries.push(Fs.visible[f]);
+                fileIndices.push(f);
+            }
+        }
+        if (folderEntries.length > 0)
+            groups.push({ "entries": folderEntries, "indices": folderIndices });
+        if (fileEntries.length > 0)
+            groups.push({ "entries": fileEntries, "indices": fileIndices });
+        // A band is a row of columns that stand next to each other. The
+        // bands come one below the other.
+        var bandY = 0;
+        var bandRows = 0;
+        var bandWidth = 0;
+        for (var g = 0; g < groups.length; g++) {
+            var cols = measure.columns(groups[g].entries, rowsPerColumn);
+            for (var c = 0; c < cols.length; c++) {
+                var w = cols[c].width + nameSpace + fieldSpace;
+                // The row of columns is full, the next one comes below it.
+                if (c > 0 && bandWidth + w > mode.width) {
+                    bandY += bandRows * rowHeight;
+                    bandRows = 0;
+                    bandWidth = 0;
+                }
+                var x = bandWidth;
+                bandWidth += w;
+                if (cols[c].count > bandRows)
+                    bandRows = cols[c].count;
+                if (I18n.rtl)
+                    x = mode.width - x - w;
+                var ci = [];
+                for (var n = 0; n < cols[c].count; n++)
+                    ci.push(groups[g].indices[cols[c].start + n]);
+                out.push({
+                    "x": x,
+                    "y": bandY,
+                    "width": w,
+                    "start": ci[0],
+                    "count": cols[c].count,
+                    "indices": ci,
+                    "rows": groups[g].entries.slice(cols[c].start, cols[c].start + cols[c].count)
+                });
+            }
+            // The files begin in a row of their own, under the folders.
+            if (g < groups.length - 1) {
+                bandY += bandRows * rowHeight;
+                bandRows = 0;
+                bandWidth = 0;
+            }
         }
         return out;
     }

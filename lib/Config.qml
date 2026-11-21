@@ -16,6 +16,13 @@ QtObject {
     property int editorFontSize: 13
     property int iconSize: 28
     property int toolbarIconSize: 32
+    // The size of the marks of the files in the list and in the compact
+    // view, and of the marks of the viewers.
+    property int listIconSize: 24
+    property int compactIconSize: 18
+    property int videoIconSize: 32
+    property int photoIconSize: 32
+    property int archiveIconSize: 28
     // Thumbnail size in pixels for video/PDF previews.
     property int thumbnailSize: 256
 
@@ -525,6 +532,11 @@ QtObject {
     onEditorFontSizeChanged: touch()
     onIconSizeChanged: touch()
     onToolbarIconSizeChanged: touch()
+    onListIconSizeChanged: touch()
+    onCompactIconSizeChanged: touch()
+    onVideoIconSizeChanged: touch()
+    onPhotoIconSizeChanged: touch()
+    onArchiveIconSizeChanged: touch()
     // A thumbnail size always comes with the width of its tile, so that a
     // bigger thumbnail is shown in a bigger tile.
     onThumbnailSizeChanged: {
@@ -844,6 +856,11 @@ QtObject {
             "detailsFontSize": detailsFontSize,
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
+            "listIconSize": listIconSize,
+            "compactIconSize": compactIconSize,
+            "videoIconSize": videoIconSize,
+            "photoIconSize": photoIconSize,
+            "archiveIconSize": archiveIconSize,
             "thumbnailSize": thumbnailSize,
             "thumbnailTileWidths": thumbnailTileWidths,
             "detailsSpacing": detailsSpacing,
@@ -1000,6 +1017,16 @@ QtObject {
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
         toolbarIconSize = Math.min(48, Math.max(32, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
+        listIconSize = Math.min(48, Math.max(12,
+            data["listIconSize"] !== undefined ? data["listIconSize"] : listIconSize));
+        compactIconSize = Math.min(48, Math.max(12,
+            data["compactIconSize"] !== undefined ? data["compactIconSize"] : compactIconSize));
+        videoIconSize = Math.min(48, Math.max(16,
+            data["videoIconSize"] !== undefined ? data["videoIconSize"] : videoIconSize));
+        photoIconSize = Math.min(48, Math.max(16,
+            data["photoIconSize"] !== undefined ? data["photoIconSize"] : photoIconSize));
+        archiveIconSize = Math.min(48, Math.max(12,
+            data["archiveIconSize"] !== undefined ? data["archiveIconSize"] : archiveIconSize));
         thumbnailSize = Math.min(2048, Math.max(32, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
         detailsSpacing = Math.max(2, data["detailsSpacing"] !== undefined ? data["detailsSpacing"] : detailsSpacing);
         gridSpacing = Math.max(8, data["gridSpacing"] !== undefined ? data["gridSpacing"] : gridSpacing);
