@@ -114,11 +114,10 @@ Item {
     }
 
     // The name column is as wide as the longest name it holds, so that no
-    // name is cut off. Only the first 200 entries are measured; measuring
-    // thousands of search results would freeze the UI.
+    // name is cut off. The widths are kept by the measuring item, so a new
+    // listing only measures the names it does not know yet.
     readonly property int nameColumnWidth: {
-        var count = Math.min(Fs.visible.length, 200);
-        var info = columnMeasure.measure(Fs.visible.slice(0, count));
+        var info = columnMeasure.measure(Fs.visible);
         return Math.max(220, info.width + 8);
     }
 

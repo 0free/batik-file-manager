@@ -25,6 +25,16 @@ QtObject {
     property var entries: []
     property var visible: []
     property var selected: []
+    // A quick lookup of the selected paths. It is made anew whenever the
+    // selection changes, so that a view with many rows does not search the
+    // whole list for every row it draws.
+    property var selectedLookup: ({})
+    onSelectedChanged: {
+        var map = {};
+        for (var i = 0; i < selected.length; i++)
+            map[selected[i]] = true;
+        selectedLookup = map;
+    }
     // The keys that were held when a drag of this program began. The key
     // of the control means a copy.
     property int dragModifiers: 0
@@ -595,6 +605,11 @@ QtObject {
             // the whole pattern would turn escapes such as \D into \d.
             var query = searchText.trim();
             var needle = query.toLowerCase();
+            // Time periods are only looked at when one is set, so that a
+            // plain listing does not ask the date filters for every entry.
+            var anyPeriod = (Config.filters && Config.filters.length > 0)
+                || Config.customDateFilterFor("all") !== null
+                || Config.activeDateFilterFor("all").length > 0;
             // A query with the signs of a regular expression is a pattern and
             // is matched as one. A query without them is a plain text, even
             // when it holds a dot: ".pdf" has to find the files with that
@@ -614,7 +629,7 @@ QtObject {
                     continue;
                 if (!Config.matchesFilter(e, Config.filters))
                     continue;
-                var period = periodForEntry(e);
+                var period = anyPeriod ? periodForEntry(e) : null;
                 // Time periods only apply when there is no search text.
                 if (needle.length === 0 && period !== null && !matchesPeriod(e, period))
                     continue;
@@ -680,13 +695,18 @@ QtObject {
         }
     }
 
+    // Helper output always carries these fields, but a missing one must not
+    // throw and blank the whole view.
+    function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
+    function txt(v) { return typeof v === "string" ? v : ""; }
+    // The options of the name comparison, made once instead of on every
+    // comparison the sort does.
+    readonly property var nameCompareOptions: ({ "sensitivity": "base" })
+
     function sortEntries(list) {
         var key = Config.sortKey;
         var dir = Config.sortOrder === "desc" ? -1 : 1;
-        // Helper output always carries these fields, but a missing one must
-        // not throw and blank the whole view.
-        function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
-        function txt(v) { return typeof v === "string" ? v : ""; }
+        var options = nameCompareOptions;
         var arr = list.slice();
         arr.sort(function (a, b) {
             // Folders always take priority over hidden files: hidden files
@@ -722,9 +742,9 @@ QtObject {
             else if (key === "perms")
                 r = txt(a.mode).localeCompare(txt(b.mode));
             else
-                r = txt(a.name).localeCompare(txt(b.name), undefined, { "sensitivity": "base" });
+                r = txt(a.name).localeCompare(txt(b.name), undefined, options);
             if (r === 0)
-                r = txt(a.name).localeCompare(txt(b.name), undefined, { "sensitivity": "base" });
+                r = txt(a.name).localeCompare(txt(b.name), undefined, options);
             return r * dir;
         });
         return arr;
@@ -732,7 +752,7 @@ QtObject {
 
     // ----------------------------------------------------------- selection
     function isSelected(p) {
-        return selected.indexOf(p) !== -1;
+        return selectedLookup[p] === true;
     }
 
     function toggleSelection(p) {
@@ -792,7 +812,7 @@ QtObject {
     function selectedEntries() {
         var out = [];
         for (var i = 0; i < entries.length; i++) {
-            if (selected.indexOf(entries[i].path) !== -1)
+            if (selectedLookup[entries[i].path] === true)
                 out.push(entries[i]);
         }
         return out;

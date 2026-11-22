@@ -259,7 +259,10 @@ QtObject {
     // commands either, and a search that is not wanted any more is stopped
     // so that the newest one begins at once.
     function execSearch(args, callback) {
-        searchQueue.push({ "args": args, "cb": callback ? callback : null });
+        // Only the newest search is wanted. The ones that still wait are
+        // given up, otherwise a longer search would walk the tree after the
+        // one that replaced it and hold up the answer that counts.
+        searchQueue = [{ "args": args, "cb": callback ? callback : null }];
         if (searchBusy) {
             stopSearchProcess();
             return;

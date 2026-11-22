@@ -1766,12 +1766,29 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
 
 /// Unpack the files of an archive that are named. Without a name every file
 /// of the archive is unpacked.
+/// A name that begins with a dash would be read as a switch of the unpacking
+/// tool; "-o/etc" for example would unpack the files somewhere else. Such a
+/// name cannot be given to the tool, so an archive that holds one is refused
+/// for the chosen unpacking.
+fn check_names_can_be_given(names: &[String]) -> Result<(), String> {
+    for name in names {
+        if name.starts_with('-') {
+            return Err(format!(
+                "cannot unpack {}: the name begins with a dash",
+                name
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn extract_entries(
     archive: &Path,
     kind: &str,
     dest_dir: &Path,
     names: &[String],
 ) -> Result<(), String> {
+    check_names_can_be_given(names)?;
     match kind {
         "zip" => {
             let mut command = Command::new("unzip");
@@ -1907,7 +1924,11 @@ fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
     let name = archive::folder_name(&archive);
     let dest = archive::unique_folder(&parent, &name);
     fs::create_dir_all(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
-    cmd_extract_to_inner(path, &dest.to_string_lossy())?;
+    // A folder that stays empty because the unpacking failed is a mess.
+    if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy()) {
+        let _ = fs::remove_dir_all(&dest);
+        return Err(message);
+    }
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{}}}",
         jstr(path),
@@ -1931,7 +1952,10 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
 
     // A file that is only compressed and not an archive of many files.
     if matches!(kind, "gz" | "bz2" | "xz") {
-        extract_one_file(&archive, kind, &dest)?;
+        if let Err(message) = extract_one_file(&archive, kind, &dest) {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(message);
+        }
         return Ok(format!(
             "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{},\"files\":1}}",
             jstr(path),
@@ -1941,16 +1965,26 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
     }
     // The names are read before anything is written, a file that leaves the
     // place must not be unpacked.
-    let entries = list_archive(&archive, kind)?;
+    let entries = match list_archive(&archive, kind) {
+        Ok(list) => list,
+        Err(message) => {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(message);
+        }
+    };
     for entry in &entries {
         if entry_leaves_place(entry) {
+            let _ = fs::remove_dir_all(&dest);
             return Err(format!(
                 "the archive holds a name that leaves the place: {}",
                 entry
             ));
         }
     }
-    extract_entries(&archive, kind, &dest, names)?;
+    if let Err(message) = extract_entries(&archive, kind, &dest, names) {
+        let _ = fs::remove_dir_all(&dest);
+        return Err(message);
+    }
     let files = if names.is_empty() { entries.len() } else { names.len() };
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{},\"files\":{}}}",
@@ -3280,6 +3314,14 @@ fn say(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_with_a_dash_at_the_front_is_not_given_to_the_tool() {
+        assert!(check_names_can_be_given(&["a.txt".to_string(), "sub/b.txt".to_string()]).is_ok());
+        assert!(check_names_can_be_given(&[]).is_ok());
+        assert!(check_names_can_be_given(&["-o/etc".to_string()]).is_err());
+        assert!(check_names_can_be_given(&["--".to_string()]).is_err());
+    }
 
     #[test]
     fn the_kind_of_an_archive_is_told() {

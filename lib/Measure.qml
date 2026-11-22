@@ -18,34 +18,56 @@ Item {
         font.bold: true
     }
 
-    // Width of the longest entry name and the name itself. Directory names
-    // are measured with the bold font they are drawn with.
+    // The widths that were measured before. A window resize measures all the
+    // names of the folder again for every step; remembering them keeps a big
+    // folder smooth.
+    property var widthCache: ({})
+    // How many widths are in the cache. It stands in an object of its own so
+    // that counting a width does not tell the bindings that read the cache
+    // to measure everything again.
+    property var widthCacheStats: ({ "size": 0 })
+
+    onPixelSizeChanged: {
+        widthCache = ({});
+        widthCacheStats.size = 0;
+    }
+
+    // The width of the name of an entry, measured with the font it is drawn
+    // with: the folders are bold in the list and the details view.
+    function widthOf(entry) {
+        var name = Format.fileName(entry);
+        var key = (entry.dir ? "d" : "f") + name;
+        var known = root.widthCache[key];
+        if (known !== undefined)
+            return known;
+        // A search over a whole tree can bring in a lot of names, the cache
+        // must not grow without end.
+        if (root.widthCacheStats.size > 20000) {
+            root.widthCache = ({});
+            root.widthCacheStats.size = 0;
+        }
+        var width = Math.ceil((entry.dir ? boldMetrics : regularMetrics).advanceWidth(name));
+        root.widthCache[key] = width;
+        root.widthCacheStats.size++;
+        return width;
+    }
+
+    // Width of the longest entry name and the name itself.
     function measure(entries) {
         var result = { "width": 0, "name": "" };
         if (!entries || entries.length === 0)
             return result;
         var max = 0;
         var longest = "";
-        var dirs = [];
         for (var i = 0; i < entries.length; i++) {
             var entry = entries[i];
-            var name = Format.fileName(entry);
-            var w = regularMetrics.advanceWidth(name);
+            var w = root.widthOf(entry);
             if (w > max) {
                 max = w;
-                longest = name;
-            }
-            if (entry.dir)
-                dirs.push(entry.name);
-        }
-        for (var j = 0; j < dirs.length; j++) {
-            var bold = boldMetrics.advanceWidth(dirs[j]);
-            if (bold > max) {
-                max = bold;
-                longest = dirs[j];
+                longest = Format.fileName(entry);
             }
         }
-        result.width = Math.ceil(max);
+        result.width = max;
         result.name = longest;
         return result;
     }
@@ -62,22 +84,12 @@ Item {
             var start = c * rowsPerColumn;
             var end = Math.min(start + rowsPerColumn, entries.length);
             var max = 0;
-            var dirs = [];
             for (var i = start; i < end; i++) {
-                var entry = entries[i];
-                var name = Format.fileName(entry);
-                var w = regularMetrics.advanceWidth(name);
+                var w = root.widthOf(entries[i]);
                 if (w > max)
                     max = w;
-                if (entry.dir)
-                    dirs.push(entry.name);
             }
-            for (var j = 0; j < dirs.length; j++) {
-                var bold = boldMetrics.advanceWidth(dirs[j]);
-                if (bold > max)
-                    max = bold;
-            }
-            result.push({ "width": Math.ceil(max), "start": start, "count": end - start });
+            result.push({ "width": max, "start": start, "count": end - start });
         }
         return result;
     }
