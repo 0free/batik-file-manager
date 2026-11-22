@@ -194,12 +194,12 @@ binary.
 * Rust (only to rebuild the helper): `sudo pacman -S rust`
 
 If quickshell is not installed system-wide, a copy is vendored in
-`.vendor/` and `start.sh` picks it up automatically.
+`.vendor/` and `start` picks it up automatically.
 
 ## Running
 
 ```sh
-sh ~/file-manager/start.sh
+sh ~/file-manager/start
 ```
 
 The first run builds the helper if `bin/batik-helper` is missing:
@@ -216,7 +216,7 @@ A desktop entry is provided in `batik.desktop`; copy it to
 ```
 file-manager/
 ├── shell.qml            root object of the QuickShell configuration
-├── start.sh             launcher (builds the helper on demand)
+├── start                launcher (builds the helper on demand)
 ├── batik.desktop       desktop entry
 ├── bin/batik-helper     compiled helper (zero dependencies)
 ├── helper/              Rust sources for the helper
