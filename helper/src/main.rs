@@ -2933,6 +2933,115 @@ fn cmd_clipboard(text: &str) -> Result<String, String> {
     Err("clipboard tool not available".into())
 }
 
+/// The kind of a picture, so that the program that receives it knows what
+/// it gets. A file of another kind has no picture in it.
+fn image_mime_for(path: &Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    let ext = name.rsplit('.').next().unwrap_or("");
+    match ext {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" | "jpe" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        "svg" => Some("image/svg+xml"),
+        "avif" => Some("image/avif"),
+        "tif" | "tiff" => Some("image/tiff"),
+        "heic" => Some("image/heic"),
+        _ => None,
+    }
+}
+
+/// Put a picture itself on the clipboard of the desktop, so that it can be
+/// pasted into a text, a chat or a drawing program. The tool that serves
+/// the clipboard stays alive on its own, it must not be waited for.
+fn cmd_clipboard_image(path: &str) -> Result<String, String> {
+    let file = PathBuf::from(path);
+    if !entry_exists(&file) {
+        return Err(missing_message(&file));
+    }
+    let mime = image_mime_for(&file).ok_or("the file does not hold a picture")?;
+    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy", "--type", mime]];
+    tools.push(vec!["xclip", "-selection", "clipboard", "-t", mime]);
+    for tool in &tools {
+        let mut command = Command::new(tool[0]);
+        command.args(&tool[1..]);
+        command.arg(&file);
+        command.stdin(std::process::Stdio::null());
+        command.stdout(std::process::Stdio::null());
+        command.stderr(std::process::Stdio::null());
+        if command.spawn().is_ok() {
+            return Ok(format!("{{\"ok\":true,\"mime\":{}}}", jstr(mime)));
+        }
+    }
+    Err("clipboard tool not available".into())
+}
+
+/// The picture editors that are looked for, the first one that is installed
+/// is used.
+const IMAGE_EDITORS: [&str; 8] = [
+    "gimp",
+    "krita",
+    "pinta",
+    "photogimp",
+    "mypaint",
+    "darktable",
+    "paint.net",
+    "affinity",
+];
+
+/// Open a picture in a program that can change it. When no editor is
+/// installed the program of the desktop that opens this kind of picture is
+/// used.
+fn cmd_image_editor(path: &str) -> Result<String, String> {
+    let file = PathBuf::from(path);
+    if !entry_exists(&file) {
+        return Err(missing_message(&file));
+    }
+    let apps = apps::collect_apps();
+    let mut exec = String::new();
+    let mut name = String::new();
+    for hint in IMAGE_EDITORS.iter() {
+        for app in &apps {
+            let id = app.id.to_lowercase();
+            let label = app.name.to_lowercase();
+            if id.contains(hint) || label.contains(hint) {
+                exec = app.exec.clone();
+                name = app.name.clone();
+                break;
+            }
+        }
+        if !exec.is_empty() {
+            break;
+        }
+    }
+    if exec.is_empty() {
+        // No editor is installed, a program that can show the picture is
+        // used, but only one that is really there.
+        let ext = file
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if let Some(mime) = apps::mime_type_for(&ext) {
+            for app in apps::apps_for_mime(&mime) {
+                let program = app.exec.split_whitespace().next().unwrap_or("");
+                if !program.is_empty() && tool_exists(program) {
+                    exec = app.exec.clone();
+                    name = app.name.clone();
+                    break;
+                }
+            }
+        }
+    }
+    if exec.is_empty() {
+        exec = apps::default_command_for(&file)
+            .ok_or("no program that can change a picture is installed")?;
+    }
+    let paths = vec![file.to_string_lossy().to_string()];
+    apps::run_exec(&exec, &paths)?;
+    Ok(format!("{{\"ok\":true,\"app\":{}}}", jstr(&name)))
+}
+
 /// Look up icons of an icon theme. The first argument may be "dark" or
 /// "light", it tells which of the two themes is used, the icons of a theme
 /// are drawn for one colour scheme. An argument that begins with "--theme="
@@ -3260,6 +3369,20 @@ fn main() {
                 Err("clipboard requires <text>".into())
             } else {
                 cmd_clipboard(&rest[0])
+            }
+        }
+        "clipboard-image" => {
+            if rest.is_empty() {
+                Err("clipboard-image requires <path>".into())
+            } else {
+                cmd_clipboard_image(&rest[0])
+            }
+        }
+        "image-editor" => {
+            if rest.is_empty() {
+                Err("image-editor requires <path>".into())
+            } else {
+                cmd_image_editor(&rest[0])
             }
         }
         "compress" => {

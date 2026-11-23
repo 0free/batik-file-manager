@@ -948,7 +948,10 @@ QtObject {
     }
 
     function flush() {
-        if (!loaded)
+        // The settings are only written when they could be read. A program
+        // that starts without them would write the defaults over the values
+        // of the user.
+        if (!loaded || !settingsReadable)
             return;
         Helper.exec(["config", "set", "settings", JSON.stringify(snapshot())]);
     }
@@ -1235,14 +1238,39 @@ QtObject {
     }
 
     function load() {
+        loadAttempts = loadAttempts + 1;
         Helper.exec(["config", "get", "settings"], function (res) {
             if (res && res.ok && res.value) {
                 apply(res.value);
+                settingsReadable = true;
+                loaded = true;
+                cfg.settingsLoaded();
+                loadFolderSettings();
+                return;
             }
+            // The settings could not be read yet, the helper may still be
+            // starting. They are read again a few times; until they are
+            // there, nothing is written, so that the values of the user are
+            // not replaced by the defaults.
+            if (loadAttempts < 6) {
+                loadTimer.restart();
+                return;
+            }
+            console.warn("batik: the settings could not be read, they are not written");
             loaded = true;
-            cfg.settingsLoaded();
             loadFolderSettings();
         });
+    }
+
+    // How many times the settings were read. The reading is done again
+    // after a short while when it did not work.
+    property int loadAttempts: 0
+    // True when the settings could be read. They are only written when this
+    // is true.
+    property bool settingsReadable: false
+    property Timer loadTimer: Timer {
+        interval: 400
+        onTriggered: cfg.load()
     }
 
     // Read the view settings of the folders from their own file. The ones

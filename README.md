@@ -102,6 +102,10 @@ binary.
   the whole view or in a window of their own. The border between the picture
   and the strip of the small pictures below it can be taken with the mouse:
   the strip becomes shorter and the picture grows, or the other way round.
+  A right click on a picture, or on a small picture in the strip, opens the
+  menu of the picture: open it, edit it, copy the picture itself to the
+  clipboard, copy its path, open it with another program, rename it, copy it
+  to another folder, move it, throw it away or delete it for good.
 * **The video player** – the size of the frame of the video is changed with one
   button: the frame is shown as it is (a pixel of the video is a pixel of the
   screen), twice as big, fitted into the window, or the window takes the whole
@@ -215,6 +219,10 @@ The entry must run `start`, and `start` must be executable.
 The settings are kept in `~/.config/batik/settings.json`. The previous
 version is kept beside it as `settings.json.bak`, and is used when the
 settings file is ever missing or cut short.
+
+The settings are only written when they could be read. A program that
+starts before the helper is ready keeps its values to itself rather than
+writing the defaults over the ones of the user.
 
 Only one copy of Batik runs at a time. Starting it again while it is open
 does nothing, so a second copy cannot write the settings it has over the

@@ -20,6 +20,11 @@ Item {
     // Type-ahead buffer: typing characters jumps to matching file/folder names.
     property string typeBuffer: ""
 
+    // The dialogs and the note of the window that holds the area. The photo
+    // viewer needs them for its own menu.
+    property var dialogsHost: null
+    property var toastHost: null
+
     // The tree is shown on the left of the views.
     readonly property bool treeShown: Config.showTree
     // The photo viewer takes the place of the files when it stands over the
@@ -384,6 +389,8 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: area.photoFullShown
         z: 45
+        dialogsHost: area.dialogsHost
+        toastHost: area.toastHost
     }
 
     // Empty folder state -------------------------------------------------------

@@ -21,6 +21,20 @@ Rectangle {
     // far too much memory otherwise.
     readonly property int decodeSize: 2560
 
+    // The dialogs of the window that holds the viewer. They are needed for
+    // the questions of the menu, the renaming for example.
+    property var dialogsHost: null
+    // The note that tells what has happened. When the window has none, the
+    // viewer keeps one of its own.
+    property var toastHost: null
+
+    // The menu of a picture: the items it holds, the picture they work on
+    // and the place of the mouse when it was opened.
+    property var menuItems: []
+    property var menuEntry: null
+    property bool menuOpen: false
+    property point menuPoint: Qt.point(0, 0)
+
     // The name of the image and its place in the list.
     readonly property string position: Photos.count > 0 && Photos.index >= 0
         ? (Photos.index + 1) + " / " + Photos.count : ""
@@ -79,6 +93,101 @@ Rectangle {
             return true;
         }
         return false;
+    }
+
+    // The menu of a picture ---------------------------------------------------
+    // The menu is made when it is opened, so that it holds only the things
+    // that can be done with the picture that was clicked on.
+    function openMenu(entry, point) {
+        if (!entry)
+            return;
+        var items = [];
+        items.push({ "id": "open", "label": I18n.t("menu.open"), "icon": "external" });
+        items.push({ "id": "editimage", "label": I18n.t("photos.editImage"), "icon": "pencil" });
+        items.push({ "id": "copyimage", "label": I18n.t("photos.copyImage"), "icon": "copy" });
+        items.push({ "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" });
+        // The things that ask a question need the dialogs of the window.
+        if (dialogsHost) {
+            items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
+            items.push({ "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" });
+            items.push({ "id": "copyto", "label": I18n.t("menu.copyTo"), "icon": "copy" });
+            items.push({ "id": "moveto", "label": I18n.t("menu.moveTo"), "icon": "move" });
+            items.push({ "id": "delete", "label": I18n.t("menu.deletePermanently"), "icon": "trash" });
+        }
+        items.push({ "id": "trash", "label": I18n.t("menu.trash"), "icon": "trash" });
+        menuItems = items;
+        menuEntry = entry;
+        menuPoint = point;
+        menuOpen = true;
+    }
+
+    function menuAction(id) {
+        var entry = menuEntry;
+        menuOpen = false;
+        if (!entry)
+            return;
+        if (id === "open")
+            Fs.openEntry(entry);
+        else if (id === "editimage")
+            editImage(entry);
+        else if (id === "copyimage")
+            copyImage(entry);
+        else if (id === "copypath")
+            copyPath(entry);
+        else if (id === "trash")
+            Fs.trashEntries([entry.path]);
+        else if (!dialogsHost)
+            return;
+        else if (id === "openwith")
+            dialogsHost.showOpenWith(entry);
+        else if (id === "rename")
+            dialogsHost.showRename(entry);
+        else if (id === "copyto")
+            dialogsHost.showCopy([entry.path]);
+        else if (id === "moveto")
+            dialogsHost.showMove([entry.path]);
+        else if (id === "delete")
+            dialogsHost.showDelete([entry.path]);
+    }
+
+    // The picture is opened in a program that can change it.
+    function editImage(entry) {
+        Helper.exec(["image-editor", entry.path], function (res) {
+            if (res && res.ok)
+                note(I18n.t("photos.imageOpened"), false);
+            else
+                note(I18n.t("photos.noEditor"), true);
+        });
+    }
+
+    // The picture itself is put on the clipboard of the desktop, so that it
+    // can be pasted into a text or into a chat.
+    function copyImage(entry) {
+        Helper.exec(["clipboard-image", entry.path], function (res) {
+            if (res && res.ok)
+                note(I18n.t("photos.pictureCopied"), false);
+            else
+                note(I18n.t("photos.pictureCopyFailed"), true);
+        });
+    }
+
+    // The place of the picture is put on the clipboard.
+    function copyPath(entry) {
+        Helper.exec(["clipboard", entry.path], function (res) {
+            if (res && res.ok)
+                note(I18n.t("menu.copiedPath"), false);
+            else
+                note(I18n.t("menu.copyFailed"), true);
+        });
+    }
+
+    // A short note tells what has happened. The window has one of its own,
+    // the viewer keeps one for itself when it does not.
+    function note(text, error) {
+        if (toastHost && toastHost.show)
+            toastHost.show(text, error === true);
+        else
+            ownToast.show(text, error === true);
     }
 
     // A new image is shown: the image is shown from the beginning again.
@@ -257,6 +366,27 @@ Rectangle {
         }
     }
 
+    // The right button opens the menu of the picture.
+    MouseArea {
+        id: imageMenuMouse
+        anchors.top: imageArea.top
+        anchors.left: imageArea.left
+        anchors.right: imageArea.right
+        anchors.bottom: imageArea.bottom
+        z: 4
+        // While the menu is open a click on the picture closes it. Later the
+        // button is left alone, so that the picture can be dragged.
+        acceptedButtons: viewer.menuOpen
+            ? (Qt.LeftButton | Qt.RightButton) : Qt.RightButton
+        onClicked: (m) => {
+            if (m.button === Qt.RightButton)
+                viewer.openMenu(Photos.entry,
+                    imageMenuMouse.mapToItem(viewer, m.x, m.y));
+            else
+                viewer.menuOpen = false;
+        }
+    }
+
     // A picture that cannot be read says so, instead of leaving an empty
     // place behind.
     Text {
@@ -389,9 +519,16 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: thumbMouse
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Photos.goTo(thumb.index)
+                    onClicked: (m) => {
+                        Photos.goTo(thumb.index);
+                        // The right button opens the menu of that picture.
+                        if (m.button === Qt.RightButton)
+                            viewer.openMenu(thumb.modelData,
+                                thumbMouse.mapToItem(viewer, m.x, m.y));
+                    }
                 }
             }
         }
@@ -438,5 +575,87 @@ Rectangle {
                 viewer.setStripHeight(stripHandle.startHeight + delta);
             }
         }
+    }
+
+    // The menu of the picture ------------------------------------------------
+    Rectangle {
+        id: photoMenu
+        visible: viewer.menuOpen && viewer.menuItems.length > 0
+        z: 800
+        width: 220
+        height: photoMenuColumn.implicitHeight + 10
+        radius: Theme.radiusSmall
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+        // The menu stands where the mouse was, but it never leaves the
+        // viewer.
+        x: {
+            var place = I18n.rtl
+                ? viewer.menuPoint.x - width : viewer.menuPoint.x;
+            return Math.max(0, Math.min(viewer.width - width, place));
+        }
+        y: Math.max(0, Math.min(viewer.height - height, viewer.menuPoint.y))
+
+        Column {
+            id: photoMenuColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 5
+            spacing: 1
+
+            Repeater {
+                model: viewer.menuItems
+
+                delegate: Rectangle {
+                    required property var modelData
+                    width: photoMenuColumn.width
+                    height: 30
+                    radius: Theme.radiusSmall
+                    color: itemMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                    Icon {
+                        id: photoMenuIcon
+                        anchors.left: I18n.rtl ? undefined : parent.left
+                        anchors.right: I18n.rtl ? parent.right : undefined
+                        anchors.leftMargin: I18n.rtl ? 0 : 8
+                        anchors.rightMargin: I18n.rtl ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        iconSize: 16
+                        source: Icons.file(modelData.icon)
+                    }
+
+                    Text {
+                        anchors.left: I18n.rtl ? undefined : photoMenuIcon.right
+                        anchors.right: I18n.rtl ? photoMenuIcon.left : parent.right
+                        anchors.leftMargin: I18n.rtl ? 0 : 8
+                        anchors.rightMargin: I18n.rtl ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: modelData.id === "delete" ? Theme.danger : Theme.text
+                        font.pixelSize: Theme.fontSize
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        id: itemMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: viewer.menuAction(modelData.id)
+                    }
+                }
+            }
+        }
+    }
+
+    // The note of the viewer. The window has one of its own, this one is
+    // only used when it does not.
+    Toast {
+        id: ownToast
     }
 }

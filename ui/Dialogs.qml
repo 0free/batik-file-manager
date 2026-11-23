@@ -815,6 +815,45 @@ Item {
         close();
     }
 
+    // The questions the windows ask -------------------------------------------
+    // The windows use these, so that the dialogs can live in more than one
+    // window, the window of the photo viewer for example.
+
+    // The name of a file is asked for.
+    function showRename(entry) {
+        if (!entry)
+            return;
+        target = entry;
+        inputValue = entry.name;
+        type = "rename";
+    }
+
+    // The place the files are moved to is asked for.
+    function showMove(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        transferPaths = paths.slice();
+        inputValue = Fs.path;
+        type = "move";
+    }
+
+    // The place the files are copied to is asked for.
+    function showCopy(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        transferPaths = paths.slice();
+        inputValue = Fs.path;
+        type = "copy";
+    }
+
+    // The question whether the files are to be thrown away is asked.
+    function showDelete(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        deletePaths = paths.slice();
+        type = "delete";
+    }
+
     function showOverwrite(operation, paths, destination, conflicts) {
         overwriteOperation = operation;
         overwritePaths = paths;

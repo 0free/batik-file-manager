@@ -38,10 +38,28 @@ ShellRoot {
         Component.onCompleted: {
             photoWindow.visible = Config.photoViewerMode === "window"
                 && Photos.current.length > 0;
+            // The questions of the picture window are asked in it.
+            main.photoDialogs = photoDialogs;
         }
 
         PhotoViewer {
             anchors.fill: parent
+            dialogsHost: photoDialogs
+            toastHost: toast
+        }
+
+        // The window has a toast of its own, the one of the main window is
+        // not there.
+        Toast {
+            id: toast
+        }
+
+        // The questions of the picture window: a new name, a new place, a
+        // program that opens the picture.
+        Dialogs {
+            id: photoDialogs
+            anchors.fill: parent
+            z: 800
         }
     }
 

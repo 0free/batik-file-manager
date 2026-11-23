@@ -582,6 +582,15 @@ pub fn run_exec(template: &str, paths: &[String]) -> Result<(), String> {
 /// The list of the applications of the session. When a path is given, the
 /// applications that can open it come first and the default of its kind is
 /// named.
+/// The applications that can open a kind of file. The names are in order, so
+/// that the same program is always the first one that is offered.
+pub fn apps_for_mime(mime: &str) -> Vec<AppEntry> {
+    let mut apps = collect_apps();
+    apps.retain(|app| app_matches_mime(app, mime));
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps
+}
+
 pub fn cmd_apps(path: Option<&str>) -> Result<String, String> {
     let mut apps = collect_apps();
     let (ext, mime) = match path {

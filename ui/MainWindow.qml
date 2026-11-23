@@ -15,6 +15,9 @@ FloatingWindow {
     title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
+    // The dialogs of the window of the photo viewer. A question that comes
+    // from there is asked in that window and not in this one.
+    property var photoDialogs: null
     // The entry under the mouse. Its information is shown when the mouse has
     // rested a moment on it.
     property var hoverEntry: null
@@ -163,11 +166,7 @@ FloatingWindow {
     }
 
     function showRename(entry) {
-        if (!entry)
-            return;
-        dialogs.target = entry;
-        dialogs.inputValue = entry.name;
-        dialogs.type = "rename";
+        dialogs.showRename(entry);
     }
 
     // The paths the menu of an entry works on. A folder of the tree is not
@@ -188,26 +187,21 @@ FloatingWindow {
         var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
         if (list.length === 0)
             return;
-        dialogs.deletePaths = list;
-        dialogs.type = "delete";
+        dialogs.showDelete(list);
     }
 
     function showMove(paths) {
         var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
         if (list.length === 0)
             return;
-        dialogs.transferPaths = list;
-        dialogs.inputValue = Fs.path;
-        dialogs.type = "move";
+        dialogs.showMove(list);
     }
 
     function showCopy(paths) {
         var list = (paths && paths.length > 0) ? paths.slice() : Fs.selected.slice();
         if (list.length === 0)
             return;
-        dialogs.transferPaths = list;
-        dialogs.inputValue = Fs.path;
-        dialogs.type = "copy";
+        dialogs.showCopy(list);
     }
 
     function showAbout() {
@@ -730,6 +724,8 @@ FloatingWindow {
                 Layout.leftMargin: Theme.spacing
                 Layout.rightMargin: Theme.spacing
                 Layout.bottomMargin: Theme.spacing
+                dialogsHost: dialogs
+                toastHost: toast
                 onContextMenuRequested: (entry, point) => {
                     contextEntry = entry;
                     window.openContextMenu(contextMenuModel(), point);
@@ -752,6 +748,8 @@ FloatingWindow {
                 Layout.maximumWidth: 1200
                 Layout.fillHeight: true
                 visible: Config.photoViewerMode === "panel" && Photos.current.length > 0
+                dialogsHost: dialogs
+                toastHost: toast
             }
 
             // Toolbar on the right side of the folders/files view window.
@@ -1202,7 +1200,12 @@ FloatingWindow {
     Connections {
         target: Fs
         function onOverwriteConfirmationRequested(operation, paths, destination, conflicts) {
-            dialogs.showOverwrite(operation, paths, destination, conflicts);
+            // The question is asked in the window the work comes from.
+            var host = (window.photoDialogs
+                && (window.photoDialogs.active
+                    || Config.photoViewerMode === "window"))
+                ? window.photoDialogs : dialogs;
+            host.showOverwrite(operation, paths, destination, conflicts);
         }
         function onPathChanged() {
             Config.updateTab(Config.activeTabIndex, Fs.path, undefined);
