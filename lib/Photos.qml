@@ -40,6 +40,15 @@ QtObject {
 
     readonly property var entry: index >= 0 ? images[index] : null
 
+    // The place of the shown picture in the list of the pictures. It is
+    // kept when the picture is gone, so that the picture that takes its
+    // place can be shown.
+    property int lastIndex: 0
+    onIndexChanged: {
+        if (index >= 0)
+            lastIndex = index;
+    }
+
     // The name of the shown image.
     readonly property string title: {
         if (entry)
@@ -137,6 +146,39 @@ QtObject {
             Config.photoViewerMode = "view";
         else
             Config.photoViewerMode = "off";
+    }
+
+    // The picture that was shown is gone: it was thrown away, deleted or
+    // moved somewhere else. The picture that stands at its place now is
+    // shown, so that the viewer keeps going instead of going blank.
+    function followTheList() {
+        if (photos.current.length === 0)
+            return;
+        // The picture is still in the folder, a filter only hides it.
+        var entries = Fs.entries;
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].path === photos.current)
+                return;
+        }
+        var list = photos.images;
+        if (list.length === 0) {
+            photos.current = "";
+            return;
+        }
+        // The picture that now stands at the place of the one that is gone
+        // is shown: the next one, or the one before it when the last one of
+        // the list was the one that was thrown away.
+        var at = Math.max(0, Math.min(photos.lastIndex, list.length - 1));
+        photos.current = list[at].path;
+    }
+
+    // The list of the folder has changed: the picture that was shown may be
+    // gone, the next picture takes its place.
+    property var listWatcher: Connections {
+        target: Fs
+        function onVisibleChanged() {
+            photos.followTheList();
+        }
     }
 
     // The folder that is shown has changed: the image that was shown may be

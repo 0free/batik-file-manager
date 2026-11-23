@@ -106,6 +106,8 @@ binary.
   menu of the picture: open it, edit it, copy the picture itself to the
   clipboard, copy its path, open it with another program, rename it, copy it
   to another folder, move it, throw it away or delete it for good.
+  When the picture that is shown is thrown away, deleted or moved away, the
+  next picture is shown in its place.
 * **The video player** – the size of the frame of the video is changed with one
   button: the frame is shown as it is (a pixel of the video is a pixel of the
   screen), twice as big, fitted into the window, or the window takes the whole
