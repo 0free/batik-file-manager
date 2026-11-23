@@ -210,6 +210,11 @@ cd ~/file-manager/helper && cargo build --release
 
 A desktop entry is provided in `batik.desktop`; copy it to
 `~/.local/share/applications/` and adjust the path if you move the app.
+The entry must run `start`, and `start` must be executable.
+
+Only one copy of Batik runs at a time. Starting it again while it is open
+does nothing, so a second copy cannot write the settings it has over the
+settings of the copy you are using.
 
 ## Layout
 

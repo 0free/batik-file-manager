@@ -8,12 +8,15 @@ QtObject {
     id: cfg
 
     // ---------------------------------------------------------- appearance
-    property int fontSize: 13
-    property int compactFontSize: 13
-    property int gridFontSize: 13
-    property int listFontSize: 13
-    property int detailsFontSize: 13
-    property int editorFontSize: 13
+    // These are the values a setting has before the user has chosen one.
+    // A value that is in the settings file always wins over the default;
+    // the defaults are never written over a value the user has chosen.
+    property int fontSize: 16
+    property int compactFontSize: 16
+    property int gridFontSize: 16
+    property int listFontSize: 16
+    property int detailsFontSize: 16
+    property int editorFontSize: 16
     property int iconSize: 28
     property int toolbarIconSize: 32
     // The size of the marks of the files in the list and in the compact
@@ -475,7 +478,7 @@ QtObject {
     // Text and icon size of each folder row in the tree.
     property int treeTextSize: 16
     property int treeIconSize: 18
-    property int treeArrowSize: 24
+    property int treeArrowSize: 18
     property int treeIndentSize: 8
 
     // How the list, grid, compact and details views are arranged: the columns
