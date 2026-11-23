@@ -2223,15 +2223,27 @@ fn folders_path() -> PathBuf {
 }
 
 fn read_config() -> J {
-    let path = config_path();
-    match fs::read_to_string(&path) {
-        Ok(text) => json_parse(&text).unwrap_or(J::Obj(Vec::new())),
-        Err(_) => J::Obj(Vec::new()),
+    read_config_from(&config_path())
+}
+
+/// Read the settings. A file that cannot be read or is cut short is not
+/// thrown away: the copy of the last good settings is used instead.
+fn read_config_from(path: &Path) -> J {
+    fn read_one(path: &Path) -> Option<J> {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| json_parse(&text))
     }
+    read_one(path)
+        .or_else(|| read_one(&path.with_extension("json.bak")))
+        .unwrap_or(J::Obj(Vec::new()))
 }
 
 fn write_config(value: &J) -> Result<(), String> {
-    let path = config_path();
+    write_config_to(&config_path(), value)
+}
+
+fn write_config_to(path: &Path, value: &J) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
@@ -2241,7 +2253,12 @@ fn write_config(value: &J) -> Result<(), String> {
         .map_err(|e| format!("{}: {}", tmp.display(), e))?;
     file.sync_all().ok();
     drop(file);
-    fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    // The settings that are there now are kept as a copy before the new
+    // ones replace them, so that one bad write can be undone.
+    if path.exists() {
+        let _ = fs::copy(path, path.with_extension("json.bak"));
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))?;
     Ok(())
 }
 
@@ -3348,6 +3365,29 @@ mod tests {
         assert!(value.render().contains("/home/linux"));
         // Nothing is written beside it.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_previous_settings_are_kept_and_used_when_the_file_is_cut() {
+        let dir = std::env::temp_dir().join("batik-settings-backup-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let old = json_parse("{\"settings\":{\"fontSize\":15}}").unwrap();
+        let new = json_parse("{\"settings\":{\"fontSize\":16}}").unwrap();
+        write_config_to(&file, &old).unwrap();
+        write_config_to(&file, &new).unwrap();
+        let backup = read_config_from(&file.with_extension("json.bak"));
+        assert!(backup.render().contains("\"fontSize\":15"));
+        // A file that was cut short is read from the copy.
+        fs::write(&file, "{\"settings\":{\"font").unwrap();
+        let value = read_config_from(&file);
+        assert!(value.render().contains("\"fontSize\":15"));
+        // A file that is gone is read from the copy as well.
+        fs::remove_file(&file).unwrap();
+        let value = read_config_from(&file);
+        assert!(value.render().contains("\"fontSize\":15"));
         let _ = fs::remove_dir_all(&dir);
     }
 
