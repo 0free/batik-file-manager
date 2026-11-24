@@ -149,9 +149,9 @@ binary.
   folder of their own.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
-  default. Under *Other* stand the sorts by the creation time, the place, the
-  dimensions, the width, the height, the bit rate, the duration and the
-  permissions.
+  default. Under *Other* stand the sorts by the frame height, the frame width,
+  the bit rate, the dimensions, the duration, the creation time, the place and
+  the permissions. The sort button of the strip opens the same list.
 * **Per folder view settings** – the view mode, the tree of the folders and
   the sort order are remembered for every folder that differs from the
   default; folders that match the default are not stored at all.

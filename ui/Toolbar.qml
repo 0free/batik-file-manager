@@ -313,6 +313,22 @@ Item {
         popup.y = p.y + anchor.height + 4;
     }
 
+    function placeOtherMenu() {
+        if (!bar.overlay || !bar.overlay.width)
+            return;
+        var p = otherRow.mapToItem(bar.overlay, 0, 0);
+        var gap = 4;
+        var rightX = p.x + sortMenu.width + gap;
+        var leftX = p.x - sortOtherMenu.width - gap;
+        var rightFits = rightX + sortOtherMenu.width <= bar.overlay.width - 4;
+        var leftFits = leftX >= 4;
+        var useRight = I18n.rtl ? (!leftFits && rightFits) : (rightFits || !leftFits);
+        sortOtherMenu.x = Math.max(4, Math.min(bar.overlay.width - sortOtherMenu.width - 4,
+                                       useRight ? rightX : leftX));
+        sortOtherMenu.y = Math.max(4, Math.min(bar.overlay.height - sortOtherMenu.height - 4,
+                                       p.y - popupPadding));
+    }
+
     function openSortMenu() {
         closeAddMenu();
         if (Config.toolbarHidden.indexOf("sort") !== -1)
@@ -329,6 +345,7 @@ Item {
 
     function closeSortMenu() {
         sortMenu.open = false;
+        sortMenu.otherOpen = false;
     }
 
     function openAddMenu() {
@@ -611,6 +628,27 @@ Item {
         return w + popupPadding * 2;
     }
 
+    // The sorts that do not stand in the menu itself. They are gathered in
+    // the submenu behind Other.
+    readonly property var otherSortItems: [
+        { "id": "height", "label": I18n.t("sort.frameHeight") },
+        { "id": "width", "label": I18n.t("sort.frameWidth") },
+        { "id": "bitrate", "label": I18n.t("column.bitrate") },
+        { "id": "dimensions", "label": I18n.t("column.dimensions") },
+        { "id": "duration", "label": I18n.t("column.duration") },
+        { "id": "ctime", "label": I18n.t("column.created") },
+        { "id": "location", "label": I18n.t("column.location") },
+        { "id": "perms", "label": I18n.t("column.permissions") }
+    ]
+
+    readonly property int sortOtherMenuWidth: {
+        var w = sortMenuMetrics.advanceWidth(I18n.t("sort.other")) + 40;
+        otherSortItems.forEach(function (item) {
+            w = Math.max(w, sortMenuMetrics.advanceWidth(item.label) + 34);
+        });
+        return w + popupPadding * 2;
+    }
+
     FontMetrics {
         id: addMenuMetrics
         font.pixelSize: Theme.fontSize
@@ -627,6 +665,18 @@ Item {
         return w + popupPadding * 2;
     }
 
+    // The list of the other sorts closes when the mouse has left it for a
+    // moment. The pause lets the mouse reach the list from the button that
+    // opened it.
+    Timer {
+        id: otherCloseTimer
+        interval: 250
+        onTriggered: {
+            if (!otherMouse.containsMouse && !sortOtherMenu.hoverInside)
+                sortMenu.otherOpen = false;
+        }
+    }
+
     // Sort menu -------------------------------------------------------------
     Item {
         id: sortMenu
@@ -634,9 +684,18 @@ Item {
         property bool open: false
         property int selectionAtOpen: Fs.selectedCount
 
+        property bool otherOpen: false
+
         onOpenChanged: {
             if (open)
                 selectionAtOpen = Fs.selectedCount;
+            else
+                otherOpen = false;
+        }
+
+        onOtherOpenChanged: {
+            if (otherOpen)
+                Qt.callLater(bar.placeOtherMenu);
         }
 
         visible: open
@@ -741,6 +800,54 @@ Item {
             }
 
             Rectangle {
+                id: otherRow
+                width: sortMenuWidth - popupPadding * 2
+                height: 28
+                radius: Theme.radiusSmall
+                color: otherMouse.containsMouse || sortMenu.otherOpen
+                    ? Theme.surfaceHover : "transparent"
+
+                Text {
+                    anchors.left: I18n.rtl ? otherChevron.right : parent.left
+                    anchors.right: I18n.rtl ? parent.right : otherChevron.left
+                    anchors.leftMargin: I18n.rtl ? 4 : 8
+                    anchors.rightMargin: I18n.rtl ? 8 : 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.t("sort.other")
+                    color: bar.otherSortItems.some(function (item) {
+                        return item.id === Config.sortKey;
+                    }) ? Theme.accent : Theme.text
+                    font.pixelSize: Theme.fontSize
+                    elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Icon {
+                    id: otherChevron
+                    anchors.left: I18n.rtl ? parent.left : undefined
+                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.leftMargin: I18n.rtl ? 6 : 0
+                    anchors.rightMargin: I18n.rtl ? 0 : 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 14
+                    height: 14
+                    iconSize: 14
+                    source: Icons.file("chevright")
+                    mirrored: I18n.rtl
+                }
+
+                MouseArea {
+                    id: otherMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: sortMenu.otherOpen = true
+                    onExited: otherCloseTimer.restart()
+                    onClicked: sortMenu.otherOpen = true
+                }
+            }
+
+            Rectangle {
                 width: parent.width
                 height: 1
                 color: Theme.borderSoft
@@ -772,6 +879,103 @@ Item {
                     onClicked: {
                         Config.sortOrder = Config.sortOrder === "asc" ? "desc" : "asc";
                         Fs.applyFilter();
+                    }
+                }
+            }
+        }
+    }
+
+    // The sorts behind Other -------------------------------------------------
+    Item {
+        id: sortOtherMenu
+        parent: bar.overlay ? bar.overlay : bar
+        visible: sortMenu.open && sortMenu.otherOpen
+        // True while the mouse is over one of the sorts of the list.
+        property bool hoverInside: false
+        z: 801
+        width: sortOtherMenuWidth
+        height: otherColumn.implicitHeight + popupPadding * 2
+
+        Repeater {
+            model: 3
+            delegate: Rectangle {
+                required property int index
+                anchors.fill: parent
+                anchors.margins: -index
+                radius: Theme.radiusSmall + index
+                color: Qt.rgba(0, 0, 0, 0.09)
+                z: -1
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusSmall
+            color: Theme.surface
+            border.width: 1
+            border.color: Theme.border
+        }
+
+        Column {
+            id: otherColumn
+            anchors.left: I18n.rtl ? undefined : parent.left
+            anchors.right: I18n.rtl ? parent.right : undefined
+            anchors.top: parent.top
+            anchors.margins: popupPadding
+            spacing: 2
+            LayoutMirroring.enabled: I18n.rtl
+
+            Repeater {
+                model: bar.otherSortItems
+
+                delegate: Rectangle {
+                    required property var modelData
+                    width: sortOtherMenuWidth - popupPadding * 2
+                    height: 28
+                    radius: Theme.radiusSmall
+                    color: otherItemMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                    Icon {
+                        anchors.left: I18n.rtl ? undefined : parent.left
+                        anchors.right: I18n.rtl ? parent.right : undefined
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14
+                        height: 14
+                        iconSize: 14
+                        visible: Config.sortKey === modelData.id
+                        source: Icons.file("check")
+                    }
+
+                    Text {
+                        anchors.left: I18n.rtl ? undefined : parent.left
+                        anchors.right: I18n.rtl ? parent.right : undefined
+                        anchors.leftMargin: I18n.rtl ? 8 : 26
+                        anchors.rightMargin: I18n.rtl ? 26 : 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: Config.sortKey === modelData.id ? Theme.accent : Theme.text
+                        font.pixelSize: Theme.fontSize
+                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                        horizontalAlignment: I18n.alignment
+                    }
+
+                    MouseArea {
+                        id: otherItemMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onEntered: sortOtherMenu.hoverInside = true
+                        onExited: {
+                            sortOtherMenu.hoverInside = false;
+                            otherCloseTimer.restart();
+                        }
+                        onClicked: {
+                            Config.sortKey = modelData.id;
+                            Fs.applyFilter();
+                            bar.closeMenus();
+                        }
                     }
                 }
             }

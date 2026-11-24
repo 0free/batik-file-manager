@@ -315,6 +315,8 @@ QtObject {
         "settings.archiveIconSize": "Tamaño de los iconos del visor de archivos",
         "settings.generalSpacing": "General",
         "format.rar": "RAR",
+        "sort.frameWidth": "Ancho del fotograma",
+        "sort.frameHeight": "Alto del fotograma",
         "videos.broken": "El archivo de vídeo está incompleto o dañado. No contiene información de vídeo.",
         "videos.rotate": "Girar el vídeo",
         "videos.size": "El tamaño de la imagen",
