@@ -48,10 +48,24 @@ Item {
     // A row is at least as tall as the text that stands in it.
     readonly property int rowHeight: Math.max(22, Math.round((Theme.rowHeight - 6) * scale), mode.fontSize + 6) + gap
 
-    // Columns are filled from top to bottom, the next column starts when a
-    // column is full.
+    // The rows that fit in the view.
     // A little slack so the scroll bar cannot push a row into a new column.
-    readonly property int rowsPerColumn: Math.max(1, Math.floor((height - 10) / rowHeight))
+    readonly property int rowsInView: Math.max(1, Math.floor((height - 10) / rowHeight))
+
+    // The rows a column holds. When the columns stand one below the other,
+    // the entries are shared out among as many columns as the view holds,
+    // so that the room of the view is used and the rows stand in a straight
+    // line across the page. Every column then holds as many rows as the
+    // others.
+    readonly property int rowsPerColumn: {
+        if (!mode.stacked)
+            return mode.rowsInView;
+        var total = Fs.visible.length;
+        if (total <= 0)
+            return mode.rowsInView;
+        var columns = Math.max(1, Math.ceil(total / mode.rowsInView));
+        return Math.max(1, Math.ceil(total / columns));
+    }
 
     // The columns stand next to each other or one below the other.
     readonly property bool stacked: Config.compactScrollDirection === "vertical"
