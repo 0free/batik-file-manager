@@ -62,59 +62,6 @@ Item {
                 }
             }
 
-    // Progress dialog -----------------------------------------------------------------
-    Rectangle {
-        id: progressCard
-        z: 2
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 64, 420)
-        height: progressBody.implicitHeight + 40
-        radius: Theme.radiusLarge
-        color: Theme.surface
-        border.width: 1
-        border.color: Theme.border
-        visible: Fs.progressActive && Fs.progressInCard
-
-        Column {
-            id: progressBody
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 20
-            spacing: Config.dialogSpacing
-
-            Text {
-                text: Fs.progressOperation
-                color: Theme.text
-                font.pixelSize: Theme.fontSize + 3
-                font.bold: true
-                horizontalAlignment: I18n.alignment
-            }
-
-            Text {
-                width: parent.width
-                text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
-                color: Theme.textDim
-                font.pixelSize: Theme.fontSize
-                horizontalAlignment: I18n.alignment
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 8
-                radius: 4
-                color: Theme.borderSoft
-
-                Rectangle {
-                    width: parent.width * (Fs.progressTotal > 0 ? Fs.progressCurrent / Fs.progressTotal : 0)
-                    height: 8
-                    radius: 4
-                    color: Theme.accent
-                }
-            }
-        }
-    }
-
     // Scrim -----------------------------------------------------------------
     Rectangle {
         anchors.fill: parent
@@ -765,18 +712,15 @@ Item {
             }
             break;
         case "compress":
-            dialogs.acceptCompress();
-            ok = false;
+            ok = dialogs.acceptCompress();
             break;
         case "extract-to":
             if (value.length > 0) {
                 Fs.progressOperation = I18n.t("progress.extracting");
                 Fs.progressCurrent = 0;
                 Fs.progressTotal = 1;
-                Fs.progressInCard = true;
                 Fs.progressActive = true;
                 Helper.exec(["extract-to", extractSource, value], function (res) {
-                    Fs.progressInCard = false;
                     Fs.progressActive = false;
                     if (res && res.ok) {
                         toast.show(I18n.t("menu.extracted"));
@@ -786,8 +730,10 @@ Item {
                                    + (res && res.error ? res.error : "unknown error"));
                     }
                 });
+            } else {
+                // Without a place nothing is unpacked, the dialog stays.
+                ok = false;
             }
-            ok = false;
             break;
         }
         // A name that was refused keeps the dialog open, the text of the
@@ -954,15 +900,17 @@ Item {
         return name.length > 0 ? name : "archive";
     }
 
+    // The files are packed. It says whether the work has begun: a name that
+    // was refused keeps the dialog open.
     function acceptCompress() {
         var name = compressNameInput.text.trim();
         if (name.length === 0) {
             nameError = I18n.t("dialog.badName");
-            return;
+            return false;
         }
         if (name.indexOf("/") !== -1) {
             nameError = I18n.t("dialog.badName");
-            return;
+            return false;
         }
         var loc = compressLocation.length > 0 ? compressLocation : Fs.path;
         var targetPath = Fs.joinPath(loc, name);
@@ -982,15 +930,13 @@ Item {
         var sources = compressSources ? compressSources.slice() : [];
         if (sources.length === 0) {
             nameError = I18n.t("dialog.badName");
-            return;
+            return false;
         }
         Fs.progressOperation = I18n.t("progress.compressing");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
-        Fs.progressInCard = true;
         Fs.progressActive = true;
         Helper.exec(["compress", compressFormat, targetPath].concat(sources), function (res) {
-            Fs.progressInCard = false;
             Fs.progressActive = false;
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));
@@ -1000,6 +946,7 @@ Item {
             }
             close();
         });
+        return true;
     }
 
     function showCompress(entry) {

@@ -1,35 +1,54 @@
 import QtQuick
+import QtQuick.Layouts
 import "../lib"
 
-// The bar that stands above the status bar while files are copied, moved or
-// deleted. It tells what is done and how much of it is done.
+// The bar that stands above the status bar while files are copied, moved,
+// deleted, compressed or unpacked. It tells what is done and how much of it
+// is done.
 Rectangle {
     id: bar
 
     color: Theme.bgAlt
 
-    // The room the bar takes.
-    implicitHeight: 26
+    // The room the bar takes. The bar is as high as the words that stand in
+    // it, so that a big font is not cut off.
+    implicitHeight: Math.max(26, row.implicitHeight + Theme.spacingSmall * 2)
 
-    // The name of the work.
-    Text {
-        id: label
+    // The words of the bar: the name of the work and the number of the
+    // files that are done.
+    RowLayout {
+        id: row
+
         anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: Theme.spacing
-        text: Fs.progressOperation
-        color: Theme.textDim
-        font.pixelSize: Theme.fontSizeSmall
-    }
-
-    // The number of the files that are done.
-    Text {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
+        anchors.leftMargin: Theme.spacing
         anchors.rightMargin: Theme.spacing
-        text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
-        color: Theme.textDim
-        font.pixelSize: Theme.fontSizeSmall
+        spacing: Theme.spacing
+        // In a right to left language the name of the work stands on the
+        // right, the number on the left.
+        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+        // The name of the work.
+        Text {
+            id: label
+
+            Layout.fillWidth: true
+            text: Fs.progressOperation
+            color: Theme.textDim
+            font.pixelSize: Theme.fontSizeSmall
+            horizontalAlignment: I18n.alignment
+            elide: Text.ElideRight
+        }
+
+        // The number of the files that are done.
+        Text {
+            id: count
+
+            text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
+            color: Theme.textDim
+            font.pixelSize: Theme.fontSizeSmall
+        }
     }
 
     // The line that grows with the work.

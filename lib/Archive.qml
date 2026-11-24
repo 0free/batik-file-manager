@@ -166,10 +166,8 @@ QtObject {
         Fs.progressOperation = I18n.t("progress.extracting");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
-        Fs.progressInCard = true;
         Fs.progressActive = true;
         Helper.exec(["extract-to-folder", source], function (res) {
-            Fs.progressInCard = false;
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
@@ -194,10 +192,8 @@ QtObject {
         Fs.progressOperation = I18n.t("progress.extracting");
         Fs.progressCurrent = 0;
         Fs.progressTotal = names.length;
-        Fs.progressInCard = true;
         Fs.progressActive = true;
         Helper.exec(args, function (res) {
-            Fs.progressInCard = false;
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {

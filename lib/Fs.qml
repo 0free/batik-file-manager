@@ -80,14 +80,12 @@ QtObject {
     // action.
     property var clipboard: []
     property string clipboardMode: "copy"
-    // Progress of a running batch operation (copy, move, delete, trash).
+    // Progress of a running batch operation (copy, move, delete, trash,
+    // compress, unpack). The bar above the status bar shows it.
     property bool progressActive: false
     property int progressCurrent: 0
     property int progressTotal: 0
     property string progressOperation: ""
-    // True while a work that has a card of its own is done. The card stands
-    // in the middle of the window, the bar under it is for the other works.
-    property bool progressInCard: false
 
     property Timer directoryWatch: Timer {
         interval: 2000

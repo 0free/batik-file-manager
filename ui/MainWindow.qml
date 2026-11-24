@@ -423,10 +423,8 @@ FloatingWindow {
             Fs.progressOperation = I18n.t("progress.extracting");
             Fs.progressCurrent = 0;
             Fs.progressTotal = 1;
-            Fs.progressInCard = true;
             Fs.progressActive = true;
             Helper.exec(["extract-here", contextEntry.path], function (res) {
-                Fs.progressInCard = false;
                 Fs.progressActive = false;
                 if (res && res.ok) {
                     toast.show(I18n.t("menu.extracted"));
@@ -806,7 +804,7 @@ FloatingWindow {
         // The bar that shows the progress of a work above the status bar.
         TransferBar {
             Layout.fillWidth: true
-            visible: Fs.progressActive && !Fs.progressInCard
+            visible: Fs.progressActive
         }
 
         StatusBar {

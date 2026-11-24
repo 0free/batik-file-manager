@@ -163,7 +163,7 @@ Rectangle {
         id: view
 
         anchors.top: head.bottom
-        anchors.bottom: status.top
+        anchors.bottom: transferBar.top
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
@@ -265,6 +265,17 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
     }
 
+    // The bar that shows the progress of a work above the state bar.
+    TransferBar {
+        id: transferBar
+        anchors.bottom: status.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: Fs.progressActive
+        // The bar takes no room when there is no work.
+        height: visible ? implicitHeight : 0
+    }
+
     // The state bar ------------------------------------------------------------
     Rectangle {
         id: status
@@ -323,6 +334,21 @@ Rectangle {
                 font.family: Theme.monoFamily
                 Layout.alignment: Qt.AlignVCenter
             }
+        }
+    }
+
+    // The note that tells what has happened.
+    Toast {
+        id: toast
+    }
+
+    Connections {
+        target: Fs
+        function onNotice(text) {
+            toast.show(text, false);
+        }
+        function onError(text) {
+            toast.show(text, true);
         }
     }
 }

@@ -114,8 +114,10 @@ binary.
   screen. The window takes the size of the frame with a small border around it
   and never grows beyond the screen.
 * **Status bar** – show or hide the item count at the bottom of the view.
-* **Progress bar** – while files are copied, moved or deleted, a bar above
-  the status bar shows how far the work has come.
+* **Progress bar** – while files are copied, moved or deleted, and while
+  archives are packed or unpacked, a bar above the status bar shows how far
+  the work has come. The bar is as high as the words that stand in it, so
+  that a big font is not cut off.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
   used instead of one of the nine colours, and the icon theme of the desktop
