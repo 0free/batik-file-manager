@@ -18,6 +18,9 @@ FloatingWindow {
     // The dialogs of the window of the photo viewer. A question that comes
     // from there is asked in that window and not in this one.
     property var photoDialogs: null
+    // The picture whose menu is open. The menu is drawn by this window, so
+    // that it lies above the menu of the files.
+    property var photoMenuTarget: null
     // The entry under the mouse. Its information is shown when the mouse has
     // rested a moment on it.
     property var hoverEntry: null
@@ -529,6 +532,9 @@ FloatingWindow {
 
     // Open a context menu at the given place of the window.
     function openContextMenu(items, point) {
+        // The menu of a picture goes away, the two of them would lie over
+        // one another.
+        closePhotoMenu();
         // An open window of toolbar icons goes away when a menu opens, the
         // two of them would lie over one another.
         titleBar.closeMenus();
@@ -599,6 +605,27 @@ FloatingWindow {
     function closeContextMenus() {
         contextMenu.visible = false;
         closeSubMenu();
+        closePhotoMenu();
+    }
+
+    // The menu of a picture is drawn by this window: the menu of the files
+    // belongs to the window and lies above everything the window shows.
+    function showPhotoMenu(items, entry, point, viewer) {
+        // The menu of the files goes away, also the one that is about to
+        // open.
+        menuShowTimer.stop();
+        contextMenu.visible = false;
+        closeSubMenu();
+        window.photoMenuTarget = viewer;
+        photoMenu.show(items, entry, point);
+    }
+
+    function closePhotoMenu() {
+        photoMenu.close();
+        var target = window.photoMenuTarget;
+        window.photoMenuTarget = null;
+        if (target && target.closeMenu)
+            target.closeMenu();
     }
 
     function editPeriod(scope, id) {
@@ -726,6 +753,7 @@ FloatingWindow {
                 Layout.bottomMargin: Theme.spacing
                 dialogsHost: dialogs
                 toastHost: toast
+                menuHost: window
                 onContextMenuRequested: (entry, point) => {
                     contextEntry = entry;
                     window.openContextMenu(contextMenuModel(), point);
@@ -750,6 +778,7 @@ FloatingWindow {
                 visible: Config.photoViewerMode === "panel" && Photos.current.length > 0
                 dialogsHost: dialogs
                 toastHost: toast
+                menuHost: window
             }
 
             // Toolbar on the right side of the folders/files view window.
@@ -818,10 +847,24 @@ FloatingWindow {
     // Context menu ----------------------------------------------------------
     MouseArea {
         anchors.fill: parent
-        visible: contextMenu.visible
+        visible: contextMenu.visible || photoMenu.open
         z: 690
         acceptedButtons: Qt.LeftButton
         onClicked: window.closeContextMenus()
+    }
+
+    // The menu of a picture. It lies above the menu of the files, so that a
+    // menu that is already open cannot hide it.
+    PhotoMenu {
+        id: photoMenu
+        anchors.fill: parent
+        z: 701
+        onChosen: (id) => {
+            var target = window.photoMenuTarget;
+            window.closePhotoMenu();
+            if (target)
+                target.menuAction(id);
+        }
     }
 
     Rectangle {

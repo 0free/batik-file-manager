@@ -24,6 +24,8 @@ Item {
     // viewer needs them for its own menu.
     property var dialogsHost: null
     property var toastHost: null
+    // The window that draws the menu of a picture.
+    property var menuHost: null
 
     // The tree is shown on the left of the views.
     readonly property bool treeShown: Config.showTree
@@ -391,6 +393,7 @@ Item {
         z: 45
         dialogsHost: area.dialogsHost
         toastHost: area.toastHost
+        menuHost: area.menuHost
     }
 
     // Empty folder state -------------------------------------------------------

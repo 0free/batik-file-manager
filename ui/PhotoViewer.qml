@@ -27,6 +27,11 @@ Rectangle {
     // The note that tells what has happened. When the window has none, the
     // viewer keeps one of its own.
     property var toastHost: null
+    // The window that draws the menu of the picture. The menu of the files
+    // belongs to the window and lies above everything the window shows, so
+    // the menu of the picture is drawn there too. When there is no window,
+    // the viewer draws the menu itself.
+    property var menuHost: null
 
     // The menu of a picture: the items it holds, the picture they work on
     // and the place of the mouse when it was opened.
@@ -119,11 +124,24 @@ Rectangle {
         menuEntry = entry;
         menuPoint = point;
         menuOpen = true;
+        // The menu is drawn by the window when it can, so that it lies above
+        // the menu of the files.
+        if (menuHost)
+            menuHost.showPhotoMenu(items, entry, viewer.mapToItem(null, point.x, point.y), viewer);
+        else
+            ownMenu.show(items, entry, point);
+    }
+
+    // The menu is closed.
+    function closeMenu() {
+        menuOpen = false;
+        ownMenu.close();
     }
 
     function menuAction(id) {
         var entry = menuEntry;
         menuOpen = false;
+        ownMenu.close();
         if (!entry)
             return;
         if (id === "open")
@@ -374,16 +392,13 @@ Rectangle {
         anchors.right: imageArea.right
         anchors.bottom: imageArea.bottom
         z: 4
-        // While the menu is open a click on the picture closes it. Later the
-        // button is left alone, so that the picture can be dragged.
-        acceptedButtons: viewer.menuOpen
-            ? (Qt.LeftButton | Qt.RightButton) : Qt.RightButton
+        // The picture can be dragged with the left button, so the mouse area
+        // takes only the right button. A click beside the menu closes it.
+        acceptedButtons: Qt.RightButton
         onClicked: (m) => {
             if (m.button === Qt.RightButton)
                 viewer.openMenu(Photos.entry,
                     imageMenuMouse.mapToItem(viewer, m.x, m.y));
-            else
-                viewer.menuOpen = false;
         }
     }
 
@@ -578,79 +593,22 @@ Rectangle {
     }
 
     // The menu of the picture ------------------------------------------------
-    Rectangle {
-        id: photoMenu
-        visible: viewer.menuOpen && viewer.menuItems.length > 0
+    // The window draws the menu when it can, so that it lies above the menu
+    // of the files. The viewer draws the menu itself when there is no window.
+    PhotoMenu {
+        id: ownMenu
+        anchors.fill: parent
         z: 800
-        width: 220
-        height: photoMenuColumn.implicitHeight + 10
-        radius: Theme.radiusSmall
-        color: Theme.surface
-        border.width: 1
-        border.color: Theme.border
-        // The menu stands where the mouse was, but it never leaves the
-        // viewer.
-        x: {
-            var place = I18n.rtl
-                ? viewer.menuPoint.x - width : viewer.menuPoint.x;
-            return Math.max(0, Math.min(viewer.width - width, place));
-        }
-        y: Math.max(0, Math.min(viewer.height - height, viewer.menuPoint.y))
+        onChosen: (id) => viewer.menuAction(id)
+    }
 
-        Column {
-            id: photoMenuColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 5
-            spacing: 1
-
-            Repeater {
-                model: viewer.menuItems
-
-                delegate: Rectangle {
-                    required property var modelData
-                    width: photoMenuColumn.width
-                    height: 30
-                    radius: Theme.radiusSmall
-                    color: itemMouse.containsMouse ? Theme.surfaceHover : "transparent"
-
-                    Icon {
-                        id: photoMenuIcon
-                        anchors.left: I18n.rtl ? undefined : parent.left
-                        anchors.right: I18n.rtl ? parent.right : undefined
-                        anchors.leftMargin: I18n.rtl ? 0 : 8
-                        anchors.rightMargin: I18n.rtl ? 8 : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        iconSize: 16
-                        source: Icons.file(modelData.icon)
-                    }
-
-                    Text {
-                        anchors.left: I18n.rtl ? undefined : photoMenuIcon.right
-                        anchors.right: I18n.rtl ? photoMenuIcon.left : parent.right
-                        anchors.leftMargin: I18n.rtl ? 0 : 8
-                        anchors.rightMargin: I18n.rtl ? 8 : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
-                        color: modelData.id === "delete" ? Theme.danger : Theme.text
-                        font.pixelSize: Theme.fontSize
-                        horizontalAlignment: I18n.alignment
-                        elide: Text.ElideRight
-                    }
-
-                    MouseArea {
-                        id: itemMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: viewer.menuAction(modelData.id)
-                    }
-                }
-            }
-        }
+    // A click beside the menu closes it.
+    MouseArea {
+        anchors.fill: parent
+        visible: ownMenu.open
+        z: 799
+        acceptedButtons: Qt.LeftButton
+        onClicked: viewer.closeMenu()
     }
 
     // The note of the viewer. The window has one of its own, this one is
