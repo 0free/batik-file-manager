@@ -13,7 +13,7 @@ QtObject {
     // The archive that is open.
     property string path: ""
     property string name: ""
-    // The kind of the archive: "zip", "tar", "7z" or "single".
+    // The kind of the archive: "zip", "tar", "7z", "rar" or "single".
     property string kind: ""
     property bool opened: false
     property bool busy: false

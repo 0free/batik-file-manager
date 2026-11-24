@@ -138,7 +138,9 @@ binary.
   file that cannot be unpacked does not offer them. *Extract to a new folder*
   makes a folder beside the archive that has the name of the archive and puts
   the files of the archive into it. Beside the zips, the tars and the 7z
-  archives, the rar archives are read as well.
+  archives, the rar archives are read as well. A rar archive can be made too,
+  when the `rar` program is installed; the other formats are made with the
+  tools the system already has.
 * **The viewer of the archives** – opening an archive shows what is in it, the
   files with their size and the date they were made, without unpacking it.
   The viewer can unpack the archive into a folder of its own as well. The
@@ -295,7 +297,7 @@ batik-helper move <src> <dst>
 batik-helper edit <path>         # $EDITOR, falls back to xdg-open
 batik-helper trash <path>        # XDG trash specification
 batik-helper delete <path>       # permanent
-batik-helper compress <path> <format> <dest>
+batik-helper compress <format> <dest> <path>...  # zip, tar, tar.gz, 7z, rar
 batik-helper extract-here <path>
 batik-helper extract-to <path> <dest>
 batik-helper extract-to-folder <path>   # a folder of its own beside it

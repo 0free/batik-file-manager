@@ -297,7 +297,8 @@ Item {
                             { "label": I18n.t("format.tarGz"), "value": "tar.gz" },
                             { "label": I18n.t("format.tarBz2"), "value": "tar.bz2" },
                             { "label": I18n.t("format.tarXz"), "value": "tar.xz" },
-                            { "label": I18n.t("format.sevenZip"), "value": "7z" }
+                            { "label": I18n.t("format.sevenZip"), "value": "7z" },
+                            { "label": I18n.t("format.rar"), "value": "rar" }
                         ]
                         currentValue: dialogs.compressFormat
                         onActivated: (v) => {
@@ -872,6 +873,7 @@ Item {
         if (format === "tar.bz2") return ".tar.bz2";
         if (format === "tar.xz") return ".tar.xz";
         if (format === "7z") return ".7z";
+        if (format === "rar") return ".rar";
         if (format === "tar") return ".tar";
         return ".zip";
     }
@@ -880,7 +882,7 @@ Item {
     // archive before the ending of the new kind is put on it.
     function archiveEndings() {
         return [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz",
-                ".zip", ".tar", ".7z"];
+                ".zip", ".tar", ".7z", ".rar"];
     }
 
     // The name of a file without the ending that tells what it is.

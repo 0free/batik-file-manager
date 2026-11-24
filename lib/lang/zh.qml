@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "图片查看器图标大小",
         "settings.archiveIconSize": "压缩文件查看器图标大小",
         "settings.generalSpacing": "常规",
+        "format.rar": "RAR",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

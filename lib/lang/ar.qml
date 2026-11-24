@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "حجم أيقونات عارض الصور",
         "settings.archiveIconSize": "حجم أيقونات عارض الأرشيف",
         "settings.generalSpacing": "عام",
+        "format.rar": "RAR",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

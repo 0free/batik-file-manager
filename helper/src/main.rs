@@ -1520,7 +1520,7 @@ fn group_by_parent(sources: &[(PathBuf, PathBuf, String)]) -> Vec<(PathBuf, Vec<
 }
 
 /// Pack the given files into an archive.
-/// Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z.
+/// Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z|rar.
 /// The files keep their names in the archive, not the whole path of the
 /// place where they live.
 fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, String> {
@@ -1529,7 +1529,7 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     }
     if !matches!(
         format,
-        "zip" | "tar" | "tar.gz" | "tar.bz2" | "tar.xz" | "7z"
+        "zip" | "tar" | "tar.gz" | "tar.bz2" | "tar.xz" | "7z" | "rar"
     ) {
         return Err(format!("unsupported format: {}", format));
     }
@@ -1566,6 +1566,14 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
             .join(&out)
     };
     let out_name = out_path.to_string_lossy().to_string();
+    // The tools are looked for before an archive that is there is removed,
+    // so that a missing tool does not take an old archive away.
+    if format == "rar" && !tool_exists("rar") {
+        return Err("the rar program is not installed, a rar archive cannot be made".into());
+    }
+    if format == "zip" && !tool_exists("zip") && !tool_exists("7z") {
+        return Err("neither zip nor 7z is installed, the archive cannot be made".into());
+    }
     // An archive that is there already holds the files of the last time,
     // it is made new.
     let _ = fs::remove_file(&out_path);
@@ -1628,6 +1636,19 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                 }
                 command.current_dir(&dir);
                 run_tool(&mut command, "7z")?;
+            }
+        }
+        "rar" => {
+            // Only the tool of the rar archives can make them, the other
+            // tools of the system can read them but not write them.
+            for (dir, names) in group_by_parent(&sources) {
+                let mut command = Command::new("rar");
+                command.arg("a").arg("-r").arg(&out_name);
+                for name in &names {
+                    command.arg(member_name(name));
+                }
+                command.current_dir(&dir);
+                run_tool(&mut command, "rar")?;
             }
         }
         _ => unreachable!(),

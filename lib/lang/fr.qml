@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "Taille des icônes de la visionneuse",
         "settings.archiveIconSize": "Taille des icônes de la visionneuse d'archives",
         "settings.generalSpacing": "Général",
+        "format.rar": "RAR",
         "videos.broken": "Le fichier vidéo est incomplet ou endommagé. Il ne contient aucune information vidéo.",
         "videos.rotate": "Tourner la vidéo",
         "videos.size": "La taille de l'image",

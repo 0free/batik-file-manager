@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "Symbolgröße des Bildbetrachters",
         "settings.archiveIconSize": "Symbolgröße des Archivbetrachters",
         "settings.generalSpacing": "Allgemein",
+        "format.rar": "RAR",
         "videos.broken": "Die Videodatei ist unvollständig oder beschädigt. Sie enthält keine Videoinformationen.",
         "videos.rotate": "Das Video drehen",
         "videos.size": "Die Größe des Bildes",

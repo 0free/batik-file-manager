@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "Foto görüntüleyici simge boyutu",
         "settings.archiveIconSize": "Arşiv görüntüleyici simge boyutu",
         "settings.generalSpacing": "Genel",
+        "format.rar": "RAR",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

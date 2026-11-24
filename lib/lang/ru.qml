@@ -314,6 +314,7 @@ QtObject {
         "settings.photoIconSize": "Размер значков просмотрщика фото",
         "settings.archiveIconSize": "Размер значков просмотрщика архивов",
         "settings.generalSpacing": "Общее",
+        "format.rar": "RAR",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",
