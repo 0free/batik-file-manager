@@ -99,9 +99,11 @@ binary.
 * **Folders first** – folders are listed before files.
 * **Image previews** – show thumbnails in grid view.
 * **The photo viewer** – the pictures of a folder are shown beside the files, in
-  the whole view or in a window of their own. The border between the picture
-  and the strip of the small pictures below it can be taken with the mouse:
-  the strip becomes shorter and the picture grows, or the other way round.
+  the whole view or in a window of their own. The strip of the small pictures
+  stands in a row under the picture, and in a column beside it when the
+  viewer is the panel beside the files. The border between the picture and
+  the strip can be taken with the mouse: the strip becomes smaller and the
+  picture grows, or the other way round.
   A right click on a picture, or on a small picture in the strip, opens the
   menu of the picture: open it, edit it, copy the picture itself to the
   clipboard, copy its path, open it with another program, rename it, copy it

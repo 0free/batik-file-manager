@@ -6,9 +6,10 @@ import "../lib"
 // The photo viewer.
 //
 // It shows the images of the folder that is shown, one after the other, with
-// a strip of thumbnails at the bottom that can be moved through. The viewer
-// is used in three places: as a panel beside the files, over the whole view
-// and in a window of its own.
+// a strip of thumbnails that can be moved through. The strip is a row under
+// the picture, and a column beside it when the viewer is a panel beside the
+// files. The viewer is used in three places: as a panel beside the files,
+// over the whole view and in a window of its own.
 Rectangle {
     id: viewer
 
@@ -52,17 +53,25 @@ Rectangle {
             Math.max(240, Math.min(1200, Number(width))));
     }
 
-    // The height of the strip of photos under the picture. The strip is never
-    // taller than the room that is left for the picture.
-    readonly property int stripHeight: Math.max(40, Math.min(
-        Config.photoStripHeight,
-        Math.max(40, viewer.height - header.height - 20)))
+    // The thumbnails stand in a row under the picture. When the viewer is a
+    // panel beside the files, they stand in a column, for the panel is too
+    // narrow for a row of them.
+    readonly property bool verticalStrip: Config.photoViewerMode === "panel"
 
-    // The height of the strip is changed with the mouse. The picture gets the
+    // The room the strip of the photos takes: the height of the row, the
+    // width of the column. The strip never takes more room than the picture
+    // keeps.
+    readonly property int stripSize: Math.max(40, Math.min(
+        Config.photoStripHeight,
+        verticalStrip
+            ? Math.max(40, viewer.width - 120)
+            : Math.max(40, viewer.height - header.height - 20)))
+
+    // The size of the strip is changed with the mouse. The picture gets the
     // room that the strip does not use.
-    function setStripHeight(height) {
+    function setStripSize(size) {
         Config.photoStripHeight = Math.round(
-            Math.max(40, Math.min(400, Number(height))));
+            Math.max(40, Math.min(400, Number(size))));
     }
 
     color: Theme.bg
@@ -338,12 +347,20 @@ Rectangle {
     // The image -------------------------------------------------------------
     Flickable {
         id: imageArea
-        anchors.top: header.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
+
+        // The picture lies beside the strip when the strip is a column, else
+        // it lies above it.
+        x: viewer.verticalStrip
+            ? (I18n.rtl ? strip.x + strip.width : 0)
+            : 0
+        y: header.height
+        width: viewer.verticalStrip
+            ? parent.width - strip.width
+            : parent.width
         // The area between the header and the strip. It is never smaller
         // than nothing, also when the viewer has no size yet.
-        height: Math.max(0, strip.y - header.height)
+        height: viewer.verticalStrip ? parent.height - header.height
+            : Math.max(0, strip.y - header.height)
         clip: true
         contentWidth: Math.max(width, bigImage.width)
         contentHeight: Math.max(height, bigImage.height)
@@ -466,17 +483,26 @@ Rectangle {
     // The strip of the images ------------------------------------------------
     Rectangle {
         id: strip
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: viewer.stripHeight
+
+        // The strip lies beside the picture when it stands in a column.
+        readonly property bool atSide: viewer.verticalStrip
+
         color: Theme.bgAlt
 
+        // In a row the strip lies under the picture and reaches from the
+        // left to the right. In a column it lies beside the picture, on the
+        // side that is away from the files, and reaches from the header to
+        // the bottom.
+        x: atSide ? (I18n.rtl ? 0 : parent.width - viewer.stripSize) : 0
+        y: atSide ? header.height : parent.height - viewer.stripSize
+        width: atSide ? viewer.stripSize : parent.width
+        height: atSide ? parent.height - header.height : viewer.stripSize
+
+        // The line between the picture and the strip.
         Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
+            x: strip.atSide ? (I18n.rtl ? strip.width - 1 : 0) : 0
+            width: strip.atSide ? 1 : strip.width
+            height: strip.atSide ? strip.height : 1
             color: Theme.borderSoft
         }
 
@@ -484,7 +510,7 @@ Rectangle {
             id: filmstrip
             anchors.fill: parent
             anchors.margins: 5
-            orientation: ListView.Horizontal
+            orientation: strip.atSide ? ListView.Vertical : ListView.Horizontal
             spacing: 5
             clip: true
             model: Photos.images
@@ -511,8 +537,10 @@ Rectangle {
                 id: thumb
                 required property var modelData
                 required property int index
-                width: strip.height - 10
-                height: strip.height - 10
+                // The thumbnails are squares, their side is the room that
+                // the strip leaves them.
+                width: strip.atSide ? strip.width - 10 : strip.height - 10
+                height: strip.atSide ? strip.width - 10 : strip.height - 10
 
                 Rectangle {
                     anchors.fill: parent
@@ -549,45 +577,60 @@ Rectangle {
         }
     }
 
-    // The edge that changes the height ----------------------------------------
-    // The top border of the strip is taken with the mouse to make the strip
-    // taller or shorter. The picture grows when the strip becomes shorter.
+    // The edge that changes the size ------------------------------------------
+    // The border between the picture and the strip is taken with the mouse
+    // to make the strip bigger or smaller. The picture grows when the strip
+    // becomes smaller.
     Rectangle {
         id: stripHandle
         // The edge lies on the border between the picture and the strip, half
         // of it is over the picture and half of it over the strip.
-        anchors.top: strip.top
-        anchors.topMargin: -5
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 10
+        x: strip.atSide
+            ? (I18n.rtl ? strip.x + strip.width - 5 : strip.x - 5)
+            : 0
+        y: strip.atSide ? header.height : strip.top - 5
+        width: strip.atSide ? 10 : parent.width
+        height: strip.atSide ? parent.height - header.height : 10
         z: 5
         color: stripMouse.containsMouse || stripMouse.pressed
             ? Theme.accent : "transparent"
 
-        // The height and the place of the mouse when the drag began.
-        property real startHeight: 0
+        // The size of the strip and the place of the mouse when the drag
+        // began.
+        property real startSize: 0
+        property real startX: 0
         property real startY: 0
 
         MouseArea {
             id: stripMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.SplitVCursor
+            cursorShape: strip.atSide ? Qt.SplitHCursor : Qt.SplitVCursor
             onPressed: (m) => {
-                stripHandle.startHeight = viewer.stripHeight;
+                stripHandle.startSize = viewer.stripSize;
                 // The place of the mouse is taken in the scene, the edge
                 // moves while the drag goes on and the mouse would keep
                 // its place inside it.
-                stripHandle.startY = stripMouse.mapToItem(null, m.x, m.y).y;
+                var place = stripMouse.mapToItem(null, m.x, m.y);
+                stripHandle.startX = place.x;
+                stripHandle.startY = place.y;
             }
             onPositionChanged: (m) => {
                 if (!pressed)
                     return;
-                // Moving the edge up makes the strip taller.
-                var y = stripMouse.mapToItem(null, m.x, m.y).y;
-                var delta = stripHandle.startY - y;
-                viewer.setStripHeight(stripHandle.startHeight + delta);
+                var place = stripMouse.mapToItem(null, m.x, m.y);
+                var delta = 0;
+                if (strip.atSide) {
+                    // Moving the edge towards the files makes the column
+                    // wider.
+                    delta = place.x - stripHandle.startX;
+                    if (!I18n.rtl)
+                        delta = -delta;
+                } else {
+                    // Moving the edge up makes the row taller.
+                    delta = stripHandle.startY - place.y;
+                }
+                viewer.setStripSize(stripHandle.startSize + delta);
             }
         }
     }
