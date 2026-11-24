@@ -133,6 +133,9 @@ binary.
   of the desktop follows the colour scheme of the interface.
 * **File operations** – rename, delete (permanent or to the XDG trash), move,
   copy, new folder, new file, open with the desktop handler.
+  When a file is thrown away, deleted or moved away, the file that takes
+  its place is picked out, so that the hand stays where it was. A file that
+  is renamed keeps the selection under its new name.
 * **Archives** – the entries *Extract to a new folder*, *Extract here* and
   *Extract to* of the menu only stand there for a file that is an archive; a
   file that cannot be unpacked does not offer them. *Extract to a new folder*

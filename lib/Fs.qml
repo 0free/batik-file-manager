@@ -968,6 +968,9 @@ QtObject {
         Helper.exec(["rename", entry.path, target], function (res) {
             if (res && res.ok) {
                 notice(I18n.t("op.renamed", newName));
+                // The file is still there under its new name: it is picked
+                // out again, so that the selection is not lost.
+                selectAfterLoad = target;
                 refresh();
                 treeChanged();
             } else {
@@ -1063,6 +1066,10 @@ QtObject {
         }
         if (progressActive)
             return;
+        // The row the entries stood on is kept, so that the view does not
+        // jump back to the first row when they are gone.
+        var target = path;
+        var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
         var lastError = "";
@@ -1084,7 +1091,14 @@ QtObject {
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(I18n.t("op.moved", destination));
-                    selected = [];
+                    // The entries that were moved leave the folder that is
+                    // shown: the entry that takes their place is picked out,
+                    // so that the view keeps its place. When they were not
+                    // in this folder, the selection stays as it is.
+                    if (row >= 0 && path === target) {
+                        selectIndexAfterLoad = row;
+                        selected = [];
+                    }
                     refresh();
                     treeChanged();
                 }
