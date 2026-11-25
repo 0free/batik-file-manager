@@ -923,6 +923,8 @@ FloatingWindow {
                 Layout.maximumWidth: 1200
                 Layout.fillHeight: true
                 visible: Config.photoViewerMode === "panel" && Photos.current.length > 0
+                // The viewer reads its pictures only when it stands on the screen.
+                wantsPictures: visible
                 dialogsHost: dialogs
                 toastHost: toast
                 menuHost: window

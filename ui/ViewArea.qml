@@ -394,6 +394,8 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: area.photoFullShown
         z: 45
+        // The viewer reads its pictures only when it stands on the screen.
+        wantsPictures: area.photoFullShown
         dialogsHost: area.dialogsHost
         toastHost: area.toastHost
         menuHost: area.menuHost

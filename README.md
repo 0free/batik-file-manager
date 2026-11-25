@@ -126,6 +126,10 @@ binary.
   it removes it for good. When the viewer stands over the whole view, the
   picture that is shown is the one that goes and not a file of the list that
   is behind it.
+  The pictures are read only when the viewer stands on the screen, and a
+  small picture comes first: it is there at once, the sharp one follows
+  when it is decoded. The strip of the small pictures waits for the sharp
+  picture, so that the photo of the user comes first.
   When the picture that is shown is thrown away, deleted or moved away, the
   next picture is shown in its place.
 * **The video player** – the size of the frame of the video is changed with one

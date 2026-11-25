@@ -55,6 +55,8 @@ ShellRoot {
 
         PhotoViewer {
             id: photoViewer
+            // The viewer reads its pictures only when the window is open.
+            wantsPictures: photoWindow.visible
             anchors.fill: parent
             dialogsHost: photoDialogs
             toastHost: toast

@@ -19,8 +19,33 @@ Rectangle {
     // How much bigger the image is than the area it stands in.
     property real zoom: 1
     // The images are decoded at this size. A photo of 6000 pixels would take
-    // far too much memory otherwise.
-    readonly property int decodeSize: 2560
+    // far too much memory otherwise. The narrow panel needs less than the
+    // view that covers the whole window.
+    readonly property int decodeSize: verticalStrip ? 1280 : 2560
+    // The small picture that comes first. It is decoded much faster than the
+    // sharp one, so that the photo is on the screen at once.
+    readonly property int previewSize: 512
+
+    // The viewer reads its pictures only when it stands on the screen. A
+    // viewer that is hidden would read and decode the whole folder for
+    // nothing, and the work would take the speed from the viewer that is
+    // shown.
+    property bool wantsPictures: false
+    // The small picture of the photo that is shown is there: the sharp one
+    // may be decoded now. The two do not decode at the same time, so that
+    // the machine has one job and not two.
+    property bool sharpAsked: false
+    // The picture is on the screen: the strip of the thumbnails may fill
+    // itself now.
+    property bool stripAllowed: false
+
+    // The viewer goes away: the pictures it holds are of no use now.
+    onWantsPicturesChanged: {
+        if (!wantsPictures) {
+            sharpAsked = false;
+            stripAllowed = false;
+        }
+    }
 
     // The dialogs of the window that holds the viewer. They are needed for
     // the questions of the menu, the renaming for example.
@@ -263,6 +288,10 @@ Rectangle {
             viewer.zoom = 1;
             imageArea.contentX = 0;
             imageArea.contentY = 0;
+            // The sharp picture of the last one is of no use now. The small
+            // picture of the new one comes first.
+            viewer.sharpAsked = false;
+            viewer.stripAllowed = false;
         }
     }
 
@@ -407,17 +436,57 @@ Rectangle {
         interactive: viewer.zoom > 1
 
         Image {
+            id: previewImage
+            width: imageArea.width * viewer.zoom
+            height: imageArea.height * viewer.zoom
+            x: Math.max(0, (imageArea.contentWidth - width) / 2)
+            y: Math.max(0, (imageArea.contentHeight - height) / 2)
+            source: viewer.wantsPictures && Photos.current.length > 0
+                ? Format.fileUrl(Photos.current) : ""
+            fillMode: Image.PreserveAspectFit
+            sourceSize: Qt.size(viewer.previewSize, viewer.previewSize)
+            asynchronous: true
+            cache: false
+            smooth: true
+            // The small picture stands under the sharp one, and it goes
+            // away when the sharp one is there.
+            visible: bigImage.status !== Image.Ready
+                && previewImage.status === Image.Ready
+            onStatusChanged: {
+                // The small picture of the photo that is shown is there: the
+                // sharp one may be decoded now.
+                if (!viewer.wantsPictures)
+                    return;
+                if (status === Image.Ready) {
+                    if (String(previewImage.source) === Format.fileUrl(Photos.current))
+                        viewer.sharpAsked = true;
+                } else if (status === Image.Error) {
+                    // The picture cannot be read at all: the sharp one says
+                    // so too.
+                    viewer.sharpAsked = true;
+                }
+            }
+        }
+
+        Image {
             id: bigImage
             width: imageArea.width * viewer.zoom
             height: imageArea.height * viewer.zoom
             x: Math.max(0, (imageArea.contentWidth - width) / 2)
             y: Math.max(0, (imageArea.contentHeight - height) / 2)
-            source: Photos.current.length > 0 ? Format.fileUrl(Photos.current) : ""
+            source: viewer.sharpAsked && Photos.current.length > 0
+                ? Format.fileUrl(Photos.current) : ""
             fillMode: Image.PreserveAspectFit
             sourceSize: Qt.size(viewer.decodeSize, viewer.decodeSize)
             asynchronous: true
             cache: false
             smooth: true
+            onStatusChanged: {
+                // The picture is on the screen: the strip of the thumbnails
+                // may fill itself now.
+                if (status === Image.Ready || status === Image.Error)
+                    viewer.stripAllowed = true;
+            }
         }
 
         // The wheel zooms the image when the control key is held, otherwise
@@ -465,7 +534,8 @@ Rectangle {
         width: Math.max(40, imageArea.width - Theme.spacingLarge * 2)
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        visible: bigImage.status === Image.Error && Photos.current.length > 0
+        visible: Photos.current.length > 0
+            && (bigImage.status === Image.Error || previewImage.status === Image.Error)
         text: I18n.t("photos.error")
         color: Theme.textDim
         font.pixelSize: Theme.fontSize
@@ -520,6 +590,48 @@ Rectangle {
     }
 
     // The strip of the images ------------------------------------------------
+    // The strip keeps its own list of the pictures. The list of the folder
+    // is made anew every time the folder is read, even when the pictures
+    // are the same; the strip would load all its thumbnails again then.
+    ListModel { id: stripModel }
+
+    // The pictures that stand in the strip, in their order.
+    property var stripPaths: []
+
+    // Put the pictures of the folder into the strip. Nothing is done when
+    // they are already there in the same order.
+    function fillStrip() {
+        var list = Photos.images;
+        var same = list.length === stripPaths.length;
+        if (same) {
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].path !== stripPaths[i]) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (same)
+            return;
+        stripPaths = [];
+        stripModel.clear();
+        for (var j = 0; j < list.length; j++) {
+            stripModel.append({ "path": list[j].path });
+            stripPaths.push(list[j].path);
+        }
+    }
+
+    Component.onCompleted: {
+        fillStrip();
+    }
+
+    Connections {
+        target: Photos
+        function onImagesChanged() {
+            viewer.fillStrip();
+        }
+    }
+
     Rectangle {
         id: strip
 
@@ -552,7 +664,7 @@ Rectangle {
             orientation: strip.atSide ? ListView.Vertical : ListView.Horizontal
             spacing: 5
             clip: true
-            model: Photos.images
+            model: stripModel
             currentIndex: Photos.index
             boundsBehavior: Flickable.StopAtBounds
 
@@ -574,7 +686,7 @@ Rectangle {
 
             delegate: Item {
                 id: thumb
-                required property var modelData
+                required property string path
                 required property int index
                 // The thumbnails are squares, their side is the room that
                 // the strip leaves them.
@@ -592,7 +704,8 @@ Rectangle {
                 Image {
                     anchors.fill: parent
                     anchors.margins: 2
-                    source: Format.fileUrl(thumb.modelData.path)
+                    source: viewer.wantsPictures && viewer.stripAllowed
+                        ? Format.fileUrl(thumb.path) : ""
                     fillMode: Image.PreserveAspectFit
                     sourceSize: Qt.size(160, 160)
                     asynchronous: true
