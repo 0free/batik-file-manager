@@ -33,6 +33,17 @@ ShellRoot {
             // The window was closed: the viewer goes with it.
             if (!visible && Config.photoViewerMode === "window")
                 Config.photoViewerMode = "off";
+            // The keys go to the viewer when the window comes up.
+            if (visible)
+                focusTimer.restart();
+        }
+
+        // The keys go to the viewer a moment after the window is up.
+        Timer {
+            id: focusTimer
+            interval: 200
+            repeat: false
+            onTriggered: photoViewer.forceActiveFocus()
         }
 
         Component.onCompleted: {
@@ -43,9 +54,13 @@ ShellRoot {
         }
 
         PhotoViewer {
+            id: photoViewer
             anchors.fill: parent
             dialogsHost: photoDialogs
             toastHost: toast
+            // The window has no other place for the keys: the viewer takes
+            // them here.
+            keyboardFocus: true
         }
 
         // The window has a toast of its own, the one of the main window is

@@ -76,10 +76,22 @@ Rectangle {
 
     color: Theme.bg
 
+    // The viewer takes the keys when it stands in a window of its own. In the
+    // other places the keys are given to it by the view that holds it.
+    property bool keyboardFocus: false
+
+    focus: keyboardFocus
+
+    Keys.onPressed: (event) => {
+        if (viewer.handleKey(event.key, event.modifiers))
+            event.accepted = true;
+    }
+
     // The keyboard ----------------------------------------------------------
     // The arrow keys move through the images. In a right to left language
-    // the next image lies to the left.
-    function handleKey(key) {
+    // the next image lies to the left. The delete key throws the image that
+    // is shown away, with the shift key it removes it for good.
+    function handleKey(key, modifiers) {
         var forward = Qt.Key_Right;
         var backward = Qt.Key_Left;
         if (I18n.rtl) {
@@ -102,11 +114,38 @@ Rectangle {
             Photos.goTo(Photos.count - 1);
             return true;
         }
+        if (key === Qt.Key_Delete && Photos.current.length > 0) {
+            // The picture that is shown is thrown away, not the files that
+            // are picked in the list behind it.
+            if (modifiers & Qt.ShiftModifier)
+                deleteShown();
+            else
+                trashShown();
+            return true;
+        }
         if (key === Qt.Key_Escape) {
             Photos.close();
             return true;
         }
         return false;
+    }
+
+    // The picture that is shown goes to the trash.
+    function trashShown() {
+        if (Photos.current.length === 0)
+            return;
+        Fs.trashEntries([Photos.current]);
+    }
+
+    // The picture that is shown is removed for good. The question is asked
+    // when the window that holds the viewer has the boxes for it.
+    function deleteShown() {
+        if (Photos.current.length === 0)
+            return;
+        if (dialogsHost)
+            dialogsHost.showDelete([Photos.current]);
+        else
+            Fs.deleteEntries([Photos.current]);
     }
 
     // The menu of a picture ---------------------------------------------------

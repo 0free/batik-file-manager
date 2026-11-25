@@ -207,7 +207,7 @@ Item {
         // The photo viewer stands over the whole view: it takes the keys and
         // the files behind it are not touched.
         if (area.photoFullShown) {
-            if (photoFull.handleKey(key))
+            if (photoFull.handleKey(key, event.modifiers))
                 event.accepted = true;
             return;
         }
@@ -397,6 +397,12 @@ Item {
         dialogsHost: area.dialogsHost
         toastHost: area.toastHost
         menuHost: area.menuHost
+        // The viewer stands over the files: the area keeps the focus, so
+        // that the keys of the viewer come to it.
+        onVisibleChanged: {
+            if (visible)
+                area.forceActiveFocus();
+        }
     }
 
     // Empty folder state -------------------------------------------------------

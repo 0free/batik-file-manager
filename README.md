@@ -122,6 +122,10 @@ binary.
   menu of the picture: open it, edit it, copy the picture itself to the
   clipboard, copy its path, open it with another program, rename it, copy it
   to another folder, move it, throw it away or delete it for good.
+  The delete key throws the picture that is shown away, with the shift key
+  it removes it for good. When the viewer stands over the whole view, the
+  picture that is shown is the one that goes and not a file of the list that
+  is behind it.
   When the picture that is shown is thrown away, deleted or moved away, the
   next picture is shown in its place.
 * **The video player** – the size of the frame of the video is changed with one

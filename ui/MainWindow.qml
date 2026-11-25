@@ -46,6 +46,12 @@ FloatingWindow {
 
     readonly property bool settingsShown: settings.shown
 
+    // The photo viewer stands over the whole view. The picture it shows is
+    // then the only thing that is seen, so the keys that throw files away
+    // work on that picture and not on the files of the list behind it.
+    readonly property bool photoCoversView: Config.photoViewerMode === "view"
+        && Photos.current.length > 0
+
     // The window has been in use, so the strip of icons may go away when the
     // window loses the focus.
     property bool windowUsed: false
@@ -1354,8 +1360,20 @@ FloatingWindow {
     }
 
     Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.handleEscape() }
-    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) window.showDelete() }
-    Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount > 0) Fs.trashEntries(Fs.selected) }
+    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
+        // The picture of the viewer that stands over the view is the one
+        // that goes, not the files of the list behind it.
+        if (window.photoCoversView)
+            window.showDelete([Photos.current]);
+        else if (Fs.selectedCount > 0)
+            window.showDelete();
+    } }
+    Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
+        if (window.photoCoversView)
+            Fs.trashEntries([Photos.current]);
+        else if (Fs.selectedCount > 0)
+            Fs.trashEntries(Fs.selected);
+    } }
     Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }
     Shortcut { sequence: Config.shortcutSequence("refresh"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.refresh() }
     Shortcut { sequence: Config.shortcutSequence("viewList"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "list" }
