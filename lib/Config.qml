@@ -1496,6 +1496,51 @@ QtObject {
         detailColumnsByType = byType;
     }
 
+    // A new column joins the columns that can be moved, the date columns
+    // keep their place at the end. The order of the columns that are
+    // already there is not touched.
+    function addDetailColumnForScope(scope, key) {
+        // The order the view shows, the date columns stand at the end.
+        var columns = detailColumnRuleOrder(detailColumnsForScope(scope));
+        if (columns.indexOf(key) !== -1)
+            return;
+        // The new column goes in front of the date columns.
+        var at = columns.length;
+        for (var i = 0; i < columns.length; i++) {
+            if (columns[i] === "created" || columns[i] === "modified") {
+                at = i;
+                break;
+            }
+        }
+        columns.splice(at, 0, key);
+        if (!scope || scope === "all") {
+            detailColumns = columns;
+            return;
+        }
+        var byType = {};
+        for (var type in detailColumnsByType)
+            byType[type] = detailColumnsByType[type];
+        byType[scope] = columns;
+        detailColumnsByType = byType;
+    }
+
+    // The columns that can still be added to the details view: the ones
+    // that are missing in a scope that the view shows.
+    function addableDetailColumns() {
+        var scopes = detailColumnScopes();
+        var out = [];
+        for (var i = 0; i < detailColumnCatalog.length; i++) {
+            var entry = detailColumnCatalog[i];
+            for (var s = 0; s < scopes.length; s++) {
+                if (detailColumnsForScope(scopes[s]).indexOf(entry.key) === -1) {
+                    out.push(entry);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     // The columns of a scope in the order the details view shows them.
     function detailColumnOrderForScope(scope) {
         return detailColumnRuleOrder(detailColumnsForScope(scope));

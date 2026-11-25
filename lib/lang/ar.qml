@@ -329,6 +329,7 @@ QtObject {
         "menu.hideColumn": "إخفاء هذا العمود",
         "menu.moveColumnLeft": "نقل إلى اليسار",
         "menu.moveColumnRight": "نقل إلى اليمين",
+        "menu.addColumn": "إضافة عمود",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

@@ -329,6 +329,7 @@ QtObject {
         "menu.hideColumn": "隐藏此列",
         "menu.moveColumnLeft": "向左移动",
         "menu.moveColumnRight": "向右移动",
+        "menu.addColumn": "添加列",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

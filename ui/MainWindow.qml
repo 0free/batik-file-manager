@@ -273,8 +273,9 @@ FloatingWindow {
             if (columns[c].key === key)
                 known = true;
         }
+        var middle = [];
         if (known && key !== "modified" && key !== "created") {
-            items.push({ "id": "columnhide", "label": I18n.t("menu.hideColumn"),
+            middle.push({ "id": "columnhide", "label": I18n.t("menu.hideColumn"),
                          "icon": "minus" });
             // The place of the column among the columns that can be moved.
             var movable = movableColumns();
@@ -284,11 +285,28 @@ FloatingWindow {
             var earlier = I18n.rtl ? "menu.moveColumnRight" : "menu.moveColumnLeft";
             var later = I18n.rtl ? "menu.moveColumnLeft" : "menu.moveColumnRight";
             if (index > 0)
-                items.push({ "id": "columnprev", "label": I18n.t(earlier),
+                middle.push({ "id": "columnprev", "label": I18n.t(earlier),
                              "icon": "back", "mirrored": I18n.rtl });
             if (index >= 0 && index < movable.length - 1)
-                items.push({ "id": "columnnext", "label": I18n.t(later),
+                middle.push({ "id": "columnnext", "label": I18n.t(later),
                              "icon": "forward", "mirrored": I18n.rtl });
+        }
+        for (var m = 0; m < middle.length; m++)
+            items.push(middle[m]);
+        // The line between the parts of the menu comes only when there is
+        // something between them.
+        if (middle.length > 0)
+            items.push({ "id": "sep" });
+        // The columns that can still be added to the view. They stand in a
+        // list beside the menu.
+        var addable = Config.addableDetailColumns();
+        if (addable.length > 0) {
+            var addItems = [];
+            for (var a = 0; a < addable.length; a++)
+                addItems.push({ "id": "addcolumn:" + addable[a].key,
+                                "label": I18n.t(addable[a].label) });
+            items.push({ "id": "columnadd", "label": I18n.t("menu.addColumn"),
+                         "icon": "plus", "items": addItems });
         }
         items.push({ "id": "columneditor", "label": I18n.t("settings.detailColumns"),
                      "icon": "sidebar" });
@@ -426,6 +444,14 @@ FloatingWindow {
     // What an item of a context menu does. The ids of the two menus do not
     // collide.
     function menuAction(id) {
+        // A column that is added carries its name in its own id.
+        if (id.indexOf("addcolumn:") === 0) {
+            var added = id.substring("addcolumn:".length);
+            var addScopes = Config.detailColumnScopes();
+            for (var a = 0; a < addScopes.length; a++)
+                Config.addDetailColumnForScope(addScopes[a], added);
+            return;
+        }
         switch (id) {
         case "open":
             Fs.openEntry(contextEntry);

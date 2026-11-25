@@ -329,6 +329,7 @@ QtObject {
         "menu.hideColumn": "Diese Spalte ausblenden",
         "menu.moveColumnLeft": "Nach links verschieben",
         "menu.moveColumnRight": "Nach rechts verschieben",
+        "menu.addColumn": "Spalte hinzufügen",
         "videos.broken": "Die Videodatei ist unvollständig oder beschädigt. Sie enthält keine Videoinformationen.",
         "videos.rotate": "Das Video drehen",
         "videos.size": "Die Größe des Bildes",

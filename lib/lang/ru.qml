@@ -329,6 +329,7 @@ QtObject {
         "menu.hideColumn": "Скрыть этот столбец",
         "menu.moveColumnLeft": "Переместить влево",
         "menu.moveColumnRight": "Переместить вправо",
+        "menu.addColumn": "Добавить столбец",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",

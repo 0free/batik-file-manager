@@ -329,6 +329,7 @@ QtObject {
         "menu.hideColumn": "Ocultar esta coluna",
         "menu.moveColumnLeft": "Mover para a esquerda",
         "menu.moveColumnRight": "Mover para a direita",
+        "menu.addColumn": "Adicionar coluna",
         "videos.broken": "O ficheiro de vídeo está incompleto ou danificado. Não contém informações de vídeo.",
         "videos.rotate": "Girar o vídeo",
         "videos.size": "O tamanho da imagem",
