@@ -93,7 +93,11 @@ Item {
             var maxWidth = columnMeasure.measureText(label, false) + 12;
             for (var j = 0; j < measureCount; j++) {
                 var value = mode.columnValue(key, Fs.visible[j]);
-                var w = columnMeasure.measureText(value, mode.monoColumn(key));
+                // The numbers and the dates are drawn with a font of their
+                // own, they are measured with it as well.
+                var w = mode.monoColumn(key)
+                    ? columnMeasure.measureMono(value)
+                    : columnMeasure.measureText(value, false);
                 if (w > maxWidth)
                     maxWidth = w;
             }
@@ -109,7 +113,7 @@ Item {
         for (var i = 0; i < mode.columnWidths.length; i++)
             width += mode.columnWidths[i];
         if (mode.columnWidths.length > 1)
-            width += (mode.columnWidths.length - 1) * 12;
+            width += (mode.columnWidths.length - 1) * gap;
         return width;
     }
 
@@ -158,6 +162,35 @@ Item {
     function scrollWheel(event) {
         return Scroll.flick(list, Config.detailsScrollDirection === "horizontal", event,
             mode.rowHeight, mode.columnWidth);
+    }
+
+    // Scroll to the side with the wheel. It is what Shift + wheel does, and
+    // it is the way to reach the columns that lie beside the names when the
+    // view is too narrow for them.
+    function scrollSideways(event) {
+        if (!event)
+            return false;
+        var maxX = Math.max(0, list.contentWidth - list.width);
+        if (maxX <= 0)
+            return false;
+        var unit = mode.columnWidth > 0 ? mode.columnWidth : 120;
+        // A wheel that is tilted sideways moves the content to the side it
+        // points to, a wheel that is turned down moves the content to the
+        // right. Both ways round are the same in a right to left language.
+        var steps = Scroll.axisSteps(event, "x", unit);
+        var forward = steps;
+        if (steps === 0)
+            forward = -Scroll.axisSteps(event, "y", unit);
+        if (forward === 0)
+            return false;
+        // In a right to left language the content begins at the right end,
+        // so the wheel turns it the other way round.
+        var step = forward * unit * (I18n.rtl ? -1 : 1);
+        var x = Math.max(0, Math.min(maxX, list.contentX + step));
+        if (x === list.contentX)
+            return false;
+        list.contentX = x;
+        return true;
     }
 
     // In a right to left language the columns of a row stand from right to
@@ -436,6 +469,21 @@ Item {
             }
         }
 
+        // Shift + wheel scrolls to the side: the way to see the columns
+        // that lie beside the names when the view is too narrow for them.
+        WheelHandler {
+            acceptedModifiers: Qt.ShiftModifier
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                if (mode.scrollSideways(event))
+                    mode.userScrolled = true;
+                // The view has the wheel, the flickable must not scroll on
+                // its own.
+                if (Scroll.hasWheel(event))
+                    event.accepted = true;
+            }
+        }
+
         // The wheel scrolls the content. It is handled here and not by the
         // ListView, because a horizontal layout has to scroll sideways.
         WheelHandler {
@@ -631,7 +679,9 @@ Item {
         }
 
         ScrollBar.horizontal: ScrollBar {
-            policy: Config.detailsScrollDirection === "vertical" ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
+            // The bar is there when the content is wider than the view:
+            // the table is then scrolled to the side with it.
+            policy: list.contentWidth > list.width ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
             implicitHeight: 12
             contentItem: Rectangle {
                 implicitWidth: 6

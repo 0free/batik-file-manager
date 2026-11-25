@@ -18,6 +18,14 @@ Item {
         font.bold: true
     }
 
+    // The numbers and the dates are drawn with a font of their own, whose
+    // letters are all of the same width.
+    FontMetrics {
+        id: monoMetrics
+        font.family: Theme.monoFamily
+        font.pixelSize: root.pixelSize
+    }
+
     // The widths that were measured before. A window resize measures all the
     // names of the folder again for every step; remembering them keeps a big
     // folder smooth.
@@ -100,5 +108,14 @@ Item {
             return 0;
         var metrics = bold ? boldMetrics : regularMetrics;
         return Math.ceil(metrics.advanceWidth(text));
+    }
+
+    // The width of a text that is drawn with the font of the numbers and the
+    // dates. It is measured with that font, so that the column is wide
+    // enough for the text it holds.
+    function measureMono(text) {
+        if (!text || text.length === 0)
+            return 0;
+        return Math.ceil(monoMetrics.advanceWidth(text));
     }
 }

@@ -28,8 +28,11 @@ binary.
 * **Full file names** – names are never trimmed. Every column of the list
   and compact view is as wide as the longest name it holds, so a column is
   never wider than it needs to be and no name is cut off. The name column of
-  the details view is as wide as the longest name, and the table scrolls
-  sideways when the names do not fit. Grid tiles widen or wrap the name.
+  the details view is as wide as the longest name, and every field column of
+  it is as wide as the text it holds. When the table is wider than the view,
+  a scroll bar appears below it and the table is scrolled to the side with
+  it or with `Shift` + mouse wheel, so that the names and the fields can
+  both be seen. Grid tiles widen or wrap the name.
 * **Zoom** – `Ctrl` + mouse wheel walks through the sizes of the thumbnails in
   the grid tiles; in the other views it zooms the text and the icons.
 * **Toolbar buttons** – every button can be dragged to reorder, toggled on and
