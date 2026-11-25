@@ -28,18 +28,13 @@ Item {
     // A row is at least as tall as the text that stands in it.
     readonly property int rowHeight: Math.max(Math.round((Theme.rowHeight + 6) * scale), mode.fontSize + 8, 40)
 
+    // The menu of a column of the header asks for the key of the column
+    // and the place where it was opened.
+    signal columnMenuRequested(var key, var point)
+
     // The columns that are shown, a file type brings its own columns.
     readonly property var visibleColumns: {
-        var columns = Config.columnsForFilter();
-        var out = [];
-        for (var i = 0; i < columns.length; i++) {
-            if (columns[i].key !== "created" && columns[i].key !== "modified")
-                out.push(columns[i]);
-        }
-        for (var j = 0; j < columns.length; j++) {
-            if (columns[j].key === "created" || columns[j].key === "modified")
-                out.push(columns[j]);
-        }
+        var out = Config.columnsForFilter();
         // When searching, show a location column so the user can see where
         // each result lives (results may come from different sub-directories).
         if (Fs.searchText.trim().length > 0) {
@@ -53,11 +48,7 @@ Item {
     // Column keys and sort keys do not fully agree: the date columns are
     // called modified/created, the sort uses mtime/ctime.
     function sortKeyForColumn(key) {
-        if (key === "modified")
-            return "mtime";
-        if (key === "created")
-            return "ctime";
-        return key;
+        return Config.detailSortKey(key);
     }
 
     function toggleSort(key) {
@@ -375,7 +366,13 @@ Item {
                     width: parent.width - 34 - 12 - headerColumns.width
                     height: header.height
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: mode.toggleSort("name")
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton)
+                            mode.columnMenuRequested("name", mapToItem(null, mouse.x, mouse.y));
+                        else
+                            mode.toggleSort("name");
+                    }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -428,7 +425,14 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: mode.toggleSort(modelData.key)
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.RightButton)
+                                        mode.columnMenuRequested(modelData.key,
+                                            mapToItem(null, mouse.x, mouse.y));
+                                    else
+                                        mode.toggleSort(modelData.key);
+                                }
                             }
                         }
                     }

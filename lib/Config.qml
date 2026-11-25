@@ -1429,12 +1429,37 @@ QtObject {
     }
 
     // Detail columns --------------------------------------------------------
+    // The key the order of the files uses: the date columns are called
+    // modified/created, the order uses mtime/ctime.
+    function detailSortKey(key) {
+        if (key === "modified")
+            return "mtime";
+        if (key === "created")
+            return "ctime";
+        return key;
+    }
+
     function detailColumn(key) {
         for (var i = 0; i < detailColumnCatalog.length; i++) {
             if (detailColumnCatalog[i].key === key)
                 return detailColumnCatalog[i];
         }
         return null;
+    }
+
+    // The date columns stand at the end of the details view, they are the
+    // widest ones.
+    function detailColumnRuleOrder(keys) {
+        var out = [];
+        for (var i = 0; i < keys.length; i++) {
+            if (keys[i] !== "created" && keys[i] !== "modified")
+                out.push(keys[i]);
+        }
+        for (var j = 0; j < keys.length; j++) {
+            if (keys[j] === "created" || keys[j] === "modified")
+                out.push(keys[j]);
+        }
+        return out;
     }
 
     function detailColumnsForScope(scope) {
@@ -1452,20 +1477,47 @@ QtObject {
         }
         var columns = detailColumnsForScope(scope);
         var index = columns.indexOf(key);
-        if (visible && index === -1)
+        if (visible && index === -1) {
+            // Keep the catalogue order when a column is added again.
             columns.push(key);
-        else if (!visible && index !== -1)
+            var ordered = [];
+            for (var i = 0; i < detailColumnCatalog.length; i++) {
+                if (columns.indexOf(detailColumnCatalog[i].key) !== -1)
+                    ordered.push(detailColumnCatalog[i].key);
+            }
+            columns = ordered;
+        } else if (!visible && index !== -1) {
             columns.splice(index, 1);
-        var ordered = [];
-        for (var i = 0; i < detailColumnCatalog.length; i++) {
-            if (columns.indexOf(detailColumnCatalog[i].key) !== -1)
-                ordered.push(detailColumnCatalog[i].key);
         }
         var byType = {};
         for (var type in detailColumnsByType)
             byType[type] = detailColumnsByType[type];
-        byType[scope] = ordered;
+        byType[scope] = columns;
         detailColumnsByType = byType;
+    }
+
+    // The columns of a scope in the order the details view shows them.
+    function detailColumnOrderForScope(scope) {
+        return detailColumnRuleOrder(detailColumnsForScope(scope));
+    }
+
+    // The order of the columns of a scope.
+    function setDetailColumnOrderForScope(scope, keys) {
+        if (!scope || scope === "all") {
+            detailColumns = keys.slice();
+            return;
+        }
+        var byType = {};
+        for (var type in detailColumnsByType)
+            byType[type] = detailColumnsByType[type];
+        byType[scope] = keys.slice();
+        detailColumnsByType = byType;
+    }
+
+    // The scopes whose columns the details view shows: the filters that
+    // are on, or all the files.
+    function detailColumnScopes() {
+        return filters && filters.length > 0 ? filters.slice() : ["all"];
     }
 
     function detailColumnScopeOptions() {
@@ -1491,6 +1543,7 @@ QtObject {
         } else {
             keys = detailColumns;
         }
+        keys = detailColumnRuleOrder(keys);
         var out = [];
         for (var k = 0; k < keys.length; k++) {
             var column = detailColumn(keys[k]);
@@ -1534,6 +1587,28 @@ QtObject {
         columns.splice(index, 1);
         columns.splice(target, 0, key);
         detailColumns = columns;
+    }
+
+    // Moving a column of a file type keeps the order of the columns.
+    function moveDetailColumnForScope(scope, key, delta) {
+        if (!scope || scope === "all") {
+            moveDetailColumn(key, delta);
+            return;
+        }
+        var columns = detailColumnsForScope(scope);
+        var index = columns.indexOf(key);
+        if (index === -1)
+            return;
+        var target = index + delta;
+        if (target < 0 || target >= columns.length)
+            return;
+        columns.splice(index, 1);
+        columns.splice(target, 0, key);
+        var byType = {};
+        for (var type in detailColumnsByType)
+            byType[type] = detailColumnsByType[type];
+        byType[scope] = columns;
+        detailColumnsByType = byType;
     }
 
     // Date periods ----------------------------------------------------------

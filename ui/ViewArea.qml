@@ -10,6 +10,8 @@ Item {
     // The menu of the empty space of the view, with the views, the order and
     // the other things of the folder.
     signal backgroundContextMenuRequested(var point)
+    // The menu of the title of a column of the details view.
+    signal columnMenuRequested(var key, var point)
     // The mouse rests on an entry of the view, its information is wanted.
     signal hoverRequested(var entry, var point)
     // The mouse moves over the entry that is told about.
@@ -333,6 +335,7 @@ Item {
         anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
         visible: Config.viewMode === "details" && !area.photoFullShown
         onContextMenuRequested: (entry, mouse) => area.contextMenuRequested(entry, mouse)
+        onColumnMenuRequested: (key, point) => area.columnMenuRequested(key, point)
         onHoverRequested: (entry, point) => area.hoverRequested(entry, point)
         onHoverMoved: (point) => area.hoverMoved(point)
         onHoverEnded: area.hoverEnded()

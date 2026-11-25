@@ -214,6 +214,10 @@ binary.
   bitrate, and every type the date the file was created. With several types
   on, the columns of all of them are shown. The size of the picture, the
   bitrate and the length are read from the header of the file.
+  A right click on the title of a column opens its menu: the files can be
+  put in order by that column, the column can be hidden or moved to the
+  left or to the right, and the panel of the columns opens. The columns
+  that hold a date always stand at the end of the view.
 * **Grid view with resizable tiles** – `Ctrl` + mouse wheel makes the tiles
   of the grid bigger or smaller.
 * **Interface languages** – the whole interface can be switched between

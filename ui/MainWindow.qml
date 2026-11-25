@@ -15,6 +15,8 @@ FloatingWindow {
     title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
+    // The column of the details view the menu belongs to.
+    property string contextColumn: ""
     // The dialogs of the window of the photo viewer. A question that comes
     // from there is asked in that window and not in this one.
     property var photoDialogs: null
@@ -237,6 +239,62 @@ FloatingWindow {
 
     // The entries of the context menu. "Open with" is only offered for files,
     // a folder is opened by navigating to it.
+    // The columns of the details view that can be moved: the date columns
+    // always stand at the end.
+    function movableColumns() {
+        var columns = Config.columnsForFilter();
+        var keys = [];
+        for (var i = 0; i < columns.length; i++) {
+            if (columns[i].key !== "modified" && columns[i].key !== "created")
+                keys.push(columns[i].key);
+        }
+        return keys;
+    }
+
+    // The menu of the title of a column of the details view: the order of
+    // the files, the column itself and the place of the column.
+    function columnMenuModel(key) {
+        var sortKey = Config.detailSortKey(key);
+        var sorted = Config.sortKey === sortKey;
+        var items = [
+            { "id": "columnasc", "label": I18n.t("sort.ascending"),
+              "icon": "up", "checked": sorted && Config.sortOrder !== "desc" },
+            { "id": "columndesc", "label": I18n.t("sort.descending"),
+              "icon": "down", "checked": sorted && Config.sortOrder === "desc" },
+            { "id": "sep" }
+        ];
+        // The name of the files is always there, it cannot be hidden and it
+        // cannot be moved. The date columns stand at the end of the view,
+        // they cannot be moved either. A column that is not in the settings
+        // (the place of the files while searching) cannot be hidden either.
+        var columns = Config.columnsForFilter();
+        var known = false;
+        for (var c = 0; c < columns.length; c++) {
+            if (columns[c].key === key)
+                known = true;
+        }
+        if (known && key !== "modified" && key !== "created") {
+            items.push({ "id": "columnhide", "label": I18n.t("menu.hideColumn"),
+                         "icon": "minus" });
+            // The place of the column among the columns that can be moved.
+            var movable = movableColumns();
+            var index = movable.indexOf(key);
+            // The columns stand in the reading order: in a right to left
+            // language the column that comes earlier stands at the right.
+            var earlier = I18n.rtl ? "menu.moveColumnRight" : "menu.moveColumnLeft";
+            var later = I18n.rtl ? "menu.moveColumnLeft" : "menu.moveColumnRight";
+            if (index > 0)
+                items.push({ "id": "columnprev", "label": I18n.t(earlier),
+                             "icon": "back", "mirrored": I18n.rtl });
+            if (index >= 0 && index < movable.length - 1)
+                items.push({ "id": "columnnext", "label": I18n.t(later),
+                             "icon": "forward", "mirrored": I18n.rtl });
+        }
+        items.push({ "id": "columneditor", "label": I18n.t("settings.detailColumns"),
+                     "icon": "sidebar" });
+        return items;
+    }
+
     function contextMenuModel() {
         var items = [
             { "id": "open", "label": I18n.t("menu.open"), "icon": "external" }
@@ -395,6 +453,61 @@ FloatingWindow {
             break;
         case "audioPlayer":
             Audios.open(contextEntry);
+            break;
+        case "columnasc":
+            Config.sortKey = Config.detailSortKey(window.contextColumn);
+            Config.sortOrder = "asc";
+            Fs.applyFilter();
+            break;
+        case "columndesc":
+            Config.sortKey = Config.detailSortKey(window.contextColumn);
+            Config.sortOrder = "desc";
+            Fs.applyFilter();
+            break;
+        case "columnhide": {
+            var hideScopes = Config.detailColumnScopes();
+            for (var h = 0; h < hideScopes.length; h++)
+                Config.setDetailColumnVisibleForScope(hideScopes[h],
+                    window.contextColumn, false);
+            break;
+        }
+        case "columnprev":
+        case "columnnext": {
+            var delta = id === "columnprev" ? -1 : 1;
+            var scopes = Config.detailColumnScopes();
+            for (var s = 0; s < scopes.length; s++) {
+                // The order the view shows, the date columns stand at the
+                // end and do not move.
+                var list = Config.detailColumnOrderForScope(scopes[s]);
+                var movable = [];
+                for (var m = 0; m < list.length; m++) {
+                    if (list[m] !== "modified" && list[m] !== "created")
+                        movable.push(list[m]);
+                }
+                var at = movable.indexOf(window.contextColumn);
+                if (at === -1)
+                    continue;
+                var to = at + delta;
+                if (to < 0 || to >= movable.length)
+                    continue;
+                movable.splice(at, 1);
+                movable.splice(to, 0, window.contextColumn);
+                // The columns that moved take the places of the others, the
+                // date columns keep theirs.
+                var out = [];
+                var next = 0;
+                for (var l = 0; l < list.length; l++) {
+                    if (list[l] === "modified" || list[l] === "created")
+                        out.push(list[l]);
+                    else
+                        out.push(movable[next++]);
+                }
+                Config.setDetailColumnOrderForScope(scopes[s], out);
+            }
+            break;
+        }
+        case "columneditor":
+            window.showDetailColumnsEditor();
             break;
         case "copypath":
             Helper.exec(["clipboard", contextEntry.path], function (res) {
@@ -756,6 +869,10 @@ FloatingWindow {
                     contextEntry = entry;
                     window.openContextMenu(contextMenuModel(), point);
                 }
+                onColumnMenuRequested: (key, point) => {
+                    window.contextColumn = key;
+                    window.openContextMenu(window.columnMenuModel(key), point);
+                }
                 onBackgroundContextMenuRequested: (point) => {
                     contextEntry = null;
                     window.openContextMenu(backgroundMenuModel(), point);
@@ -893,14 +1010,28 @@ FloatingWindow {
                 model: window.menuItems
 
                 delegate: Rectangle {
+                    id: menuItem
                     required property var modelData
+                    readonly property bool separator: modelData.id === "sep"
                     width: menuColumn.width
-                    height: 30
+                    height: separator ? 9 : 30
                     radius: Theme.radiusSmall
-                    color: itemMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                    color: !separator && itemMouse.containsMouse
+                        ? Theme.surfaceHover : "transparent"
+
+                    // A thin line between the parts of the menu.
+                    Rectangle {
+                        visible: modelData.id === "sep"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 1
+                        color: Theme.border
+                    }
 
                     Icon {
                         id: menuIcon
+                        visible: !menuItem.separator
                         anchors.left: I18n.rtl ? undefined : parent.left
                         anchors.right: I18n.rtl ? parent.right : undefined
                         anchors.leftMargin: I18n.rtl ? 0 : 8
@@ -909,7 +1040,8 @@ FloatingWindow {
                         width: 16
                         height: 16
                         iconSize: 16
-                        source: Icons.file(modelData.icon)
+                        source: modelData.icon ? Icons.file(modelData.icon) : ""
+                        mirrored: modelData.mirrored === true
                     }
 
                     // A mark at the other side: a tick for the item that is
@@ -933,6 +1065,7 @@ FloatingWindow {
                     }
 
                     Text {
+                        visible: !menuItem.separator
                         anchors.left: I18n.rtl ? menuMark.right : menuIcon.right
                         anchors.leftMargin: 8
                         anchors.right: I18n.rtl ? menuIcon.left : menuMark.left
@@ -948,6 +1081,7 @@ FloatingWindow {
                     MouseArea {
                         id: itemMouse
                         anchors.fill: parent
+                        enabled: !menuItem.separator
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onEntered: {
