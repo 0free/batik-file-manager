@@ -638,13 +638,15 @@ Item {
                     }
                 }
                 onReleased: pressButton = Qt.NoButton
-                Drag.active: pressed && Fs.selected.length > 0 && pressButton === Qt.LeftButton
+                // The files are carried out of the window as well: the drag
+                // holds their addresses, so that another program can take
+                // them. A file that is not picked is dragged on its own.
+                Drag.active: pressed && pressButton === Qt.LeftButton
                     && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
-                Drag.mimeData: {
-                    "text/plain": Fs.selected.join("\n"),
-                    "text/uri-list": Fs.selected.map(Format.fileUrl).join("\n"),
-                    "application/x-batik-files": Fs.selected
-                }
+                Drag.mimeData: Fs.dragMimeData(Fs.dragPaths(modelData))
+                // The mark of the file follows the pointer, so that the user
+                // sees what is being dragged.
+                Drag.imageSource: Icons.forEntry(modelData)
                 Drag.dragType: Drag.Automatic
                 // The files may be copied or moved.
                 Drag.supportedActions: Qt.CopyAction | Qt.MoveAction

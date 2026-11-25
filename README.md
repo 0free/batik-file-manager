@@ -168,6 +168,15 @@ binary.
   When a file is thrown away, deleted or moved away, the file that takes
   its place is picked out, so that the hand stays where it was. A file that
   is renamed keeps the selection under its new name.
+* **Dragging files** – a file that is dragged onto a folder is moved there,
+  with the control key it is copied. Files that are dragged out of the
+  window are carried to the other programs: their addresses are given to
+  them, so that a file can be let go of in a chat, in a text editor or in
+  another file manager. A file that is not picked is dragged on its own, the
+  files that are picked are dragged together. The folders of the tree can be
+  dragged out as well.
+  Files that are dragged in from another program are copied into the folder
+  that is shown, with the control key they are moved there.
 * **Archives** – the entries *Extract to a new folder*, *Extract here* and
   *Extract to* of the menu only stand there for a file that is an archive; a
   file that cannot be unpacked does not offer them. *Extract to a new folder*

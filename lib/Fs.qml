@@ -1144,6 +1144,36 @@ QtObject {
         }
     }
 
+    // The files that a drag carries: the ones that are picked, or the entry
+    // under the mouse when it is not among them. A file that is not picked
+    // is dragged on its own, as in every other file manager.
+    function dragPaths(entry) {
+        if (!entry)
+            return selected.slice();
+        if (isSelected(entry.path))
+            return selected.slice();
+        return [entry.path];
+    }
+
+    // The data that a drag carries to another program. The addresses of the
+    // files stand one in a line, as the standard of such a list says, so
+    // that the program that takes the files can read them. The list for
+    // batik itself is the list of the paths.
+    function dragMimeData(paths) {
+        var list = paths || [];
+        var urls = [];
+        var names = [];
+        for (var i = 0; i < list.length; i++) {
+            urls.push(Format.fileUrl(list[i]));
+            names.push(list[i]);
+        }
+        return {
+            "text/plain": names.join("\n"),
+            "text/uri-list": urls.join("\r\n"),
+            "application/x-batik-files": list
+        };
+    }
+
     // The paths of the files that were dropped. The addresses of the files
     // are read when the drag has them, the plain text of the drop is used
     // when it does not.

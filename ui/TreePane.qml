@@ -456,6 +456,23 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            // The place of the mouse when the button went
+                            // down, and whether the mouse was moved since.
+                            // A folder that is dragged is not opened.
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool moved: false
+                            onPressed: (mouse) => {
+                                pressX = mouse.x; pressY = mouse.y; moved = false;
+                                // The keys that are held now decide whether the
+                                // drag copies the files or moves them.
+                                Fs.dragModifiers = mouse.modifiers;
+                            }
+                            onPositionChanged: (mouse) => {
+                                if (Math.abs(mouse.x - pressX) > 6
+                                        || Math.abs(mouse.y - pressY) > 6)
+                                    moved = true;
+                            }
                             onClicked: (m) => {
                                 focusPane = "tree";
                                 mode.select(index);
@@ -471,6 +488,10 @@ Item {
                                     }, mapToItem(null, m.x, m.y));
                                     return;
                                 }
+                                // The mouse was dragged, not clicked: the
+                                // folder is not opened.
+                                if (moved)
+                                    return;
                                 // A folder in the tree opens on a single click.
                                 if (modelData.path !== Fs.path)
                                     Fs.navigate(modelData.path);
@@ -479,6 +500,15 @@ Item {
                                 if (modelData.path !== Fs.path)
                                     Fs.navigate(modelData.path);
                             }
+                            // The folder can be carried out of the window as
+                            // well, so that another program can take it.
+                            Drag.active: pressed
+                                && Math.abs(mouseX - pressX) > 6
+                                && Math.abs(mouseY - pressY) > 6
+                            Drag.mimeData: Fs.dragMimeData([modelData.path])
+                            Drag.imageSource: Icons.type("folder")
+                            Drag.dragType: Drag.Automatic
+                            Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                         }
 
                         // The triangle opens and closes the folder.
