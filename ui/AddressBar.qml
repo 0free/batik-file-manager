@@ -15,6 +15,13 @@ import "../lib"
         // Auto-complete suggestions for typed paths.
         property var locationSuggestions: []
 
+        // The menu of the right click on the bar. It stands open until a
+        // row is taken or the mouse clicks somewhere else.
+        property bool locationMenuOpen: false
+        property var locationMenuItems: []
+        // The path that is copied when the path of the bar is copied.
+        property string locationMenuPath: ""
+
         function focusSearch() {
             search.focusInput();
         }
@@ -51,6 +58,76 @@ import "../lib"
             locationEditing = false;
             locationSuggestions = [];
             editText = "";
+            closeLocationMenu();
+        }
+
+        // The menu of the right click on the bar. It opens at the place of
+        // the click, which is given in the coordinates of the bar. While
+        // the path is edited it holds the actions of the text, otherwise
+        // the actions of the path.
+        function openLocationMenu(x, y) {
+            if (bar.locationEditing) {
+                bar.locationMenuItems = [
+                    { "id": "selectAll", "label": I18n.t("address.selectAll"), "icon": "selectall" },
+                    { "id": "cut", "label": I18n.t("address.cut"), "icon": "cut" },
+                    { "id": "copy", "label": I18n.t("address.copy"), "icon": "copy" },
+                    { "id": "paste", "label": I18n.t("address.paste"), "icon": "paste" }
+                ];
+            } else {
+                bar.locationMenuItems = [
+                    { "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" },
+                    { "id": "pastepath", "label": I18n.t("address.paste"), "icon": "paste" },
+                    { "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" }
+                ];
+                // The path of the crumb under the mouse, or the path of the
+                // folder that is shown.
+                var item = bar.crumbAt(x, y);
+                bar.locationMenuPath = item ? item.modelData.path : Fs.path;
+            }
+            bar.locationMenuOpen = true;
+            Qt.callLater(function () {
+                if (!bar.overlay)
+                    return;
+                var point = bar.mapToItem(bar.overlay, x, y);
+                locationMenu.place(point.x, point.y);
+            });
+        }
+
+        function closeLocationMenu() {
+            bar.locationMenuOpen = false;
+        }
+
+        // The action of a row of the menu of the bar.
+        function locationMenuAction(id) {
+            if (id === "copypath") {
+                var path = bar.locationMenuPath;
+                if (!path || path.length === 0)
+                    return;
+                Helper.exec(["clipboard", path], function (res) {
+                    if (res && res.ok)
+                        Fs.notice(I18n.t("menu.copiedPath"));
+                    else
+                        Fs.error(I18n.t("menu.copyFailed"));
+                });
+            } else if (id === "pastepath") {
+                // The field is filled with what the clipboard holds.
+                bar.beginLocationEdit();
+                Qt.callLater(function () {
+                    locationInput.input.forceActiveFocus();
+                    locationInput.input.selectAll();
+                    locationInput.input.paste();
+                });
+            } else if (id === "edit") {
+                bar.beginLocationEdit();
+            } else if (id === "selectAll") {
+                locationInput.input.selectAll();
+            } else if (id === "cut") {
+                locationInput.input.cut();
+            } else if (id === "copy") {
+                locationInput.input.copy();
+            } else if (id === "paste") {
+                locationInput.input.paste();
+            }
         }
 
         function acceptLocationEdit() {
@@ -340,7 +417,10 @@ import "../lib"
                 acceptedButtons: Qt.RightButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: bar.beginLocationEdit()
+                onClicked: (mouse) => {
+                    var p = mapToItem(bar, mouse.x, mouse.y);
+                    bar.openLocationMenu(p.x, p.y);
+                }
             }
         }
     }
@@ -368,8 +448,21 @@ import "../lib"
         onDoubleClicked: bar.beginLocationEdit()
     }
 
-    // Escape cancels location editing.
-    Keys.onEscapePressed: bar.cancelLocationEdit()
+    // Escape closes the menu, or cancels location editing.
+    Keys.onEscapePressed: {
+        if (bar.locationMenuOpen)
+            bar.closeLocationMenu();
+        else
+            bar.cancelLocationEdit();
+    }
+
+    // Escape closes the menu, also when the bar does not have the focus.
+    Shortcut {
+        sequence: "Escape"
+        enabled: bar.locationMenuOpen && !bar.locationEditing
+        context: Qt.WindowShortcut
+        onActivated: bar.closeLocationMenu()
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -380,10 +473,11 @@ import "../lib"
             if (mouse.button !== Qt.RightButton)
                 return;
             // A right click on the field of the search belongs to the field,
-            // it must not begin the editing of the location.
+            // it must not open the menu of the bar.
             if (bar.rightClickHitsSearch(mouse.x, mouse.y))
                 return;
-            bar.beginLocationEdit();
+            var p = mapToItem(bar, mouse.x, mouse.y);
+            bar.openLocationMenu(p.x, p.y);
         }
     }
 
@@ -403,6 +497,20 @@ import "../lib"
         }
         onAccepted: bar.acceptLocationEdit()
         Keys.onEscapePressed: bar.cancelLocationEdit()
+    }
+
+    // The right click in the field of the path opens the menu of the text.
+    // It takes the right button only, the text can still be marked with
+    // the left button.
+    MouseArea {
+        anchors.fill: locationInput
+        acceptedButtons: Qt.RightButton
+        hoverEnabled: false
+        visible: bar.locationEditing
+        onClicked: (mouse) => {
+            var p = mapToItem(bar, mouse.x, mouse.y);
+            bar.openLocationMenu(p.x, p.y);
+        }
     }
 
     // Clicking away (focus loss) cancels location editing and hides the
@@ -442,6 +550,7 @@ import "../lib"
     Connections {
         target: Fs
         function onLocationChanged() {
+            bar.closeLocationMenu();
             if (!bar.locationEditing) {
                 // The field of the path is not bound to the path, it is
                 // filled by hand, otherwise a path that was written by
@@ -465,11 +574,103 @@ import "../lib"
         }
     }
 
+    // The menu of the right click on the bar ------------------------------
+    Rectangle {
+        id: locationMenu
+        parent: bar.overlay ? bar.overlay : bar
+        visible: bar.locationMenuOpen
+        width: 220
+        height: locationMenuColumn.implicitHeight + 10
+        z: 760
+        radius: Theme.radiusSmall
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+
+        // The place of the menu, in the coordinates of the layer it floats
+        // in. It stays inside the window.
+        function place(px, py) {
+            if (!parent || parent === bar)
+                return;
+            x = Math.max(4, Math.min(parent.width - width - 4, px));
+            y = Math.max(4, Math.min(parent.height - height - 4, py));
+        }
+
+        Column {
+            id: locationMenuColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 5
+            spacing: 1
+
+            Repeater {
+                model: bar.locationMenuItems
+                delegate: Rectangle {
+                    required property var modelData
+                    width: locationMenuColumn.width
+                    height: 30
+                    radius: Theme.radiusSmall
+                    color: itemMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                    Icon {
+                        id: menuIcon
+                        anchors.left: I18n.rtl ? undefined : parent.left
+                        anchors.right: I18n.rtl ? parent.right : undefined
+                        anchors.leftMargin: I18n.rtl ? 0 : 8
+                        anchors.rightMargin: I18n.rtl ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        iconSize: 16
+                        source: Icons.file(modelData.icon)
+                    }
+
+                    Text {
+                        anchors.left: I18n.rtl ? parent.left : menuIcon.right
+                        anchors.leftMargin: 8
+                        anchors.right: I18n.rtl ? menuIcon.left : parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSize
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        id: itemMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            bar.locationMenuAction(modelData.id);
+                            bar.closeLocationMenu();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A click beside the menu closes it.
+    MouseArea {
+        parent: bar.overlay ? bar.overlay : bar
+        anchors.fill: parent
+        visible: bar.locationMenuOpen
+        z: 759
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: false
+        onClicked: bar.closeLocationMenu()
+    }
+
     // Auto-complete popup ----------------------------------------------------
     Rectangle {
         id: locationSuggestionsPopup
         parent: bar.overlay ? bar.overlay : bar
         visible: bar.locationEditing && bar.locationSuggestions.length > 0
+            && !bar.locationMenuOpen
         width: locationInput.width
         z: 750
         color: Theme.surface

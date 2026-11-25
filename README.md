@@ -78,9 +78,13 @@ binary.
   (Ctrl / Alt / Shift / Super) together with a key; F1–F12 and Escape may
   stand alone. Shortcuts are captured by clicking a row and pressing the key.
 * **Editable location bar** – double-click the address bar, also on the empty
-  space beside the path, or right-click it, to type a custom path. A single
-  click on a part of the path walks to that folder. Auto-complete suggests
-  directories and common paths as you type.
+  space beside the path, to type a custom path. A single click on a part of
+  the path walks to that folder. Auto-complete suggests directories and common
+  paths as you type.
+  A right click on the bar opens a menu: the path can be copied to the
+  clipboard, a path from the clipboard can be pasted into it, and the bar can
+  be made editable. While the path is written, the menu of the text holds
+  *Select all*, *Cut*, *Copy* and *Paste*.
 * **Type-to-select** – while the file views have focus, typing characters
   selects the visible entry whose name starts with the typed text
   (case-insensitive) and scrolls it into view. The entry keeps its place
