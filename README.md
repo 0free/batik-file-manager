@@ -77,8 +77,9 @@ binary.
   the settings panel). A shortcut must use at least one modifier key
   (Ctrl / Alt / Shift / Super) together with a key; F1–F12 and Escape may
   stand alone. Shortcuts are captured by clicking a row and pressing the key.
-* **Editable location bar** – right-click the address bar (or double-click the
-  current folder segment) to type a custom path. Auto-complete suggests
+* **Editable location bar** – double-click the address bar, also on the empty
+  space beside the path, or right-click it, to type a custom path. A single
+  click on a part of the path walks to that folder. Auto-complete suggests
   directories and common paths as you type.
 * **Type-to-select** – while the file views have focus, typing characters
   selects the visible entry whose name starts with the typed text

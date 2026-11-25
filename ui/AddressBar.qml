@@ -19,6 +19,17 @@ import "../lib"
             search.focusInput();
         }
 
+        // The crumb that stands at the given place of the bar. Nothing is
+        // returned when the place is the empty space of the bar.
+        function crumbAt(x, y) {
+            for (var i = 0; i < crumbs.count; i++) {
+                var item = crumbs.itemAtIndex(i);
+                if (item && item.onName(x, y))
+                    return item;
+            }
+            return null;
+        }
+
         // Whether a right click at the point of the bar belongs to the field
         // of the search. The field takes no right clicks of its own, but they
         // must not fall through to the editing of the location.
@@ -309,22 +320,52 @@ import "../lib"
                 horizontalAlignment: I18n.alignment
             }
 
+            // Is the given place of the bar on the name of the folder? The
+            // place is given in the coordinates of the bar.
+            function onName(x, y) {
+                var target = hasIcon ? crumbIcon : crumbText;
+                if (!target)
+                    return false;
+                var p = target.mapToItem(bar, 0, 0);
+                return x >= p.x && x < p.x + target.width
+                    && y >= p.y && y < p.y + target.height;
+            }
+
+            // The mouse area of the name. It keeps the colour of the name
+            // when the mouse is on it; the click itself is taken by the
+            // mouse area of the bar.
             MouseArea {
                 id: crumbMouse
                 anchors.fill: parent.hasIcon ? crumbIcon : crumbText
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: Qt.RightButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: (mouse) => {
-                    if (mouse.button === Qt.RightButton) {
-                        bar.beginLocationEdit();
-                        return;
-                    }
-                    Fs.navigate(modelData.path);
-                }
-                onDoubleClicked: bar.beginLocationEdit()
+                onClicked: bar.beginLocationEdit()
             }
         }
+    }
+
+    // The click on the bar of the path. The crumbs are looked up in it, so
+    // that a single click walks to the folder and a double click makes the
+    // location editable, also on the empty space of the bar.
+    // It lies above the crumbs: the click belongs to it, and the mouse that
+    // hovers over a name still reaches the name itself.
+    MouseArea {
+        anchors.left: crumbs.left
+        anchors.right: crumbs.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: false
+        visible: !bar.locationEditing
+        onClicked: (mouse) => {
+            // The place of the click, in the coordinates of the bar.
+            var p = mapToItem(bar, mouse.x, mouse.y);
+            var item = bar.crumbAt(p.x, p.y);
+            if (item)
+                Fs.navigate(item.modelData.path);
+        }
+        onDoubleClicked: bar.beginLocationEdit()
     }
 
     // Escape cancels location editing.
