@@ -22,9 +22,12 @@ binary.
   when the columns stand next to each other, and the compact view fills the
   width with columns when they stand below each other. In the list view the
   columns stand next to each other as many as the window holds and the rest
-  comes below them. The entries keep their order: the folders come first and
-  the files follow in the same column, so the folders never stand in a row or
-  a column of their own.
+  comes below them. In the vertical view the entries fill the rows of the
+  columns that stand next to each other: the first entries stand side by side
+  in the first row and the next ones in the row below. In the horizontal view
+  every column is filled from top to bottom, as in a newspaper. The entries
+  keep their order: the folders come first and the files follow, so the
+  folders never stand in a row or a column of their own.
 * **Full file names** – names are never trimmed. Every column of the list
   and compact view is as wide as the longest name it holds, so a column is
   never wider than it needs to be and no name is cut off. The name column of

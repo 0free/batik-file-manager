@@ -72,6 +72,22 @@ Item {
         return Math.max(1, Math.ceil(total / columns));
     }
 
+    // The width of the column with the given number in a band. The entries
+    // fill the rows of a band, so the column holds every count-th entry of
+    // it.
+    function bandColumnWidth(base, col, count, rows) {
+        var max = 0;
+        for (var t = 0; t < rows; t++) {
+            var index = base + col + t * count;
+            if (index >= Fs.visible.length)
+                break;
+            var w = measure.widthOf(Fs.visible[index]);
+            if (w > max)
+                max = w;
+        }
+        return max;
+    }
+
     // The columns stand next to each other or one below the other.
     readonly property bool stacked: Config.listScrollDirection === "vertical"
 
@@ -222,18 +238,29 @@ Item {
         }
         if (idx === -1)
             idx = 0;
+        // The step to the row below and the step to the file beside it.
+        // When the columns stand next to each other, the file below is the
+        // next one and the file beside it is a column further. When the
+        // entries fill the rows of a band, it is the other way round.
+        var down = 1;
+        var side = mode.rowsPerColumn;
+        var band = mode.stacked ? mode.bandCountOf(idx) : 1;
+        if (band > 1) {
+            down = band;
+            side = 1;
+        }
         if (key === Qt.Key_Up)
-            idx = Math.max(0, idx - 1);
+            idx = Math.max(0, idx - down);
         else if (key === Qt.Key_Down)
-            idx = Math.min(visible.length - 1, idx + 1);
+            idx = Math.min(visible.length - 1, idx + down);
         else if (key === Qt.Key_Left)
-            idx = Math.max(0, idx - mode.rowsPerColumn);
+            idx = Math.max(0, idx - side);
         else if (key === Qt.Key_Right)
-            idx = Math.min(visible.length - 1, idx + mode.rowsPerColumn);
+            idx = Math.min(visible.length - 1, idx + side);
         else if (key === Qt.Key_PageUp)
-            idx = Math.max(0, idx - mode.rowsPerColumn);
+            idx = Math.max(0, idx - mode.rowsPerColumn * down);
         else if (key === Qt.Key_PageDown)
-            idx = Math.min(visible.length - 1, idx + mode.rowsPerColumn);
+            idx = Math.min(visible.length - 1, idx + mode.rowsPerColumn * down);
         else if (key === Qt.Key_Home)
             idx = 0;
         else if (key === Qt.Key_End)
@@ -262,6 +289,7 @@ Item {
                 "width": nameWidth + nameSpace + fieldSpace,
                 "start": 0,
                 "count": Fs.visible.length,
+                "bandCount": 1,
                 "indices": indices,
                 "rows": Fs.visible.slice(0)
             });
@@ -283,6 +311,7 @@ Item {
                     "width": rw,
                     "start": raw[r].start,
                     "count": raw[r].count,
+                    "bandCount": 1,
                     "indices": ri,
                     "rows": Fs.visible.slice(raw[r].start, raw[r].start + raw[r].count)
                 });
@@ -298,46 +327,82 @@ Item {
         }
         // The columns stand next to each other as many as the view holds and
         // the rest comes below them, so that the page scrolls down. The
-        // entries keep their order: the folders first, then the files, and
-        // the files follow in the same column.
-        var cols = measure.columns(Fs.visible, rowsPerColumn);
+        // entries keep their order: the folders first, then the files. They
+        // fill the rows of a band, not its columns: the first entries stand
+        // side by side in the first row, the next ones in the second row.
+        var rows = mode.rowsPerColumn;
+        var total = Fs.visible.length;
         // A band is a row of columns that stand next to each other. The
         // bands come one below the other.
         var bandY = 0;
-        var bandRows = 0;
-        var bandWidth = 0;
-        for (var c = 0; c < cols.length; c++) {
-            var w = cols[c].width + nameSpace + fieldSpace;
-            // The row of columns is full, the next one comes below it.
-            if (c > 0 && bandWidth + w > mode.width) {
-                bandY += bandRows * rowHeight;
-                bandRows = 0;
-                bandWidth = 0;
+        var base = 0;
+        while (base < total) {
+            // How many columns stand next to each other in this band? The
+            // width of a column depends on the number of the columns, so
+            // the number is tried until the band fits in the view.
+            var count = Math.max(1, Math.ceil((total - base) / rows));
+            while (count > 1) {
+                var bandWidth = 0;
+                for (var j = 0; j < count; j++)
+                    bandWidth += mode.bandColumnWidth(base, j, count, rows)
+                        + nameSpace + fieldSpace;
+                if (bandWidth <= mode.width)
+                    break;
+                count--;
             }
-            var x = bandWidth;
-            bandWidth += w;
-            if (cols[c].count > bandRows)
-                bandRows = cols[c].count;
-            if (I18n.rtl)
-                x = mode.width - x - w;
-            var ci = [];
-            for (var n = 0; n < cols[c].count; n++)
-                ci.push(cols[c].start + n);
-            out.push({
-                "x": x,
-                "y": bandY,
-                "width": w,
-                "start": cols[c].start,
-                "count": cols[c].count,
-                "indices": ci,
-                "rows": Fs.visible.slice(cols[c].start, cols[c].start + cols[c].count)
-            });
+            // The columns of the band stand next to each other.
+            var x = 0;
+            var bandRows = 0;
+            for (var c = 0; c < count; c++) {
+                var w = mode.bandColumnWidth(base, c, count, rows)
+                    + nameSpace + fieldSpace;
+                // The entries of the column: every count-th entry of the
+                // band, so that the rows of the band are filled first.
+                var ci = [];
+                var entries = [];
+                for (var t = 0; t < rows; t++) {
+                    var index = base + c + t * count;
+                    if (index >= total)
+                        break;
+                    ci.push(index);
+                    entries.push(Fs.visible[index]);
+                }
+                if (entries.length > bandRows)
+                    bandRows = entries.length;
+                var px = x;
+                x += w;
+                if (I18n.rtl)
+                    px = mode.width - px - w;
+                out.push({
+                    "x": px,
+                    "y": bandY,
+                    "width": w,
+                    "start": ci.length > 0 ? ci[0] : 0,
+                    "count": ci.length,
+                    "bandCount": count,
+                    "indices": ci,
+                    "rows": entries
+                });
+            }
+            base += count * rows;
+            bandY += bandRows * rowHeight;
         }
         return out;
     }
 
     function columnHeight(column) {
         return Math.max(column.count * rowHeight, rowHeight);
+    }
+
+    // The number of columns that stand next to each other in the band that
+    // holds the entry with the given index.
+    function bandCountOf(index) {
+        var cols = mode.columnData;
+        for (var i = 0; i < cols.length; i++) {
+            if (cols[i].indices.indexOf(index) !== -1)
+                return cols[i].bandCount ? cols[i].bandCount : 1;
+        }
+        return 1;
     }
 
     // Is the column on the page? The columns that are not on the page do not
