@@ -134,6 +134,9 @@ binary.
   of the desktop follows the colour scheme of the interface.
 * **File operations** – rename, delete (permanent or to the XDG trash), move,
   copy, new folder, new file, open with the desktop handler.
+  The name of a file and its ending stand in two fields of their own, so
+  that the ending can be changed without touching the name. The field of
+  the name is as wide as the name needs, a long name is not cut off.
   When a file is thrown away, deleted or moved away, the file that takes
   its place is picked out, so that the hand stays where it was. A file that
   is renamed keeps the selection under its new name.

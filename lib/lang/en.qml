@@ -317,6 +317,7 @@ QtObject {
         "format.rar": "RAR",
         "sort.frameWidth": "Frame width",
         "sort.frameHeight": "Frame height",
+        "dialog.extension": "Extension",
         "videos.broken": "The video file is incomplete or damaged. It holds no video information.",
         "videos.rotate": "Turn the video",
         "videos.size": "The size of the picture",

@@ -17,6 +17,18 @@ Item {
     implicitHeight: 32
     implicitWidth: 200
 
+    // The width the field needs to show its text whole, without cutting it
+    // off. A field that is made to fit its text takes this width.
+    readonly property int fittedWidth: Math.ceil(textMetrics.width)
+        + (control.text.length > 0 && control.showClear ? 46 : 20)
+
+    TextMetrics {
+        id: textMetrics
+        font: input.font
+        // The text of the field, or the hint of it when the field is empty.
+        text: control.text.length > 0 ? control.text : control.placeholder
+    }
+
     function focusInput() {
         input.forceActiveFocus();
         input.selectAll();

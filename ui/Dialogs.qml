@@ -25,6 +25,10 @@ Item {
     property var transferPaths: []
     // The name that was refused, it is shown under the field.
     property string nameError: ""
+    // The name of the file that is renamed, in two pieces: the name itself
+    // and the ending that follows the last dot.
+    property string nameValue: ""
+    property string extValue: ""
     // The application that was picked in the "open with" chooser and the
     // paths it is asked to open.
     property var openWithApp: null
@@ -33,6 +37,10 @@ Item {
     property string openWithSearch: ""
 
     readonly property bool active: type.length > 0
+
+    // A file has an ending, a folder has none. Only a file that is renamed
+    // is shown the field of the ending.
+    readonly property bool extShown: type === "rename" && !!target && !target.dir
 
     visible: opacity > 0
     opacity: active ? 1 : 0
@@ -55,7 +63,11 @@ Item {
                     if (dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to") {
                         pathInput.setValue(dialogs.inputValue);
                         pathInput.focusInput();
-                    } else if (dialogs.type === "rename" || dialogs.type === "newfolder") {
+                    } else if (dialogs.type === "rename") {
+                        // The fields are already filled by showRename, only
+                        // the hand is put into the field of the name.
+                        nameInput.focusInput();
+                    } else if (dialogs.type === "newfolder") {
                         nameInput.setValue(dialogs.inputValue);
                         nameInput.focusInput();
                     }
@@ -78,7 +90,15 @@ Item {
     Rectangle {
         id: card
         anchors.centerIn: parent
-        width: Math.min(dialogs.width - 32, Math.max(420, actionButtons.implicitWidth + 40))
+        width: {
+            var base = Math.max(420, actionButtons.implicitWidth + 40);
+            // The card is as wide as the fields of the name need.
+            if (dialogs.extShown)
+                base = Math.max(base, dialogs.nameFieldWidth()
+                    + dialogs.extFieldWidth() + extDot.width
+                    + renameRow.spacing * 2 + 40);
+            return Math.min(dialogs.width - 32, base);
+        }
         height: cardBody.implicitHeight + 40
         radius: Theme.radiusLarge
         color: Theme.surface
@@ -111,13 +131,44 @@ Item {
                 horizontalAlignment: I18n.alignment
             }
 
-            AppInput {
-                id: nameInput
+            // The name of the file and its ending, in two fields. The field
+            // of the name is as wide as the name needs, so that a long name
+            // is not cut off.
+            Row {
+                id: renameRow
                 width: parent.width
-                height: 32
+                spacing: 4
                 visible: dialogs.type === "rename" || dialogs.type === "newfolder"
-                placeholder: dialogs.placeholder()
-                onAccepted: dialogs.accept()
+                LayoutMirroring.enabled: I18n.rtl
+
+                AppInput {
+                    id: nameInput
+                    height: 32
+                    width: dialogs.type === "newfolder" ? renameRow.width
+                        : dialogs.nameFieldWidth()
+                    placeholder: dialogs.placeholder()
+                    onAccepted: dialogs.accept()
+                }
+
+                Text {
+                    id: extDot
+                    visible: dialogs.extShown
+                    height: nameInput.height
+                    text: "."
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSize
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignHCenter
+                }
+
+                AppInput {
+                    id: extInput
+                    visible: dialogs.extShown
+                    height: 32
+                    width: dialogs.extFieldWidth()
+                    placeholder: I18n.t("dialog.extension")
+                    onAccepted: dialogs.accept()
+                }
             }
 
             PathInput {
@@ -615,7 +666,7 @@ Item {
     function placeholder() {
         switch (type) {
         case "rename":
-            return target ? target.name : "";
+            return target ? dialogs.nameValue : "";
         case "newfolder":
             return I18n.t("dialog.folderName");
         case "move":
@@ -650,6 +701,34 @@ Item {
         return "OK";
     }
 
+    // The width of the field of the name. It grows with the name, so that a
+    // long name is not cut off, and it leaves the room of the field of the
+    // ending.
+    function nameFieldWidth() {
+        var dot = extDot.visible ? extDot.width : 0;
+        var room = Math.max(160, width - 32 - 40) - extFieldWidth() - dot
+            - renameRow.spacing * 2;
+        return Math.max(120, Math.min(room, nameInput.fittedWidth));
+    }
+
+    // The width of the field of the ending. It fits the ending.
+    function extFieldWidth() {
+        if (!extShown)
+            return 0;
+        return Math.max(56, Math.min(180, extInput.fittedWidth));
+    }
+
+    // The name of a file and its ending. The dot that starts the ending is
+    // the last one of the name, but not the one at the very beginning:
+    // ".bashrc" is a name without an ending.
+    function splitName(name) {
+        var text = String(name);
+        var dot = text.lastIndexOf(".");
+        if (dot <= 0 || dot === text.length - 1)
+            return { "name": text, "ext": "" };
+        return { "name": text.substring(0, dot), "ext": text.substring(dot + 1) };
+    }
+
     // A name is a name, it does not hold a path.
     function validName(value) {
         if (value.length === 0)
@@ -673,6 +752,10 @@ Item {
                 ok = false;
                 break;
             }
+            // The name and the ending stand in two fields, they are put
+            // together again here.
+            if (dialogs.extShown && extInput.text.length > 0)
+                value = value + "." + extInput.text;
             if (!validName(value)) {
                 nameError = I18n.t("dialog.badName");
                 ok = false;
@@ -772,6 +855,13 @@ Item {
             return;
         target = entry;
         inputValue = entry.name;
+        var parts = dialogs.splitName(entry.name);
+        nameValue = parts.name;
+        extValue = parts.ext;
+        // The name and the ending stand in two fields, each of them gets
+        // its own piece of the name.
+        nameInput.setValue(parts.name);
+        extInput.setValue(parts.ext);
         type = "rename";
     }
 

@@ -317,6 +317,7 @@ QtObject {
         "format.rar": "RAR",
         "sort.frameWidth": "画面宽度",
         "sort.frameHeight": "画面高度",
+        "dialog.extension": "扩展名",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",
