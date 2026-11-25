@@ -555,6 +555,11 @@ QtObject {
     // Start the decoding and the sound.
     function begin(at) {
         videos.pendingStart = -1;
+        // The video is not stopped any more: the decoding begins and goes
+        // on until the video is over or the user stops it. Without this the
+        // end of the video would be taken for a stop, and the video would
+        // be decoded once more at its end, where it has no picture.
+        videos.stopping = false;
         videos.startOffset = at;
         videos.frameProc.command = [
             Helper.binary, "video-frames", videos.current,
@@ -633,6 +638,15 @@ QtObject {
             return;
         }
         if (answer && answer.ok === false) {
+            // A decoding that begins at the end of the video finds no
+            // picture: that is a video that is over, not a broken one.
+            if (videos.duration > 0 && videos.position >= videos.duration - 1) {
+                videos.playing = false;
+                videos.position = videos.duration;
+                videos.pausedAt = videos.duration;
+                videos.stopSound();
+                return;
+            }
             videos.error = answer.error ? answer.error : "";
             videos.playing = false;
             // The sound stops too, the picture and the sound must never
@@ -668,6 +682,17 @@ QtObject {
         if (videos.pendingStart >= 0)
             return;
         if (!videos.frameProc.running) {
+            // The decoder is gone. When the video stands at its end, it is
+            // over: there is no picture behind the end of the video, and a
+            // decoding that begins there would only say that the video has
+            // no pictures.
+            if (videos.duration > 0 && videos.position >= videos.duration - 1) {
+                videos.playing = false;
+                videos.position = videos.duration;
+                videos.pausedAt = videos.duration;
+                videos.stopSound();
+                return;
+            }
             // The decoder is gone, the video goes on.
             videos.restartDecoder();
             return;

@@ -122,7 +122,9 @@ binary.
   button: the frame is shown as it is (a pixel of the video is a pixel of the
   screen), twice as big, fitted into the window, or the window takes the whole
   screen. The window takes the size of the frame with a small border around it
-  and never grows beyond the screen.
+  and never grows beyond the screen. A video that is over keeps its last
+  picture, without a word about an error; only a video that breaks in the
+  middle says that it does not come any more.
 * **Status bar** – show or hide the item count at the bottom of the view.
 * **Progress bar** – while files are copied, moved or deleted, and while
   archives are packed or unpacked, a bar above the status bar shows how far
