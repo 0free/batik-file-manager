@@ -147,8 +147,10 @@ binary.
   what is done with the files, and the button says what happens when it is
   pressed.
   The name of a file and its ending stand in two fields of their own, so
-  that the ending can be changed without touching the name. The field of
-  the name is as wide as the name needs, a long name is not cut off.
+  that the ending can be changed without touching the name. The box of the
+  rename takes the whole width of the window and follows it when the window
+  is made wider or narrower; the field of the name takes the room that is
+  left beside the field of the ending, so the whole name is seen.
   When a file is thrown away, deleted or moved away, the file that takes
   its place is picked out, so that the hand stays where it was. A file that
   is renamed keeps the selection under its new name.

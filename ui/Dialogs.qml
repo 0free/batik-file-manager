@@ -91,12 +91,12 @@ Item {
         id: card
         anchors.centerIn: parent
         width: {
+            // The box of the rename takes the whole width of the window, so
+            // that the name of the file has room for itself. It follows the
+            // window when the window is made wider or narrower.
+            if (dialogs.type === "rename")
+                return Math.max(420, dialogs.width - 32);
             var base = Math.max(420, actionButtons.implicitWidth + 40);
-            // The card is as wide as the fields of the name need.
-            if (dialogs.extShown)
-                base = Math.max(base, dialogs.nameFieldWidth()
-                    + dialogs.extFieldWidth() + extDot.width
-                    + renameRow.spacing * 2 + 40);
             return Math.min(dialogs.width - 32, base);
         }
         height: cardBody.implicitHeight + 40
@@ -144,8 +144,7 @@ Item {
                 AppInput {
                     id: nameInput
                     height: 32
-                    width: dialogs.type === "newfolder" ? renameRow.width
-                        : dialogs.nameFieldWidth()
+                    width: dialogs.nameFieldWidth()
                     placeholder: dialogs.placeholder()
                     onAccepted: dialogs.accept()
                 }
@@ -702,14 +701,17 @@ Item {
         return "OK";
     }
 
-    // The width of the field of the name. It grows with the name, so that a
-    // long name is not cut off, and it leaves the room of the field of the
-    // ending.
+    // The width of the field of the name. It takes the room that is left in
+    // the row, so that the whole name of the file is seen. The field of the
+    // ending stands at the far end of the row.
     function nameFieldWidth() {
+        // Without a field of the ending the name takes the whole row.
+        if (!extShown)
+            return renameRow.width;
         var dot = extDot.visible ? extDot.width : 0;
-        var room = Math.max(160, width - 32 - 40) - extFieldWidth() - dot
+        var room = renameRow.width - extFieldWidth() - dot
             - renameRow.spacing * 2;
-        return Math.max(120, Math.min(room, nameInput.fittedWidth));
+        return Math.max(120, room);
     }
 
     // The width of the field of the ending. It fits the ending.
