@@ -57,28 +57,20 @@ Item {
     // A little slack so the scroll bar cannot push a row into a new column.
     readonly property int rowsInView: Math.max(1, Math.floor((height - 10) / rowHeight))
 
-    // The rows a column holds. When the columns stand one below the other,
-    // the entries are shared out among as many columns as the view holds,
-    // so that the room of the view is used and the rows stand in a straight
-    // line across the page. Every column then holds as many rows as the
-    // others.
-    readonly property int rowsPerColumn: {
-        if (!mode.stacked)
-            return mode.rowsInView;
-        var total = Fs.visible.length;
-        if (total <= 0)
-            return mode.rowsInView;
-        var columns = Math.max(1, Math.ceil(total / mode.rowsInView));
-        return Math.max(1, Math.ceil(total / columns));
-    }
+    // The rows a column holds. The view holds this many rows, and every
+    // column of a band holds the same number of them, so that the rows
+    // stand in a straight line across the page and no column is longer
+    // than the others.
+    readonly property int rowsPerColumn: mode.rowsInView
 
-    // The width of the column with the given number in a band. The entries
-    // fill the rows of a band, so the column holds every count-th entry of
-    // it.
-    function bandColumnWidth(base, col, count, rows) {
+    // The width of the column with the given number. The entries fill the
+    // rows, so the column holds every count-th entry of the list. The width
+    // is the same in every band, so that the columns stand in a straight
+    // line when the page is scrolled.
+    function bandColumnWidth(col, count) {
         var max = 0;
-        for (var t = 0; t < rows; t++) {
-            var index = base + col + t * count;
+        for (var t = 0; ; t++) {
+            var index = col + t * count;
             if (index >= Fs.visible.length)
                 break;
             var w = measure.widthOf(Fs.visible[index]);
@@ -330,32 +322,40 @@ Item {
         // entries keep their order: the folders first, then the files. They
         // fill the rows of a band, not its columns: the first entries stand
         // side by side in the first row, the next ones in the second row.
-        var rows = mode.rowsPerColumn;
+        var rows = mode.rowsInView;
         var total = Fs.visible.length;
+        // How many columns stand next to each other? The width of a column
+        // depends on the number of the columns, so the number is tried
+        // until the band fits in the width of the view.
+        var count = Math.max(1, Math.ceil(total / rows));
+        while (count > 1) {
+            var bandWidth = 0;
+            for (var j = 0; j < count; j++)
+                bandWidth += mode.bandColumnWidth(j, count)
+                    + nameSpace + fieldSpace;
+            if (bandWidth <= mode.width)
+                break;
+            count--;
+        }
+        // The room that is left is shared among the columns, so that the
+        // band fills the width of the view.
+        var used = 0;
+        for (var u = 0; u < count; u++)
+            used += mode.bandColumnWidth(u, count) + nameSpace + fieldSpace;
+        var extra = count > 0
+            ? Math.max(0, Math.floor((mode.width - used) / count)) : 0;
         // A band is a row of columns that stand next to each other. The
-        // bands come one below the other.
+        // bands come one below the other. Every band has the same columns
+        // and the same widths, so that they stand in a straight line when
+        // the page is scrolled.
         var bandY = 0;
         var base = 0;
         while (base < total) {
-            // How many columns stand next to each other in this band? The
-            // width of a column depends on the number of the columns, so
-            // the number is tried until the band fits in the view.
-            var count = Math.max(1, Math.ceil((total - base) / rows));
-            while (count > 1) {
-                var bandWidth = 0;
-                for (var j = 0; j < count; j++)
-                    bandWidth += mode.bandColumnWidth(base, j, count, rows)
-                        + nameSpace + fieldSpace;
-                if (bandWidth <= mode.width)
-                    break;
-                count--;
-            }
             // The columns of the band stand next to each other.
             var x = 0;
             var bandRows = 0;
             for (var c = 0; c < count; c++) {
-                var w = mode.bandColumnWidth(base, c, count, rows)
-                    + nameSpace + fieldSpace;
+                var w = mode.bandColumnWidth(c, count) + nameSpace + fieldSpace + extra;
                 // The entries of the column: every count-th entry of the
                 // band, so that the rows of the band are filled first.
                 var ci = [];

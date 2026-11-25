@@ -24,7 +24,10 @@ binary.
   columns stand next to each other as many as the window holds and the rest
   comes below them. In the vertical view the entries fill the rows of the
   columns that stand next to each other: the first entries stand side by side
-  in the first row and the next ones in the row below. In the horizontal view
+  in the first row and the next ones in the row below. The columns are as wide
+  as the longest name they hold, they fill the width of the window and every
+  band of columns is the same, so that the columns stand in a straight line
+  when the page is scrolled. In the horizontal view
   every column is filled from top to bottom, as in a newspaper. The entries
   keep their order: the folders come first and the files follow, so the
   folders never stand in a row or a column of their own.
