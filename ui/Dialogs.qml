@@ -171,6 +171,17 @@ Item {
                 }
             }
 
+            // The label of the field of the place. It stands above the
+            // field it belongs to.
+            Text {
+                width: parent.width
+                visible: dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to"
+                text: I18n.t("dialog.destination")
+                color: Theme.textFaint
+                font.pixelSize: Theme.fontSizeSmall
+                horizontalAlignment: I18n.alignment
+            }
+
             PathInput {
                 id: pathInput
                 width: parent.width
@@ -400,15 +411,6 @@ Item {
                 }
             }
 
-            Text {
-                width: parent.width
-                visible: dialogs.type === "move" || dialogs.type === "copy" || dialogs.type === "extract-to"
-                text: I18n.t("dialog.destination")
-                color: Theme.textFaint
-                font.pixelSize: Theme.fontSizeSmall
-                horizontalAlignment: I18n.alignment
-            }
-
             // Buttons ---------------------------------------------------------
             Row {
                 id: actionButtons
@@ -612,7 +614,7 @@ Item {
         case "overwrite":
             return I18n.t("dialog.overwriteTitle");
         case "rename":
-            return I18n.t("dialog.rename");
+            return I18n.t("dialog.renameTitle");
         case "newfolder":
             return I18n.t("dialog.newFolder");
         case "delete":
@@ -620,11 +622,10 @@ Item {
         case "confirmDelete":
             return I18n.t("dialog.confirmDelete");
         case "move":
-            return I18n.t("dialog.move");
         case "copy":
-            return I18n.t("dialog.copy");
+            return I18n.t("dialog.whereTo");
         case "openwith":
-            return I18n.t("menu.openWith");
+            return I18n.t("dialog.openWith");
         case "about":
             return "batik";
         case "compress":
@@ -656,9 +657,9 @@ Item {
         case "about":
             return I18n.t("dialog.aboutMessage");
         case "compress":
-            return I18n.t("dialog.compressMessage");
+            return I18n.t("dialog.compressMessage", Fs.path);
         case "extract-to":
-            return I18n.t("dialog.extractToMessage", I18n.t("status.item", 1));
+            return I18n.t("dialog.extractToMessage", extractSource);
         }
         return "";
     }
@@ -694,9 +695,9 @@ Item {
         case "openwith":
             return I18n.t("openWith.open");
         case "compress":
-            return I18n.t("dialog.compress");
+            return I18n.t("common.create");
         case "extract-to":
-            return I18n.t("dialog.extractTo");
+            return I18n.t("dialog.unpack");
         }
         return "OK";
     }
