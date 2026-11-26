@@ -479,6 +479,15 @@ FloatingWindow {
         case "openintab":
             window.openInTab(contextEntry);
             break;
+        case "devicemount":
+            mainPanel.deviceMount();
+            break;
+        case "deviceunmount":
+            mainPanel.deviceUnmount();
+            break;
+        case "deviceeject":
+            mainPanel.deviceEject();
+            break;
         case "edit":
             if (Editor.canOpen(contextEntry))
                 Editor.open(contextEntry);
@@ -899,6 +908,7 @@ FloatingWindow {
                 Layout.preferredWidth: Config.showMainPanel ? Config.mainPanelWidth : 0
                 Layout.fillHeight: true
                 visible: Config.showMainPanel
+                menuHost: window
             }
 
             ViewArea {

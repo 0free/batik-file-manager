@@ -7,6 +7,12 @@ Rectangle {
 
     color: Theme.bgAlt
     property bool periodEditMode: false
+    // The window that shows the menus. The device of the sidebar has one of
+    // its own: the right click on a device offers to mount it, to unmount
+    // it or to take it out.
+    property var menuHost: null
+    // The device the menu was opened for.
+    property var menuDevice: null
 
     Rectangle {
         anchors.left: I18n.rtl ? parent.left : parent.right
@@ -43,6 +49,96 @@ Rectangle {
         if (mount.kind === "network")
             return false;
         return !Icons.usesSystemType(side.deviceIconName(mount));
+    }
+
+    // The devices that stand in the sidebar: the ones that are mounted and
+    // the ones that are not. A device that is not mounted can be mounted, a
+    // mounted one can be unmounted and taken out.
+    readonly property var deviceList: {
+        var list = [];
+        for (var i = 0; i < Fs.userMounts.length; i++) {
+            var mount = Fs.userMounts[i];
+            list.push({
+                "label": mount.label,
+                "path": mount.path,
+                "device": mount.device,
+                "disk": side.diskOf(mount.device),
+                "mounted": true,
+                "total": mount.total,
+                "free": mount.free,
+                "size": mount.total,
+                "kind": mount.kind
+            });
+        }
+        for (var j = 0; j < Fs.devices.length; j++) {
+            var device = Fs.devices[j];
+            if (device.mounted)
+                continue;
+            list.push({
+                "label": device.label && device.label.length > 0
+                    ? device.label : device.device,
+                "path": "",
+                "device": device.device,
+                "disk": device.disk,
+                "mounted": false,
+                "total": 0,
+                "free": 0,
+                "size": device.size,
+                "kind": device.kind,
+                "removable": device.removable
+            });
+        }
+        return list;
+    }
+
+    // The drive a device belongs to. The list of the devices knows it, the
+    // mounts of the system do not tell it.
+    function diskOf(device) {
+        for (var i = 0; i < Fs.devices.length; i++) {
+            if (Fs.devices[i].device === device)
+                return Fs.devices[i].disk;
+        }
+        return device;
+    }
+
+    // Can the device be taken out of the machine? The drives of the system
+    // cannot, the ones that are plugged in can.
+    function canEject(device) {
+        return device.kind === "usb" || device.removable === true;
+    }
+
+    // The menu of a device: it can be mounted, unmounted or taken out.
+    function openDeviceMenu(device, point) {
+        if (!menuHost)
+            return;
+        menuDevice = device;
+        var items = [];
+        if (device.mounted)
+            items.push({ "id": "deviceunmount", "label": I18n.t("device.unmount"), "icon": "unmount" });
+        else
+            items.push({ "id": "devicemount", "label": I18n.t("device.mount"), "icon": "mount" });
+        if (side.canEject(device))
+            items.push({ "id": "deviceeject", "label": I18n.t("device.eject"), "icon": "eject" });
+        menuHost.openContextMenu(items, point);
+    }
+
+    // The device of the menu is mounted, unmounted or taken out.
+    function deviceMount() {
+        if (!menuDevice)
+            return;
+        Fs.mountDevice(menuDevice.device);
+    }
+
+    function deviceUnmount() {
+        if (!menuDevice)
+            return;
+        Fs.unmountDevice(menuDevice.device);
+    }
+
+    function deviceEject() {
+        if (!menuDevice)
+            return;
+        Fs.ejectDevice(menuDevice.disk);
     }
 
     function iconForPlace(place) {
@@ -442,12 +538,12 @@ Rectangle {
                 width: content.width
                 height: 1
                 color: Theme.borderSoft
-                visible: Config.showDevices && Fs.userMounts.length > 0
+                visible: Config.showDevices && side.deviceList.length > 0
             }
 
             Text {
                 width: content.width
-                visible: Config.showDevices && Fs.userMounts.length > 0
+                visible: Config.showDevices && side.deviceList.length > 0
                 text: I18n.t("sidebar.devices")
                 color: Theme.textFaint
                 font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
@@ -459,7 +555,7 @@ Rectangle {
             }
 
             Repeater {
-                model: Fs.userMounts
+                model: side.deviceList
 
                 delegate: Rectangle {
                     required property var modelData
@@ -508,6 +604,7 @@ Rectangle {
 
                             // Usage bar ----------------------------------------
                             Rectangle {
+                                visible: modelData.mounted
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.leftMargin: 4
@@ -531,7 +628,9 @@ Rectangle {
                             Text {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                text: Format.size(modelData.total - modelData.free) + " / " + Format.size(modelData.total)
+                                text: modelData.mounted
+                                    ? Format.size(modelData.total - modelData.free) + " / " + Format.size(modelData.total)
+                                    : I18n.t("device.notMounted") + " \u00b7 " + Format.size(modelData.size)
                                 color: Theme.textFaint
                                 font.pixelSize: Math.max(8, Theme.fontSizeSmall - 1)
                                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
@@ -545,7 +644,19 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Fs.navigate(modelData.path)
+                        onClicked: (mouse) => {
+                            if (mouse.button === Qt.RightButton) {
+                                side.openDeviceMenu(modelData,
+                                    mapToItem(null, mouse.x, mouse.y));
+                                return;
+                            }
+                            // A device that is not mounted is mounted first.
+                            if (!modelData.mounted) {
+                                Fs.mountDevice(modelData.device);
+                                return;
+                            }
+                            Fs.navigate(modelData.path);
+                        }
                     }
                 }
             }

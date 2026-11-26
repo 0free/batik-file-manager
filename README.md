@@ -264,6 +264,12 @@ binary.
 * **Navigation** with breadcrumbs, back/forward/up history, sidebar places,
   mounted devices with free space, and a status bar. The mark and the name
   of the app stand at the beginning of the status bar.
+* **Devices** – the sidebar shows the drives that are plugged in: the ones
+  that are mounted, with the room they have left, and the ones that are not
+  mounted yet. A click mounts a device that is not mounted, a right click
+  offers to mount it, to unmount it or to take it out of the machine. The
+  disk manager of the desktop does the work, so that the rules of the system
+  are kept.
 
 ## Requirements
 
@@ -372,6 +378,10 @@ batik-helper thumbnail <path> <out> [size]
 batik-helper open <path>         # xdg-open
 batik-helper places              # standard directories that exist
 batik-helper mounts              # mounted volumes with free space
+batik-helper devices             # the drives that are plugged in
+batik-helper mount <device>      # mount a drive
+batik-helper unmount <device>    # unmount a drive
+batik-helper eject <device>      # take a drive out, it is powered off
 batik-helper system              # colour scheme, accent colour and icon theme
 batik-helper icons <name>...     # the icons of the icon theme of the desktop
 batik-helper icon-themes         # the icon themes that are installed

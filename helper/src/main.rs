@@ -2718,6 +2718,231 @@ fn cmd_mounts() -> Result<String, String> {
     Ok(format!("{{\"ok\":true,\"mounts\":[{}]}}", mounts.join(",")))
 }
 
+// Can the device be taken out of the machine? The kernel says it with a
+// flag of its own.
+fn removable_flag(name: &str) -> bool {
+    fs::read_to_string(format!("/sys/class/block/{}/removable", name))
+        .map(|t| t.trim() == "1")
+        .unwrap_or(false)
+}
+
+// Does the device hang on the usb bus? The path of the device in sysfs
+// runs over the controllers it is plugged into.
+fn is_usb_device(name: &str) -> bool {
+    fs::canonicalize(format!("/sys/class/block/{}", name))
+        .map(|p| p.to_string_lossy().contains("/usb"))
+        .unwrap_or(false)
+}
+
+// The size of a block device in bytes. The kernel counts it in blocks of
+// 512 bytes.
+fn block_size(name: &str) -> u64 {
+    let sectors: u64 = fs::read_to_string(format!("/sys/class/block/{}/size", name))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0);
+    sectors * 512
+}
+
+// The partitions of a disk. They lie in the folder of the disk in sysfs,
+// and each of them tells its own number in a file of its own.
+fn block_partitions(name: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(format!("/sys/class/block/{}", name)) {
+        for entry in entries.flatten() {
+            let part = entry.file_name().to_string_lossy().to_string();
+            if !part.starts_with(name) || part.len() <= name.len() {
+                continue;
+            }
+            if Path::new(&format!("/sys/class/block/{}/partition", part)).exists() {
+                parts.push(part);
+            }
+        }
+    }
+    parts.sort();
+    parts
+}
+
+// The folder where the device is mounted, when it is mounted at all.
+fn mount_point_of(device: &str) -> Option<String> {
+    let text = fs::read_to_string("/proc/mounts").ok()?;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        if unescape_mount(parts[0]) == device {
+            return Some(unescape_mount(parts[1]));
+        }
+    }
+    None
+}
+
+// What the disk manager of the desktop tells about a device: the name it
+// has, the place it is mounted, and whether it keeps the device to itself.
+struct DeviceInfo {
+    label: String,
+    mount: String,
+    ignore: bool,
+}
+
+// Ask the disk manager of the desktop about a device.
+fn udisks_info(device: &str) -> Option<DeviceInfo> {
+    let output = Command::new("udisksctl")
+        .arg("info")
+        .arg("-b")
+        .arg(device)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut info = DeviceInfo {
+        label: String::new(),
+        mount: String::new(),
+        ignore: false,
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("HintIgnore:") {
+            info.ignore = rest.trim() == "true";
+        } else if let Some(rest) = line.strip_prefix("IdLabel:") {
+            info.label = rest.trim().to_string();
+        } else if let Some(rest) = line.strip_prefix("MountPoints:") {
+            // A device that is mounted in more than one place is told with
+            // all its places, the first one is enough here.
+            info.mount = rest.trim().split_whitespace().next().unwrap_or("").to_string();
+        }
+    }
+    Some(info)
+}
+
+// The devices that can be plugged in and out: the sticks and the drives
+// that hang on the usb bus. Every volume of them is named: the partitions
+// of a disk, or the disk itself when it has no partitions. A device that
+// is mounted says where it is mounted, a device that is not mounted can
+// be mounted.
+fn cmd_devices() -> Result<String, String> {
+    let mut disks: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir("/sys/class/block") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            // The partitions are told apart by a file of their own.
+            if Path::new(&format!("/sys/class/block/{}/partition", name)).exists() {
+                continue;
+            }
+            // The made up devices are of no interest here.
+            if name.starts_with("loop")
+                || name.starts_with("ram")
+                || name.starts_with("zram")
+                || name.starts_with("dm-")
+                || name.starts_with("md")
+                || name.starts_with("sr")
+            {
+                continue;
+            }
+            // A device that can be taken out is told by the flag of the
+            // kernel or by the bus it hangs on.
+            if !removable_flag(&name) && !is_usb_device(&name) {
+                continue;
+            }
+            disks.push(name);
+        }
+    }
+    disks.sort();
+    let mut devices: Vec<String> = Vec::new();
+    for disk in &disks {
+        let parts = block_partitions(disk);
+        let volumes = if parts.is_empty() {
+            vec![disk.clone()]
+        } else {
+            parts
+        };
+        for volume in volumes {
+            let device = format!("/dev/{}", volume);
+            let size = block_size(&volume);
+            // A device that holds nothing cannot be mounted.
+            if size == 0 {
+                continue;
+            }
+            // The disk manager of the desktop knows the device best: it
+            // says where the device is mounted and which partitions it
+            // keeps for itself.
+            let info = udisks_info(&device);
+            if let Some(ref i) = info {
+                if i.ignore {
+                    continue;
+                }
+            }
+            let path = match info {
+                Some(ref i) if !i.mount.is_empty() => Some(i.mount.clone()),
+                _ => mount_point_of(&device),
+            };
+            let label = match info {
+                Some(ref i) if !i.label.is_empty() => i.label.clone(),
+                _ => fs_label(&device).unwrap_or_default(),
+            };
+            let kind = device_kind(&device, "");
+            devices.push(format!(
+                "{{\"device\":{},\"disk\":{},\"label\":{},\"size\":{},\"mounted\":{},\"path\":{},\"kind\":{},\"removable\":{}}}",
+                jstr(&device),
+                jstr(&format!("/dev/{}", disk)),
+                jstr(&label),
+                size,
+                jbool(path.is_some()),
+                jstr(path.as_deref().unwrap_or("")),
+                jstr(kind),
+                jbool(removable_flag(disk))
+            ));
+        }
+    }
+    Ok(format!("{{\"ok\":true,\"devices\":[{}]}}", devices.join(",")))
+}
+
+// Mount, unmount or take out a device. The disk manager of the desktop
+// does the work, so that the rules of the system are kept.
+fn cmd_udisks(action: &str, device: &str) -> Result<String, String> {
+    let mut command = Command::new("udisksctl");
+    command.arg(action).arg("-b").arg(device);
+    let output = command
+        .output()
+        .map_err(|e| format!("{}: {}", action, e))?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let text = if text.is_empty() { said.clone() } else { text };
+        // The program writes the name of the error in front of the text.
+        let mut wrong = String::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line == "Usage:" || line.starts_with("Use \"udisksctl") {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("GError: ") {
+                wrong = rest.trim().to_string();
+            } else if wrong.is_empty() {
+                wrong = line.to_string();
+            }
+            if !wrong.is_empty() {
+                break;
+            }
+        }
+        // The name of the error of the disk manager is of no use here.
+        let wrong = wrong.replace("GDBus.Error:org.freedesktop.UDisks2.Error.", "");
+        return Err(if wrong.is_empty() {
+            format!("{} failed", action)
+        } else {
+            wrong
+        });
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"message\":{},\"path\":{}}}",
+        jstr(&said),
+        jstr(&mount_point_of(device).unwrap_or_default())
+    ))
+}
+
 /// Read the filesystem volume label from sysfs for a block device.
 /// Returns the label if found, otherwise None.
 fn fs_label(device: &str) -> Option<String> {
@@ -3331,6 +3556,30 @@ fn main() {
         },
         "places" => cmd_places(),
         "mounts" => cmd_mounts(),
+        "devices" => cmd_devices(),
+        "mount" => {
+            if rest.is_empty() {
+                Err("mount requires a device".into())
+            } else {
+                cmd_udisks("mount", &rest[0])
+            }
+        }
+        "unmount" => {
+            if rest.is_empty() {
+                Err("unmount requires a device".into())
+            } else {
+                cmd_udisks("unmount", &rest[0])
+            }
+        }
+        "eject" => {
+            if rest.is_empty() {
+                Err("eject requires a device".into())
+            } else {
+                // The program of the disk manager has no eject command: the
+                // drive is powered off, so that it can be taken out safely.
+                cmd_udisks("power-off", &rest[0])
+            }
+        }
         "thumbnail" => {
             if rest.len() < 2 {
                 Err("thumbnail requires <file> <output> [size]".into())

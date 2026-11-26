@@ -65,6 +65,10 @@ QtObject {
     property int listRequestToken: 0
     property var places: []
     property var mounts: []
+    // The devices that are plugged in: the ones that are mounted and the
+    // ones that are not. The ones that are not can be mounted, the ones
+    // that are can be unmounted and taken out.
+    property var devices: []
     // Mounts excluding system disks (/ /boot /efi) so they are not shown
     // in the devices sidebar by default.
     readonly property var userMounts: mounts.filter(function (m) {
@@ -334,6 +338,48 @@ QtObject {
         Helper.exec(["mounts"], function (res) {
             if (res && res.ok)
                 mounts = res.mounts || [];
+        });
+        Helper.exec(["devices"], function (res) {
+            if (res && res.ok)
+                devices = res.devices || [];
+        });
+    }
+
+    // Mount a device. The disk manager of the desktop does the work, so
+    // that the rules of the system are kept.
+    function mountDevice(device) {
+        Helper.exec(["mount", String(device || "")], function (res) {
+            if (!res || !res.ok) {
+                error(res && res.error ? res.error : I18n.t("op.cannotMount"));
+                return;
+            }
+            notice(I18n.t("op.mounted", res.path ? res.path : String(device)));
+            loadPlaces();
+        });
+    }
+
+    // Unmount a device, so that it can be taken out of the machine.
+    function unmountDevice(device) {
+        Helper.exec(["unmount", String(device || "")], function (res) {
+            if (!res || !res.ok) {
+                error(res && res.error ? res.error : I18n.t("op.cannotUnmount"));
+                return;
+            }
+            notice(I18n.t("op.unmounted", String(device)));
+            loadPlaces();
+        });
+    }
+
+    // Take a device out: it is unmounted and the power is cut, so that it
+    // can be pulled out of the machine.
+    function ejectDevice(disk) {
+        Helper.exec(["eject", String(disk || "")], function (res) {
+            if (!res || !res.ok) {
+                error(res && res.error ? res.error : I18n.t("op.cannotEject"));
+                return;
+            }
+            notice(I18n.t("op.ejected", String(disk)));
+            loadPlaces();
         });
     }
 
