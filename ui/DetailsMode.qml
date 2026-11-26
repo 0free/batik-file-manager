@@ -110,16 +110,29 @@ Item {
         return width;
     }
 
-    // The name column is as wide as the longest name it holds, so that no
-    // name is cut off. The widths are kept by the measuring item, so a new
-    // listing only measures the names it does not know yet.
+    // The width the names ask for: the column is as wide as the longest name
+    // it holds, so that no name is cut off. The widths are kept by the
+    // measuring item, so a new listing only measures the names it does not
+    // know yet.
     readonly property int nameColumnWidth: {
         var info = columnMeasure.measure(Fs.visible);
-        return Math.max(220, info.width + 8);
+        return Math.max(120, info.width + 8);
     }
 
+    // The room the name column has in the window: the icon, the fields and
+    // the margins stand beside it. When the longest name does not fit in
+    // that room, the column is trimmed to it and the names are cut short,
+    // so that the table still fits the window.
+    readonly property int nameColumnRoom: Math.max(0, width - 12 - iconWidth
+        - 10 - 14 - columnsWidth - 20)
+
+    // The width the name column really gets: the room that is left in the
+    // window, but never less than the width a name can still be read in.
+    readonly property int nameColumn: Math.max(120,
+        Math.min(nameColumnWidth, nameColumnRoom))
+
     readonly property int minimumContentWidth: 12 + iconWidth + 10
-        + nameColumnWidth + 14 + columnsWidth + 20
+        + nameColumn + 14 + columnsWidth + 20
 
     // The width of the column that stands at the edge of the view, the wheel
     // scrolls to the side by it. The table has the name in the middle and
@@ -142,9 +155,7 @@ Item {
                 ? mode.columnWidths[mode.columnWidths.length - 1] : 120;
         }
         // The name in the middle of the table.
-        var nameLeft = I18n.rtl ? 20 + fields + 14 : 12 + mode.iconWidth + 10;
-        var nameRight = I18n.rtl ? content - 12 - mode.iconWidth - 10 : fieldsStart - 14;
-        return Math.max(120, nameRight - nameLeft);
+        return Math.max(120, mode.nameColumn);
     }
 
     // Scroll the content with the wheel. When the details are shown in
@@ -351,6 +362,7 @@ Item {
             interactive: false
 
             Item {
+                id: headerContent
                 width: Math.max(header.width, mode.minimumContentWidth)
                 height: header.height
 
@@ -358,11 +370,13 @@ Item {
                     id: nameHeader
                     anchors.left: I18n.rtl ? undefined : parent.left
                     anchors.right: I18n.rtl ? parent.right : undefined
-                    anchors.leftMargin: I18n.rtl ? 0 : 34
-                    anchors.rightMargin: I18n.rtl ? 34 : 0
+                    // The label stands where the names stand: beside the icon.
+                    anchors.leftMargin: I18n.rtl ? 0 : 12 + mode.iconWidth + 10
+                    anchors.rightMargin: I18n.rtl ? 12 + mode.iconWidth + 10 : 0
                     // Without a width the area collapses to zero pixels: it
                     // must span the free space before the column headers.
-                    width: parent.width - 34 - 12 - headerColumns.width
+                    width: Math.max(0, parent.width - 12 - mode.iconWidth - 10
+                        - 12 - headerColumns.width)
                     height: header.height
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -389,10 +403,9 @@ Item {
 
                 Row {
                     id: headerColumns
-                    anchors.left: I18n.rtl ? parent.left : undefined
-                    anchors.right: I18n.rtl ? undefined : parent.right
-                    anchors.leftMargin: I18n.rtl ? 20 : 0
-                    anchors.rightMargin: I18n.rtl ? 0 : 20
+                    // The fields stand at the far end of the table, as the
+                    // fields of the rows do.
+                    x: I18n.rtl ? 20 : headerContent.width - 20 - headerColumns.width
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: gap
                     LayoutMirroring.enabled: I18n.rtl
@@ -558,11 +571,14 @@ Item {
                 source: Icons.forEntry(modelData)
             }
 
+            // The name column: as wide as the longest name of the folder, or
+            // as wide as the room in the window when the names are longer.
             Column {
-                anchors.left: I18n.rtl ? rowColumns.right : entryIcon.right
-                anchors.right: I18n.rtl ? entryIcon.left : rowColumns.left
-                anchors.leftMargin: I18n.rtl ? 14 : 10
-                anchors.rightMargin: I18n.rtl ? 10 : 14
+                anchors.left: I18n.rtl ? undefined : entryIcon.right
+                anchors.right: I18n.rtl ? entryIcon.left : undefined
+                anchors.leftMargin: I18n.rtl ? 0 : 10
+                anchors.rightMargin: I18n.rtl ? 10 : 0
+                width: mode.nameColumn
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: gap
 
@@ -594,10 +610,12 @@ Item {
 
             Row {
                 id: rowColumns
-                anchors.left: I18n.rtl ? parent.left : undefined
-                anchors.right: I18n.rtl ? undefined : parent.right
-                anchors.leftMargin: I18n.rtl ? 20 : 0
-                anchors.rightMargin: I18n.rtl ? 0 : 20
+                // The fields stand at the far end of the table: on the right
+                // in a left to right language, on the left in a right to left
+                // one. The place is set by hand, because the mirroring turns
+                // the anchors the other way round and would put the fields
+                // over the names.
+                x: I18n.rtl ? 20 : row.width - 20 - rowColumns.width
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: gap
                 LayoutMirroring.enabled: I18n.rtl

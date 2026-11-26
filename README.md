@@ -34,8 +34,11 @@ binary.
 * **Full file names** – names are never trimmed. Every column of the list
   and compact view is as wide as the longest name it holds, so a column is
   never wider than it needs to be and no name is cut off. The name column of
-  the details view is as wide as the longest name, and every field column of
-  it is as wide as the text it holds. When the table is wider than the view,
+  the details view is as wide as the longest name too, but never wider than
+  the room that is left in the window: when the names are longer than that,
+  they are cut short in the middle, so that the table still fits the window.
+  Every field column of the details view is as wide as the text it holds.
+  When the table is wider than the view,
   a scroll bar appears below it and the table is scrolled to the side with
   it or with `Shift` + mouse wheel, so that the names and the fields can
   both be seen. Grid tiles widen or wrap the name.
