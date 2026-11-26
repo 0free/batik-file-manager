@@ -296,6 +296,31 @@ A desktop entry is provided in `batik.desktop`; copy it to
 `~/.local/share/applications/` and adjust the path if you move the app.
 The entry must run `start`, and `start` must be executable.
 
+The mark of the app is `icons/batik.svg`. Copy it to
+`~/.local/share/icons/hicolor/scalable/apps/batik.svg`, so that the
+desktop can find it, and the entry of the app points to it with
+`Icon=batik`.
+
+The panel of the desktop looks for the mark of a running window by the
+name the app has in the session. QuickShell carries the name
+`org.quickshell`, so a small entry with that name tells the panel which
+mark belongs to the windows of batik:
+
+```desktop
+[Desktop Entry]
+Type=Application
+Name=Batik
+Icon=batik
+Exec=/home/linux/file-manager/start
+Terminal=false
+NoDisplay=true
+```
+
+Save it as `~/.local/share/applications/org.quickshell.desktop`. It stays
+out of the menus (`NoDisplay`); it is only there for the panel. When the
+app is given another name in the session (`QS_APP_ID`), the entry has to
+carry that name instead.
+
 The settings are kept in `~/.config/batik/settings.json`. The previous
 version is kept beside it as `settings.json.bak`, and is used when the
 settings file is ever missing or cut short.
@@ -348,7 +373,7 @@ file-manager/
 │   ├── DateFilterRow.qml   one date of a period, with its period of time
 │   ├── Dialogs.qml      rename / delete / move / copy / about
 │   └── App*.qml         small reusable controls (button, slider, switch, …)
-├── icons/               SVG icon set (ui, uiw, type)
+├── icons/               SVG icon set (ui, uiw, type) and batik.svg, the mark of the app
 └── tools/gen-icons.sh   regenerates the icon set
 ```
 
