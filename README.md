@@ -11,7 +11,7 @@ binary.
   * *List* – one row per entry. The columns are filled from top to bottom and
     continue in the next column; every column is as wide as the longest name
     it holds.
-  * *Details* – rich rows with name, path, size, type, modified time and
+  * *Details* – rich rows with name, size, type, modified time and
     permissions. The columns can be switched on and off and re-ordered in the
     settings.
   * *Grid* – large tiles with optional image previews.
@@ -107,6 +107,9 @@ binary.
   regular expression (`^ $ | ? * + ( ) { } [ ] \`) is read as a pattern and
   matched as one; the dot is not one of them, it stands in most file names
   and endings.
+  A result that lies in another folder than the one that is shown can be
+  reached: right click on it and *Open folder* opens the folder that holds
+  it, leaves the search and picks the file out in it.
 * **Hidden files** – show or hide dot files, and when shown, place them at
   the top or bottom of the list.
 * **Show extensions** – show or hide file extensions in file names.
@@ -236,6 +239,10 @@ binary.
   left or to the right, a column that is missing can be added from a list
   beside the menu, and the panel of the columns opens. The columns that
   hold a date always stand at the end of the view.
+  The place of a file is not written under its name any more: the address
+  bar says where the files are, and while searching the column of the place
+  says where each result lives. A link still shows where it points to,
+  that is told nowhere else.
 * **Grid view with resizable tiles** – `Ctrl` + mouse wheel makes the tiles
   of the grid bigger or smaller.
 * **Interface languages** – the whole interface can be switched between

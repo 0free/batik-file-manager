@@ -330,6 +330,7 @@ QtObject {
         "menu.moveColumnLeft": "Déplacer vers la gauche",
         "menu.moveColumnRight": "Déplacer vers la droite",
         "menu.addColumn": "Ajouter une colonne",
+        "menu.openFolder": "Ouvrir le dossier",
         "videos.broken": "Le fichier vidéo est incomplet ou endommagé. Il ne contient aucune information vidéo.",
         "videos.rotate": "Tourner la vidéo",
         "videos.size": "La taille de l'image",

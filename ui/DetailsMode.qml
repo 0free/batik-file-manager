@@ -25,8 +25,10 @@ Item {
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.detailsFontSize
-    // A row is at least as tall as the text that stands in it.
-    readonly property int rowHeight: Math.max(Math.round((Theme.rowHeight + 6) * scale), mode.fontSize + 8, 40)
+    // A row is at least as tall as the text that stands in it. Only a link
+    // has a second line, the place of the file is not written under the
+    // name any more.
+    readonly property int rowHeight: Math.max(Math.round(Theme.rowHeight * scale), mode.fontSize + 8, 40)
 
     // The menu of a column of the header asks for the key of the column
     // and the place where it was opened.
@@ -323,9 +325,6 @@ Item {
             || key === "height" || key === "bitrate" || key === "duration";
     }
 
-    // The path line is only shown on wide windows.
-    readonly property bool showPath: width > 1240
-
     Rectangle {
         id: header
         anchors.top: parent.top
@@ -553,12 +552,15 @@ Item {
                     elide: Text.ElideMiddle
                 }
 
+                // The place of the file is not written under its name: the
+                // address bar says where the files are, and while searching
+                // the column of the place says where each result lives. A
+                // link still shows where it points to, that is told nowhere
+                // else.
                 Text {
                     width: parent.width
-                    visible: mode.showPath || (modelData.link && modelData.target.length > 0)
-                    text: modelData.link && modelData.target.length > 0
-                        ? (I18n.rtl ? "← " : "→ ") + modelData.target
-                        : modelData.path
+                    visible: modelData.link && modelData.target.length > 0
+                    text: (I18n.rtl ? "← " : "→ ") + modelData.target
                     color: parent.parent.selected ? Theme.selectionText : Theme.textFaint
                     font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
                     font.family: Theme.monoFamily

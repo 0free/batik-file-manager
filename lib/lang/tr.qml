@@ -330,6 +330,7 @@ QtObject {
         "menu.moveColumnLeft": "Sola taşı",
         "menu.moveColumnRight": "Sağa taşı",
         "menu.addColumn": "Sütun ekle",
+        "menu.openFolder": "Klasörü aç",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

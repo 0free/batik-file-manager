@@ -330,6 +330,7 @@ QtObject {
         "menu.moveColumnLeft": "向左移动",
         "menu.moveColumnRight": "向右移动",
         "menu.addColumn": "添加列",
+        "menu.openFolder": "打开文件夹",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

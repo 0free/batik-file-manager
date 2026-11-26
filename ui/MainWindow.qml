@@ -323,6 +323,10 @@ FloatingWindow {
         var items = [
             { "id": "open", "label": I18n.t("menu.open"), "icon": "external" }
         ];
+        // While searching, the file may lie in another folder than the one
+        // that is shown: the menu offers to go to the folder that holds it.
+        if (Fs.searchText.trim().length > 0 && contextEntry && !contextEntry.dir)
+            items.push({ "id": "openfolder", "label": I18n.t("menu.openFolder"), "icon": "folderopen" });
         // A folder can be opened in a tab of its own, a file has no use for
         // it.
         if (contextEntry && contextEntry.dir)
@@ -462,6 +466,16 @@ FloatingWindow {
         case "open":
             Fs.openEntry(contextEntry);
             break;
+        case "openfolder": {
+            // The folder that holds the file is opened, the search is left
+            // and the file is picked out, so that the user sees where it was.
+            var holder = Fs.parentOf(contextEntry.path);
+            if (holder.length > 0) {
+                Fs.selectAfterLoad = contextEntry.path;
+                Fs.navigate(holder);
+            }
+            break;
+        }
         case "openintab":
             window.openInTab(contextEntry);
             break;

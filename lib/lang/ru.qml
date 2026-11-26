@@ -330,6 +330,7 @@ QtObject {
         "menu.moveColumnLeft": "Переместить влево",
         "menu.moveColumnRight": "Переместить вправо",
         "menu.addColumn": "Добавить столбец",
+        "menu.openFolder": "Открыть папку",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",
