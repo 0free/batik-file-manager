@@ -800,6 +800,29 @@ QtObject {
         changed();
     }
 
+    // Pick out the given files. The files are taken in the order of the
+    // view, so that the selection stands in the order of the view as well.
+    // When add is true the files join the ones that are already picked out,
+    // otherwise they are the only ones that are picked out.
+    function selectPaths(paths, add) {
+        var list = add ? selected.slice() : [];
+        // The place of every file in the view.
+        var order = {};
+        for (var i = 0; i < visible.length; i++)
+            order[visible[i].path] = i;
+        var sorted = paths.slice().sort(function (a, b) {
+            var ia = order[a] !== undefined ? order[a] : 999999;
+            var ib = order[b] !== undefined ? order[b] : 999999;
+            return ia - ib;
+        });
+        for (var j = 0; j < sorted.length; j++) {
+            if (list.indexOf(sorted[j]) === -1)
+                list.push(sorted[j]);
+        }
+        selected = list;
+        changed();
+    }
+
     function clearSelection() {
         if (selected.length === 0)
             return;

@@ -446,6 +446,34 @@ Item {
         return h;
     }
 
+    // The place of the entries that are shown, so that the band of the
+    // mouse can tell which of them lie in it.
+    function entryRects() {
+        var out = [];
+        for (var i = 0; i < rep.count; i++) {
+            var column = rep.itemAt(i);
+            if (!column)
+                continue;
+            var items = column.contentItem.children;
+            for (var j = 0; j < items.length; j++) {
+                var it = items[j];
+                if (!it.modelData || !it.modelData.path)
+                    continue;
+                var spot = it.mapToItem(mode, 0, 0);
+                out.push({ "path": it.modelData.path, "x": spot.x, "y": spot.y,
+                    "w": it.width, "h": it.height });
+            }
+        }
+        return out;
+    }
+
+    // The band of the mouse: the entries that lie in it are highlighted and
+    // are picked out when the button is let go.
+    SelectionBand {
+        id: selection
+        view: mode
+    }
+
     Flickable {
         id: scroller
         anchors.fill: parent
@@ -533,6 +561,7 @@ Item {
             height: column.cellHeight
 
             readonly property bool selected: Fs.isSelected(modelData.path)
+                || selection.paths[modelData.path] === true
 
             Rectangle {
                 anchors.fill: parent
@@ -624,8 +653,11 @@ Item {
                 // the entry comes when the mouse has stayed a moment.
                 onEntered: mode.hoverRequested(modelData,
                     mapToItem(null, cellMouse.mouseX, cellMouse.mouseY))
-                onPositionChanged: (mouse) => mode.hoverMoved(
-                    mapToItem(null, mouse.x, mouse.y))
+                onPositionChanged: (mouse) => {
+                    mode.hoverMoved(mapToItem(null, mouse.x, mouse.y));
+                    // The band of the mouse follows the mouse.
+                    selection.move(mapToItem(mode, mouse.x, mouse.y));
+                }
                 onExited: mode.hoverEnded()
                 // Drag & drop: carry the selected entries so they can be
                 // dropped onto a folder row to move (or Ctrl+copy) them.
@@ -639,6 +671,10 @@ Item {
                     // The keys that are held now decide whether the drag
                     // copies the files or moves them.
                     Fs.dragModifiers = mouse.modifiers;
+                    // The band of the mouse begins when the button is held
+                    // down on an entry.
+                    if (mouse.button === Qt.LeftButton)
+                        selection.press(mapToItem(mode, mouse.x, mouse.y), mouse.modifiers);
                     // Keep the click, so that a double click opens the entry
                     // that was clicked, even when the view has moved its
                     // content to bring the column into the middle.
@@ -647,11 +683,17 @@ Item {
                         clicks.press(spot.x, spot.y, modelData);
                     }
                 }
-                onReleased: pressButton = Qt.NoButton
+                onReleased: {
+                    pressButton = Qt.NoButton;
+                    // The entries that lie in the band are picked out.
+                    selection.release();
+                }
+                // The press was taken away, the band is given up.
+                onCanceled: selection.cancel()
                 // The files are carried out of the window as well: the drag
                 // holds their addresses, so that another program can take
                 // them. A file that is not picked is dragged on its own.
-                Drag.active: pressed && pressButton === Qt.LeftButton
+                Drag.active: pressed && pressButton === Qt.LeftButton && !selection.armed
                     && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)
                 Drag.mimeData: Fs.dragMimeData(Fs.dragPaths(modelData))
                 // The mark of the file follows the pointer, so that the user
@@ -661,6 +703,10 @@ Item {
                 // The files may be copied or moved.
                 Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                 onClicked: (m) => {
+                    // The band of the mouse has picked the entries out, the
+                    // click that comes after it must do nothing.
+                    if (selection.used)
+                        return;
                     interacted();
                     if (m.button === Qt.RightButton) {
                         // Keep a multi selection when the right click lands on

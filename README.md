@@ -171,6 +171,13 @@ binary.
   When a file is thrown away, deleted or moved away, the file that takes
   its place is picked out, so that the hand stays where it was. A file that
   is renamed keeps the selection under its new name.
+* **Picking many files** – many files can be picked out with a band of the
+  mouse: hold the left button down on a file and drag it over the others.
+  The files that lie in the band are highlighted while the button is held
+  down, and they are picked out when the button is let go. With the control
+  key they join the files that are already picked out, with the shift key the
+  band stretches the selection from the file that was picked out last.
+  A quick drag of the mouse carries the file instead, as it always did.
 * **Dragging files** – a file that is dragged onto a folder is moved there,
   with the control key it is copied. Files that are dragged out of the
   window are carried to the other programs: their addresses are given to
