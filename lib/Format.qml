@@ -31,6 +31,8 @@ QtObject {
         if (bytes === undefined || bytes === null)
             return "";
         var b = Math.max(0, Number(bytes));
+        if (!isFinite(b))
+            return "\u200E0 B\u200E";
         if (b < 1024)
             return "\u200E" + Math.round(b) + " B\u200E";
         if (b < 1048576)
@@ -91,40 +93,6 @@ QtObject {
             return "—";
         return formatDateCustom(epoch, Config.dateFormat) + " "
             + formatTimeCustom(epoch, Config.timeFormat);
-    }
-
-    function dateShort(epoch) {
-        if (!epoch)
-            return "—";
-        return formatDateCustom(epoch, Config.dateFormat) + " "
-            + formatTimeCustom(epoch, Config.timeFormat);
-    }
-
-    function dateOnly(epoch) {
-        if (!epoch)
-            return "—";
-        return formatDateCustom(epoch, Config.dateFormat);
-    }
-
-    function relative(epoch) {
-        if (!epoch)
-            return "—";
-        var diff = Math.floor(Date.now() / 1000) - Number(epoch);
-        if (diff < 60)
-            return "just now";
-        if (diff < 3600)
-            return Math.floor(diff / 60) + " min ago";
-        if (diff < 86400)
-            return Math.floor(diff / 3600) + " h ago";
-        if (diff < 604800)
-            return Math.floor(diff / 86400) + " d ago";
-        return dateOnly(epoch);
-    }
-
-    function percent(part, whole) {
-        if (!whole)
-            return "0%";
-        return Math.round((part / whole) * 100) + "%";
     }
 
     // The size of the picture of an image or a video.

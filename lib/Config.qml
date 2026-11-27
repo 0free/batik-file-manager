@@ -1173,16 +1173,8 @@ QtObject {
         migrateFilter();
         toolbarOrder = (Array.isArray(data["toolbarOrder"]) ? data["toolbarOrder"] : toolbarOrder)
             .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar" && id !== "viewtree" && id !== "photoViewer"; });
-        // A button that came with a newer version is put at the end of the
-        // order of an older one, so that it is there at all.
-        var order = toolbarOrder.slice();
-        for (var t = 0; t < toolbarCatalog.length; t++) {
-            if (order.indexOf(toolbarCatalog[t].id) === -1)
-                order.push(toolbarCatalog[t].id);
-        }
-        toolbarOrder = order;
         toolbarHidden = (Array.isArray(data["toolbarHidden"]) ? data["toolbarHidden"] : toolbarHidden)
-            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "sidebar" && id !== "viewtree" && id !== "photoViewer"; });
+            .filter(function (id) { return id !== "datefilter" && id !== "periods" && id !== "viewmode" && id !== "sidebar" && id !== "viewtree" && id !== "photoViewer"; });
         toolbarPosition = data["toolbarPosition"] !== undefined ? data["toolbarPosition"] : toolbarPosition;
         // Migrate old "titlebar" value to "aboveLocationBar".
         if (toolbarPosition === "titlebar")
@@ -1240,13 +1232,26 @@ QtObject {
     function load() {
         loadAttempts = loadAttempts + 1;
         Helper.exec(["config", "get", "settings"], function (res) {
-            if (res && res.ok && res.value) {
-                apply(res.value);
-                settingsReadable = true;
-                loaded = true;
-                cfg.settingsLoaded();
-                loadFolderSettings();
-                return;
+            if (res && res.ok) {
+                // The helper says whether the settings file is there and
+                // whether it can be understood. A file that is not there at
+                // all is not a fault: the defaults may be written. A file
+                // that is there but cannot be read must not be written
+                // over, for the values of the user may still be in it.
+                // A helper that does not say it is judged by the value it
+                // gives.
+                var readable = res.readable !== undefined
+                    ? res.readable === true
+                    : !!res.value;
+                if (readable) {
+                    if (res.value)
+                        apply(res.value);
+                    settingsReadable = true;
+                    loaded = true;
+                    cfg.settingsLoaded();
+                    loadFolderSettings();
+                    return;
+                }
             }
             // The settings could not be read yet, the helper may still be
             // starting. They are read again a few times; until they are

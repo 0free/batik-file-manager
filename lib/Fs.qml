@@ -30,11 +30,14 @@ QtObject {
     // whole list for every row it draws.
     property var selectedLookup: ({})
     onSelectedChanged: {
-        var map = {};
+        var map = Object.create(null);
         for (var i = 0; i < selected.length; i++)
             map[selected[i]] = true;
         selectedLookup = map;
     }
+    // The file that was picked out last. A range of files is taken from it
+    // to the file that is picked out next.
+    property string anchorPath: ""
     // The keys that were held when a drag of this program began. The key
     // of the control means a copy.
     property int dragModifiers: 0
@@ -154,7 +157,10 @@ QtObject {
             entries = res.entries || [];
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || folderStamp;
-            var seen = {};
+            // A map without a prototype, so that a file called "toString"
+            // or "constructor" is not taken for one of the keys of the
+            // object itself.
+            var seen = Object.create(null);
             for (var j = 0; j < entries.length; j++)
                 seen[entries[j].path] = true;
             var existing = [];
@@ -753,8 +759,9 @@ QtObject {
         var options = nameCompareOptions;
         var arr = list.slice();
         arr.sort(function (a, b) {
-            // Folders always take priority over hidden files: hidden files
-            // sort after all folders regardless of hiddenFirst.
+            // Folders come before the files when the folders are put first.
+            // Hidden files come before the other ones when they are put
+            // first, and after them otherwise.
             if (Config.foldersFirst && a.dir !== b.dir)
                 return a.dir ? -1 : 1;
             if (a.hidden !== b.hidden)
@@ -807,11 +814,13 @@ QtObject {
         else
             list.splice(idx, 1);
         selected = list;
+        anchorPath = p || "";
         changed();
     }
 
     function selectOnly(p) {
         selected = p ? [p] : [];
+        anchorPath = p || "";
         changed();
     }
 
@@ -827,8 +836,12 @@ QtObject {
         var list = visible;
         var from = -1;
         var to = -1;
+        // The range starts at the file that was picked out last. When that
+        // file is not in the view any more, the first picked out file is
+        // used instead.
+        var start = anchorPath.length > 0 ? anchorPath : (selected.length > 0 ? selected[0] : "");
         for (var i = 0; i < list.length; i++) {
-            if (list[i].path === selected[0])
+            if (list[i].path === start)
                 from = i;
             if (list[i].path === p)
                 to = i;
@@ -852,8 +865,10 @@ QtObject {
     // otherwise they are the only ones that are picked out.
     function selectPaths(paths, add) {
         var list = add ? selected.slice() : [];
-        // The place of every file in the view.
-        var order = {};
+        // The place of every file in the view. A map without a prototype, so
+        // that a file called "toString" is not taken for a key of the object
+        // itself.
+        var order = Object.create(null);
         for (var i = 0; i < visible.length; i++)
             order[visible[i].path] = i;
         var sorted = paths.slice().sort(function (a, b) {
@@ -866,6 +881,7 @@ QtObject {
                 list.push(sorted[j]);
         }
         selected = list;
+        anchorPath = sorted.length > 0 ? sorted[sorted.length - 1] : "";
         changed();
     }
 
@@ -930,7 +946,7 @@ QtObject {
     function skipTransfer(operation, paths, destination, conflicts) {
         if (!paths || paths.length === 0 || !destination)
             return;
-        var taken = {};
+        var taken = Object.create(null);
         for (var i = 0; i < conflicts.length; i++)
             taken[conflicts[i]] = true;
         var rest = [];
@@ -1347,9 +1363,9 @@ QtObject {
                 return;
         }
         if (copy)
-            copyEntries(paths, destination);
+            copyEntries(paths, dest);
         else
-            moveEntries(paths, destination);
+            moveEntries(paths, dest);
     }
 
     function checkTransferTargets(operation, paths, destination) {
@@ -1461,7 +1477,9 @@ QtObject {
     }
     readonly property int fileCount: Math.max(0, visible.length - folderCount)
 
-    readonly property int selectedSize: {
+    // The sizes are kept as real numbers: a folder can hold more than the
+    // two gigabytes an int can carry.
+    readonly property real selectedSize: {
         var total = 0;
         var sel = selectedEntries();
         for (var i = 0; i < sel.length; i++) {
@@ -1471,7 +1489,7 @@ QtObject {
         return total;
     }
 
-    readonly property int totalSize: {
+    readonly property real totalSize: {
         var total = 0;
         for (var i = 0; i < entries.length; i++) {
             var size = entries[i] ? entries[i].size : 0;
