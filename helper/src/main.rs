@@ -2396,6 +2396,31 @@ fn legacy_settings(cfg: &J) -> Option<J> {
     Some(J::Obj(clean))
 }
 
+/// Whether the settings file is there, and whether it can be understood.
+///
+/// A file that is not there at all is not a fault: the defaults may be
+/// written. A file that is there but cannot be read must not be written
+/// over, for the values of the user may still be in it.
+fn settings_file_state() -> (bool, bool) {
+    settings_file_state_at(&config_path())
+}
+
+fn settings_file_state_at(path: &Path) -> (bool, bool) {
+    let backup = path.with_extension("json.bak");
+    if !path.exists() && !backup.exists() {
+        return (false, true);
+    }
+    let readable = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| json_parse(&text))
+        .is_some()
+        || fs::read_to_string(&backup)
+            .ok()
+            .and_then(|text| json_parse(&text))
+            .is_some();
+    (true, readable)
+}
+
 fn cmd_config_get(key: Option<&str>) -> Result<String, String> {
     let cfg = read_config();
     match key {
@@ -2412,6 +2437,18 @@ fn cmd_config_get(key: Option<&str>) -> Result<String, String> {
                 }
                 Some(value) => value,
             };
+            if k == "settings" {
+                // The program is told whether there is a settings file and
+                // whether it can be read, so that it writes the defaults
+                // only when nothing of the user can be lost.
+                let (exists, readable) = settings_file_state();
+                return Ok(format!(
+                    "{{\"ok\":true,\"value\":{},\"exists\":{},\"readable\":{}}}",
+                    value.render(),
+                    exists,
+                    readable
+                ));
+            }
             Ok(format!("{{\"ok\":true,\"value\":{}}}", value.render()))
         }
     }
@@ -2884,8 +2921,13 @@ fn cmd_devices() -> Result<String, String> {
                 _ => fs_label(&device).unwrap_or_default(),
             };
             let kind = device_kind(&device, "");
+            // The room of the device is only known when it is mounted.
+            let (total, free) = match path {
+                Some(ref mount) => disk_info(Path::new(mount)).unwrap_or((0, 0)),
+                None => (0, 0),
+            };
             devices.push(format!(
-                "{{\"device\":{},\"disk\":{},\"label\":{},\"size\":{},\"mounted\":{},\"path\":{},\"kind\":{},\"removable\":{}}}",
+                "{{\"device\":{},\"disk\":{},\"label\":{},\"size\":{},\"mounted\":{},\"path\":{},\"kind\":{},\"removable\":{},\"total\":{},\"free\":{}}}",
                 jstr(&device),
                 jstr(&format!("/dev/{}", disk)),
                 jstr(&label),
@@ -2893,7 +2935,9 @@ fn cmd_devices() -> Result<String, String> {
                 jbool(path.is_some()),
                 jstr(path.as_deref().unwrap_or("")),
                 jstr(kind),
-                jbool(removable_flag(disk))
+                jbool(removable_flag(disk)),
+                total,
+                free
             ));
         }
     }
@@ -3781,6 +3825,37 @@ mod tests {
         fs::remove_file(&file).unwrap();
         let value = read_config_from(&file);
         assert!(value.render().contains("\"fontSize\":15"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_state_of_the_settings_file_is_told() {
+        let dir = std::env::temp_dir().join("batik-settings-state-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        // No file at all: there is nothing of the user to lose, the
+        // defaults may be written.
+        let (exists, readable) = settings_file_state_at(&file);
+        assert!(!exists);
+        assert!(readable);
+        // A file that can be read: it is there and it is understood.
+        fs::write(&file, "{\"settings\":{\"fontSize\":15}}").unwrap();
+        let (exists, readable) = settings_file_state_at(&file);
+        assert!(exists);
+        assert!(readable);
+        // A file that is cut short and has no copy: it must not be written
+        // over.
+        fs::write(&file, "{\"settings\":{\"font").unwrap();
+        let (exists, readable) = settings_file_state_at(&file);
+        assert!(exists);
+        assert!(!readable);
+        // A file that is cut short but has a good copy: the copy is read, so
+        // the settings may be written.
+        fs::write(&file.with_extension("json.bak"), "{\"settings\":{}}").unwrap();
+        let (exists, readable) = settings_file_state_at(&file);
+        assert!(exists);
+        assert!(readable);
         let _ = fs::remove_dir_all(&dir);
     }
 
