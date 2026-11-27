@@ -27,20 +27,19 @@ Rectangle {
     // Inner padding of the panel, independent of the global spacing.
     readonly property int padding: 14
 
-    // A dropdown that is open catches the clicks of the whole window, it
-    // has to be closed when the panel goes away. The key that is waited for
-    // is caught by an item that can only be seen while the panel is open, so
-    // a capture that is still running has to be given up when the panel
-    // goes away.
+    // The key that is waited for is caught by an item that can only be seen
+    // while the panel is open, so a capture that is still running has to be
+    // given up when the panel goes away. Otherwise every shortcut of the
+    // window stays asleep until the panel is opened again.
     onShownChanged: {
         if (!shown) {
-            closeDropdowns();
             Config.capturingShortcut = false;
             Config.capturingId = "";
         }
     }
 
-    // The escape key closes the panel when it holds the focus.
+    // The escape key closes the panel when it holds the focus. The window
+    // closes it as well, the key is taken by the window first.
     Keys.onEscapePressed: panel.shown = false
 
     // Header ---------------------------------------------------------------

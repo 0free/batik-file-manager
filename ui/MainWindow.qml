@@ -1381,6 +1381,8 @@ FloatingWindow {
         else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen) titleBar.closeMenus();
+        else if (shortcutSettings.shown) shortcutSettings.shown = false;
+        else if (periodEditorWindow.open) periodEditorWindow.close();
         else if (settings.shown) Config.showSettings = false;
         else Fs.clearSelection();
     }
