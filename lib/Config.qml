@@ -2292,6 +2292,20 @@ QtObject {
         return "";
     }
 
+    // Is the category one of the built in ones? A built in category is only
+    // a name for a kind of file, the file itself can have a mark of its
+    // own, the language it is written in. A category the user made keeps
+    // the mark the user gave it.
+    function isDefaultCategory(category) {
+        if (!category || !category.id)
+            return false;
+        for (var i = 0; i < defaultCategories.length; i++) {
+            if (defaultCategories[i].id === category.id)
+                return true;
+        }
+        return false;
+    }
+
     // Filters of older versions used the built in category ids.
     function migrateFilter() {
         var legacy = {

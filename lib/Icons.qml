@@ -70,6 +70,93 @@ QtObject {
         "file": "file"
     })
 
+    // The marks of the languages of the program. The name of the mark is
+    // the name of the file of the icon, the ending of the file is the key.
+    readonly property var languageIcons: ({
+        "js": "js", "mjs": "js", "cjs": "js", "jsx": "js",
+        "ts": "ts", "tsx": "ts",
+        "py": "py", "pyw": "py", "pyi": "py",
+        "rb": "rb",
+        "rs": "rs",
+        "go": "go",
+        "java": "java", "class": "java",
+        "c": "c", "h": "c",
+        "cpp": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "hh": "cpp",
+        "hxx": "cpp", "ipp": "cpp",
+        "cs": "cs",
+        "php": "php", "php3": "php", "php4": "php", "php5": "php",
+        "phtml": "php",
+        "pl": "pl", "pm": "pl",
+        "lua": "lua",
+        "kt": "kt", "kts": "kt",
+        "swift": "swift",
+        "scala": "scala", "sc": "scala",
+        "dart": "dart",
+        "hs": "hs", "lhs": "hs",
+        "ex": "ex", "exs": "ex",
+        "erl": "erl", "hrl": "erl", "escript": "erl",
+        "clj": "clj", "cljs": "clj", "cljc": "clj",
+        "vue": "vue",
+        "svelte": "svelte",
+        "sh": "sh", "bash": "sh", "zsh": "sh", "fish": "sh", "ksh": "sh",
+        "ps1": "ps1", "psm1": "ps1", "psd1": "ps1",
+        "bat": "bat", "cmd": "bat",
+        "asm": "asm", "s": "asm",
+        "m": "m", "mm": "m",
+        "html": "html", "htm": "html", "xhtml": "html",
+        "css": "css",
+        "scss": "scss", "sass": "scss", "less": "scss",
+        "json": "json", "jsonc": "json",
+        "xml": "xml", "xsd": "xml", "xsl": "xml",
+        "yaml": "yaml", "yml": "yaml",
+        "toml": "toml",
+        "ini": "ini", "cfg": "ini", "conf": "ini", "properties": "ini",
+        "sql": "sql",
+        "make": "make", "mk": "make",
+        "cmake": "cmake",
+        "gradle": "gradle",
+        "env": "env",
+        "proto": "proto", "pb": "proto",
+        "tex": "tex", "sty": "tex", "cls": "tex",
+        "diff": "diff", "patch": "diff"
+    })
+
+    // The files that are named after the thing they are: a Makefile, a
+    // Dockerfile, a Cargo.toml.
+    readonly property var languageIconsByName: ({
+        "makefile": "make", "gnumakefile": "make", "bsdmakefile": "make",
+        "justfile": "make", "meson.build": "make",
+        "dockerfile": "docker", "containerfile": "docker",
+        "docker-compose.yml": "docker",
+        "rakefile": "rb", "gemfile": "rb",
+        "cargo.toml": "rs", "cargo.lock": "rs",
+        "requirements.txt": "py", "pipfile": "py", "setup.py": "py",
+        "tsconfig.json": "ts", "jsconfig.json": "js",
+        "cmakelists.txt": "cmake"
+    })
+
+    // The mark of the language of a file, told by the ending of the file.
+    function languageMark(ext) {
+        var key = String(ext || "").toLowerCase();
+        if (key.length === 0)
+            return "";
+        // The map is a plain object, a name that is a word of javascript
+        // would give a function instead of the name of a mark.
+        if (!Object.prototype.hasOwnProperty.call(languageIcons, key))
+            return "";
+        return languageIcons[key];
+    }
+
+    // The mark of the language of a file, told by the name of the file.
+    function markForName(name) {
+        var key = String(name || "").toLowerCase();
+        if (key.length === 0)
+            return "";
+        if (!Object.prototype.hasOwnProperty.call(languageIconsByName, key))
+            return "";
+        return languageIconsByName[key];
+    }
+
     function forEntry(entry) {
         if (!entry)
             return type("file");
@@ -78,12 +165,23 @@ QtObject {
         if (entry.link)
             return type("link");
         // A user defined category with matching extensions wins over the
-        // built in classification.
+        // built in classification. A built in category is only a name for a
+        // kind of file, the language of the file has a mark of its own.
         var category = Config.categoryOf(entry);
-        if (category && category.icon)
+        var builtIn = typeof Config.isDefaultCategory === "function"
+            && Config.isDefaultCategory(category);
+        if (category && category.icon && !builtIn)
             return type(category.icon);
-        var mapped = byCategory[entry.cat];
-        return type(mapped !== undefined ? mapped : "file");
+        // The mark of the language of the file.
+        var mark = markForName(entry.name);
+        if (mark.length === 0)
+            mark = languageMark(entry.ext);
+        if (mark.length > 0)
+            return type(mark);
+        var mapped = "";
+        if (Object.prototype.hasOwnProperty.call(byCategory, entry.cat))
+            mapped = byCategory[entry.cat];
+        return type(mapped.length > 0 ? mapped : "file");
     }
 
 

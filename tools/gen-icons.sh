@@ -103,6 +103,169 @@ ficon font '<path fill="#e3b341" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V
 ficon app '<path fill="#8b98a9" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#c9d1d9" d="M13 3l5 5h-5z"/><circle cx="12" cy="14" r="3.4" fill="#24292f"/>'
 ficon hidden '<path fill="#6e7681" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path fill="#c9d1d9" d="M13 3l5 5h-5z"/>'
 
+# ------------------------------------------------------- the marks of the
+# The languages of the program: a page in the colour of the language and a
+# short mark of it. The letters are drawn with a small pixel font, so that
+# they stay sharp at every size and need no font of the system.
+
+# The font: three wide and five high, one row of bits for every line.
+FONT='A:010 101 111 101 101
+B:110 101 110 101 110
+C:011 100 100 100 011
+D:110 101 101 101 110
+E:111 100 110 100 111
+F:111 100 110 100 100
+G:011 100 101 101 011
+H:101 101 111 101 101
+I:111 010 010 010 111
+J:001 001 001 101 010
+K:101 101 110 101 101
+L:100 100 100 100 111
+M:101 111 111 101 101
+N:110 101 101 101 101
+O:010 101 101 101 010
+P:110 101 110 100 100
+Q:010 101 101 111 011
+R:110 101 110 101 101
+S:011 100 010 001 110
+T:111 010 010 010 010
+U:101 101 101 101 111
+V:101 101 101 101 010
+W:101 101 101 111 101
+X:101 101 010 101 101
+Y:101 101 010 010 010
+Z:111 001 010 100 111'
+
+# The letters of a mark, drawn as one path of little rectangles. One letter
+# is wider than two, so that a single letter does not look lost.
+lang_glyph() {
+	awk -v font="$FONT" -v letters="$1" '
+	function num(v) {
+		s = sprintf("%.2f", v)
+		sub(/0+$/, "", s)
+		sub(/\.$/, "", s)
+		return s
+	}
+	BEGIN {
+		n = split(font, lines, "\n")
+		for (i = 1; i <= n; i++) {
+			p = index(lines[i], ":")
+			letter = substr(lines[i], 1, p - 1)
+			m = split(substr(lines[i], p + 1), rows, " ")
+			for (r = 1; r <= m; r++)
+				bits[letter, r] = rows[r]
+		}
+		count = length(letters)
+		if (count < 1)
+			exit
+		if (count == 1) {
+			cw = 1.8; ch = 1.8; gap = 0
+		} else {
+			cw = 1.4; ch = 1.4; gap = 1.4
+		}
+		width = count * 3 * cw + (count - 1) * gap
+		x0 = 12 - width / 2
+		y0 = 10 + (10 - 5 * ch) / 2
+		out = ""
+		for (i = 1; i <= count; i++) {
+			letter = substr(letters, i, 1)
+			left = x0 + (i - 1) * (3 * cw + gap)
+			for (r = 1; r <= 5; r++) {
+				line = bits[letter, r]
+				if (line == "")
+					continue
+				c = 1
+				while (c <= 3) {
+					if (substr(line, c, 1) == "1") {
+						run = 1
+						while (c + run <= 3 && substr(line, c + run, 1) == "1")
+							run++
+						x = left + (c - 1) * cw
+						y = y0 + (r - 1) * ch
+						out = out sprintf("M%s %sh%sv%sh-%sz", num(x), num(y),
+							num(run * cw), num(ch), num(run * cw))
+						c += run
+					} else
+						c++
+				}
+			}
+		}
+		print out
+	}'
+}
+
+# A mark of letters, the page of the language and the letters in it.
+lang() {
+	name="$1"; bg="$2"; shade="$3"; letters="$4"
+	glyph="$(lang_glyph "$letters")"
+	cat >"$TYPE/$name.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<path fill="$bg" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>
+<path fill="$shade" d="M13 3l5 5h-5z"/>
+<path fill="$shade" d="$glyph"/>
+</svg>
+EOF
+}
+
+# A mark of a sign, drawn with a line.
+langs() {
+	name="$1"; bg="$2"; shade="$3"; sign="$4"
+	cat >"$TYPE/$name.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<path fill="$bg" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>
+<path fill="$shade" d="M13 3l5 5h-5z"/>
+<path fill="none" stroke="$shade" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="$sign"/>
+</svg>
+EOF
+}
+
+lang js '#f7df1e' '#2b2b26' JS
+lang ts '#3178c6' '#d6e7f7' TS
+lang py '#3776ab' '#ffd43b' PY
+lang rb '#cc342d' '#f5d6d4' RB
+lang rs '#b7410e' '#f6ded4' RS
+lang go '#00add8' '#00363f' GO
+lang c '#659ad2' '#16283c' C
+lang php '#777bb4' '#1f2030' PH
+lang pl '#39457e' '#d9dcec' PL
+lang kt '#7f52ff' '#1e0c3f' KT
+lang swift '#f05138' '#3d0c05' SW
+lang scala '#dc322f' '#f8d7d5' SC
+lang dart '#0175c2' '#cfe4f7' DT
+lang ex '#6e4a7e' '#efe0f4' EX
+lang erl '#a90533' '#f8ccd9' ER
+lang clj '#5881d8' '#dce6fb' CL
+lang vue '#41b883' '#0b3a28' VU
+lang svelte '#ff3e00' '#3d0c00' SV
+lang ps1 '#012456' '#c9d8ee' PS
+lang bat '#c1f12e' '#2a3a08' B
+lang asm '#6e4b3a' '#efdfd6' AS
+lang m '#438eff' '#06182f' M
+lang xml '#f1662a' '#3a1408' X
+lang yaml '#cb171e' '#f9d6d8' Y
+lang toml '#9c4121' '#f3ddd2' T
+lang ini '#6c7a89' '#e6ebf0' I
+lang make '#6d8086' '#eaf0f2' MK
+lang cmake '#064f8c' '#cfe0f4' CM
+lang gradle '#02303a' '#c6e1e6' GR
+lang env '#ecd53f' '#33300a' EV
+lang proto '#4285f4' '#d3e3fd' PB
+lang tex '#3d6117' '#dce9d3' TX
+lang docker '#2496ed' '#d3e7fb' DK
+
+langs java '#e76f00' '#2a1400' 'M8.4 11.4h6v3.1a3 3 0 0 1-6 0zM14.4 12.4h1.4a1.5 1.5 0 0 1 0 3h-1.4M7.4 19.6h8.4M11.2 9.4c0-1 1.1-1 1.1-2.1'
+langs lua '#2c2d72' '#d7d8f2' 'M15.5 10.5a5 5 0 1 0 0 9 5 5 0 0 1 0-9z'
+langs hs '#5e5086' '#e0dcf0' 'M9 19.4 12.8 10.6l3.6 8.8'
+langs cpp '#00599c' '#bcd9f2' 'M12.6 11.7a3.1 3.1 0 1 0 0 6.6M14.2 13.4v1.6M13.4 14.2h1.6M16 13.4v1.6M15.2 14.2h1.6'
+langs cs '#68217a' '#dcc8ef' 'M12.4 11.7a3.1 3.1 0 1 0 0 6.6M14.2 11.5v7M16 11.5v7M13.3 13.4h3.6M13.3 16.6h3.6'
+langs css '#1572b6' '#cfe4f7' 'M10.4 10.6v8.8M14 10.6v8.8M7.6 13.2h9.2M7.6 16.8h9.2'
+langs scss '#cc6699' '#f8dbe9' 'M10.4 10.6v8.8M14 10.6v8.8M7.6 13.2h9.2M7.6 16.8h9.2'
+langs html '#e34f26' '#f7d9d1' 'M10.6 12.2 8.4 15l2.2 2.8M13.4 12.2 15.6 15l-2.2 2.8'
+langs sh '#4eaa25' '#dbf3d0' 'M12 10.4v9.2M9.9 12.2h4.2a1.7 1.7 0 0 1 0 3.4H9.9a1.7 1.7 0 0 0 0 3.4h4.2'
+langs json '#cbcb41' '#2e2f08' 'M11 11.8H9.8v1.6a1.4 1.4 0 0 1-1.4 1.4 1.4 1.4 0 0 1 1.4 1.4v1.6H11M13 11.8h1.2v1.6a1.4 1.4 0 0 0 1.4 1.4 1.4 1.4 0 0 0-1.4 1.4v1.6H13'
+langs sql '#336791' '#d3e0ee' 'M8 11.6a4 1.6 0 1 0 8 0 4 1.6 0 1 0-8 0M8 11.6v6.8a4 1.6 0 0 0 8 0v-6.8M8 14.4a4 1.6 0 0 0 8 0'
+langs diff '#8b949e' '#1c2128' 'M12 11.4v4M10 13.4h4M9.4 17.6h5.2'
+
 echo "icons/ui:   $(ls "$UI" | wc -l)"
 echo "icons/uiw:  $(ls "$UIW" | wc -l)"
 echo "icons/type: $(ls "$TYPE" | wc -l)"

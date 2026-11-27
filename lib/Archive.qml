@@ -65,6 +65,13 @@ QtObject {
         var name = baseName(entry.name);
         var dot = name.lastIndexOf(".");
         var ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : "";
+        // The mark of the language of the file, the same one the views of
+        // the files show.
+        var mark = Icons.markForName(name);
+        if (mark.length === 0)
+            mark = Icons.languageMark(ext);
+        if (mark.length > 0)
+            return Icons.type(mark);
         var category = Config.categoryOf({ "ext": ext, "dir": false });
         var mapped = category && category.icon ? category.icon : "file";
         return Icons.type(mapped);
