@@ -310,7 +310,12 @@ Item {
                 enabled: row.index !== Editor.activeLine
                 cursorShape: Qt.IBeamCursor
                 onClicked: (mouse) => {
-                    var column = Math.round((mouse.x - window.numberWidth) / window.charWidth);
+                    // The width of a letter is needed to know the column the
+                    // pointer is in. When the font of the program has no
+                    // width at all, the line simply is taken as a whole.
+                    var column = window.charWidth > 0
+                        ? Math.round((mouse.x - window.numberWidth) / window.charWidth)
+                        : 0;
                     Editor.setActiveLine(row.index, Math.max(0, column));
                 }
             }

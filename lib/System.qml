@@ -174,6 +174,10 @@ QtObject {
         if (!candidates || candidates.length === 0)
             return "";
         for (var i = 0; i < candidates.length; i++) {
+            // The map of the icons is a plain object, a name that is a word
+            // of javascript would give a function instead of a path.
+            if (!Object.prototype.hasOwnProperty.call(iconPaths, candidates[i]))
+                continue;
             var path = iconPaths[candidates[i]];
             if (path && path.length > 0)
                 return path;
@@ -343,7 +347,7 @@ QtObject {
             if (!app)
                 continue;
             var path = app.icon && app.icon.charAt(0) === "/" ? app.icon
-                : (map[app.icon] || "");
+                : (Object.prototype.hasOwnProperty.call(map, app.icon) ? map[app.icon] : "");
             result.push({
                 "id": app.id,
                 "name": app.name,

@@ -51,9 +51,14 @@ QtObject {
     readonly property color systemAccent: System.accent.length > 0
         ? System.accent : accents["blue"]
 
+    // The name of the accent comes from the settings of the user, so it can
+    // be any word at all. Only a name that is really one of the accents is
+    // taken; any other name falls back to the blue one. The test uses
+    // hasOwnProperty, because a plain object also carries the names of the
+    // object itself ("toString" is one of them).
     readonly property color accent: Config.accentName === "system"
         ? systemAccent
-        : (accents[Config.accentName] !== undefined
+        : (Object.prototype.hasOwnProperty.call(accents, Config.accentName)
             ? accents[Config.accentName] : accents["blue"])
     readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.18 : 0.14)
     readonly property color accentText: readableTextOn(accent)

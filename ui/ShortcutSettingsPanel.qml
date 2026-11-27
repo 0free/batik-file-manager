@@ -28,10 +28,16 @@ Rectangle {
     readonly property int padding: 14
 
     // A dropdown that is open catches the clicks of the whole window, it
-    // has to be closed when the panel goes away.
+    // has to be closed when the panel goes away. The key that is waited for
+    // is caught by an item that can only be seen while the panel is open, so
+    // a capture that is still running has to be given up when the panel
+    // goes away.
     onShownChanged: {
-        if (!shown)
+        if (!shown) {
             closeDropdowns();
+            Config.capturingShortcut = false;
+            Config.capturingId = "";
+        }
     }
 
     // The escape key closes the panel when it holds the focus.
