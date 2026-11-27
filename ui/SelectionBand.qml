@@ -30,7 +30,9 @@ Rectangle {
     property real nowY: 0
 
     // The paths of the entries that lie in the band.
-    property var paths: ({})
+    // A map without a prototype, so that a file called "toString" or
+    // "__proto__" is not taken for a key of the object itself.
+    property var paths: Object.create(null)
 
     // The keys that were held when the button went down. The control key
     // means that the entries join the ones that are already picked out.
@@ -67,7 +69,7 @@ Rectangle {
         armed = false;
         active = false;
         used = false;
-        paths = ({});
+        paths = Object.create(null);
         holdTimer.start();
     }
 
@@ -117,7 +119,7 @@ Rectangle {
         holdTimer.stop();
         armed = false;
         active = false;
-        paths = ({});
+        paths = Object.create(null);
     }
 
     // Which entries lie in the band.
@@ -128,7 +130,7 @@ Rectangle {
         var right = Math.max(startX, nowX);
         var top = Math.min(startY, nowY);
         var bottom = Math.max(startY, nowY);
-        var map = {};
+        var map = Object.create(null);
         var rects = view.entryRects();
         for (var i = 0; i < rects.length; i++) {
             var r = rects[i];

@@ -595,7 +595,11 @@ Rectangle {
                             spacing: Config.sidebarSpacing
 
                             Text {
-                                text: modelData.label
+                                // A device without a name of its own is
+                                // shown by the name of its file.
+                                text: modelData.label && modelData.label.length > 0
+                                    ? modelData.label
+                                    : modelData.device
                                 color: Theme.textDim
                                 font.pixelSize: Theme.fontSize
                                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight

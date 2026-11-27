@@ -184,6 +184,10 @@ QtObject {
         var list = [];
         for (var i = 0; i < editor.lines.count; i++)
             list.push(String(editor.lines.get(i).text));
+        // A file without a line is empty, it does not hold a line that is
+        // empty.
+        if (list.length === 0)
+            return "";
         return list.join("\n") + "\n";
     }
 
@@ -350,6 +354,13 @@ QtObject {
         var state = editor.states[index] ? editor.states[index] : 0;
         Helper.exec(["text-tokens", editor.language, text, state], function (res) {
             if (!res || !res.ok)
+                return;
+            // The line may have changed while the helper was working. The
+            // answer is then about a text that is not there any more and is
+            // thrown away.
+            if (index >= editor.lines.count)
+                return;
+            if (String(editor.lines.get(index).text) !== text)
                 return;
             // The helper gives the pieces of the line inside the list of the
             // lines of a file, the line is the first one of them.

@@ -1129,7 +1129,7 @@ FloatingWindow {
                         anchors.right: I18n.rtl ? menuIcon.left : menuMark.left
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
+                        text: modelData.label !== undefined ? modelData.label : ""
                         color: modelData.id === "delete" ? Theme.danger : Theme.text
                         font.pixelSize: Theme.fontSize
                         horizontalAlignment: I18n.alignment
@@ -1205,7 +1205,7 @@ FloatingWindow {
                         anchors.right: subMark.left
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
+                        text: modelData.label !== undefined ? modelData.label : ""
                         color: modelData.checked === true ? Theme.accent : Theme.text
                         font.pixelSize: Theme.fontSize
                         horizontalAlignment: I18n.alignment

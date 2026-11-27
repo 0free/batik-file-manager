@@ -865,6 +865,8 @@ Item {
         // its own piece of the name.
         nameInput.setValue(parts.name);
         extInput.setValue(parts.ext);
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "rename";
     }
 
@@ -874,6 +876,8 @@ Item {
             return;
         transferPaths = paths.slice();
         inputValue = Fs.path;
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "move";
     }
 
@@ -883,6 +887,8 @@ Item {
             return;
         transferPaths = paths.slice();
         inputValue = Fs.path;
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "copy";
     }
 
@@ -891,6 +897,8 @@ Item {
         if (!paths || paths.length === 0)
             return;
         deletePaths = paths.slice();
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "delete";
     }
 
@@ -899,6 +907,8 @@ Item {
         overwritePaths = paths;
         overwriteDestination = destination;
         overwriteConflicts = conflicts;
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "overwrite";
     }
 
@@ -915,6 +925,8 @@ Item {
         openWithSearch = "";
         appSearchInput.setValue("");
         target = entry;
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
         type = "openwith";
         System.loadApplications(entry.path);
     }

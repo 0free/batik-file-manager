@@ -21,8 +21,8 @@ Item {
     signal interacted()
 
     readonly property int gap: Config.compactSpacing
-    readonly property real scale: Config.viewScale
-    readonly property int iconWidth: Math.round(Config.compactIconSize * scale)
+    readonly property real viewZoom: Config.viewScale
+    readonly property int iconWidth: Math.round(Config.compactIconSize * viewZoom)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.compactFontSize
@@ -46,7 +46,7 @@ Item {
     readonly property int nameWidth: nameInfo.width
 
     // A row is at least as tall as the text that stands in it.
-    readonly property int rowHeight: Math.max(22, Math.round((Theme.rowHeight - 6) * scale), mode.fontSize + 6) + gap
+    readonly property int rowHeight: Math.max(22, Math.round((Theme.rowHeight - 6) * viewZoom), mode.fontSize + 6) + gap
 
     // The rows that fit in the view.
     // A little slack so the scroll bar cannot push a row into a new column.
@@ -116,8 +116,8 @@ Item {
 
     // Ctrl + wheel makes the entries bigger or smaller.
     function zoom(delta) {
-        var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
-        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(scale * 100) / 100));
+        var next = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
+        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(next * 100) / 100));
     }
 
     // Scroll to the entry at the given index in Fs.visible. When center is

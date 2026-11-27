@@ -19,16 +19,16 @@ Item {
     // the keys belong.
     signal interacted()
 
-    readonly property real scale: Config.viewScale
+    readonly property real viewZoom: Config.viewScale
     readonly property int gap: Config.detailsSpacing
-    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.85 * scale)
+    readonly property int iconWidth: Math.round(Theme.fileIconSize * 0.85 * viewZoom)
     // The text is drawn with the size from the settings, the zoom of the
     // view only makes the icons bigger or smaller.
     readonly property int fontSize: Config.detailsFontSize
     // A row is at least as tall as the text that stands in it. Only a link
     // has a second line, the place of the file is not written under the
     // name any more.
-    readonly property int rowHeight: Math.max(Math.round(Theme.rowHeight * scale), mode.fontSize + 8, 40)
+    readonly property int rowHeight: Math.max(Math.round(Theme.rowHeight * viewZoom), mode.fontSize + 8, 40)
 
     // The menu of a column of the header asks for the key of the column
     // and the place where it was opened.
@@ -220,8 +220,8 @@ Item {
 
     // Ctrl + wheel makes the entries bigger or smaller.
     function zoom(delta) {
-        var scale = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
-        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(scale * 100) / 100));
+        var next = Config.viewScale + (delta > 0 ? 0.1 : -0.1);
+        Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(next * 100) / 100));
     }
 
     // Scroll to the entry at the given index in Fs.visible.
@@ -337,7 +337,7 @@ Item {
     }
 
     Rectangle {
-        id: header
+        id: headerBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -363,8 +363,8 @@ Item {
 
             Item {
                 id: headerContent
-                width: Math.max(header.width, mode.minimumContentWidth)
-                height: header.height
+                width: Math.max(headerBar.width, mode.minimumContentWidth)
+                height: headerBar.height
 
                 MouseArea {
                     id: nameHeader
@@ -377,7 +377,7 @@ Item {
                     // must span the free space before the column headers.
                     width: Math.max(0, parent.width - 12 - mode.iconWidth - 10
                         - 12 - headerColumns.width)
-                    height: header.height
+                    height: headerBar.height
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (mouse) => {
@@ -417,7 +417,7 @@ Item {
                             required property var modelData
                             required property int index
                             width: mode.columnWidths[index]
-                            height: header.height
+                            height: headerBar.height
 
                             Text {
                                 anchors.left: I18n.rtl ? undefined : parent.left
@@ -478,7 +478,7 @@ Item {
 
     ListView {
         id: list
-        anchors.top: header.bottom
+        anchors.top: headerBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

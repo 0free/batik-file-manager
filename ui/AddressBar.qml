@@ -710,25 +710,32 @@ import "../lib"
             // Keyboard navigation for the suggestion list: Up/Down move the
             // highlight, Enter accepts, Escape closes the popup.
             Keys.onPressed: (event) => {
+                // The suggestions are a plain list of paths, so they are
+                // counted and read from the list itself.
+                var count = bar.locationSuggestions.length;
                 if (event.key === Qt.Key_Up) {
                     if (currentIndex > 0)
                         currentIndex--;
-                    else if (currentIndex === 0)
-                        currentIndex = model.count - 1;
+                    else if (currentIndex === 0 && count > 0)
+                        currentIndex = count - 1;
                     event.accepted = true;
                     return;
                 }
                 if (event.key === Qt.Key_Down) {
-                    if (currentIndex < model.count - 1)
+                    if (count === 0) {
+                        event.accepted = true;
+                        return;
+                    }
+                    if (currentIndex < count - 1)
                         currentIndex++;
-                    else if (currentIndex === -1 || currentIndex === model.count - 1)
+                    else
                         currentIndex = 0;
                     event.accepted = true;
                     return;
                 }
                 if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
-                    if (currentIndex >= 0 && currentIndex < model.count) {
-                        Fs.navigate(model.get(currentIndex));
+                    if (currentIndex >= 0 && currentIndex < count) {
+                        Fs.navigate(bar.locationSuggestions[currentIndex]);
                         bar.cancelLocationEdit();
                     }
                     event.accepted = true;

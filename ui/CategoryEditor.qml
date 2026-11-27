@@ -114,7 +114,7 @@ Item {
         var list = [];
         for (var i = 0; i < draft.count; i++) {
             var item = draft.get(i);
-            var label = item.label.length > 0 ? item.label : "Type " + (i + 1);
+            var label = item.label.length > 0 ? item.label : I18n.t("sort.type") + " " + (i + 1);
             // Built in types keep their translated name.
             var translated = I18n.t("type." + item.id);
             if (translated !== "type." + item.id && translated === label)

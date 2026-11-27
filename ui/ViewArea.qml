@@ -201,7 +201,8 @@ Item {
         }
 
         // Do not intercept other keys while a text field or editor has focus.
-        if (area.Window.activeFocusItem && area.Window.activeFocusItem !== area)
+        var focusItem = area.Window ? area.Window.activeFocusItem : null;
+        if (focusItem && focusItem !== area)
             return;
 
         // The photo viewer stands over the whole view: it takes the keys and
