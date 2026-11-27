@@ -840,12 +840,13 @@ QtObject {
         // file is not in the view any more, the first picked out file is
         // used instead.
         var start = anchorPath.length > 0 ? anchorPath : (selected.length > 0 ? selected[0] : "");
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].path === start)
-                from = i;
-            if (list[i].path === p)
-                to = i;
-        }
+        from = indexOfPath(list, start);
+        // The file that was picked out last can have left the view, a
+        // filter or a rename takes it away. The first picked out file takes
+        // its place then, as the comment above says.
+        if (from < 0 && selected.length > 0)
+            from = indexOfPath(list, selected[0]);
+        to = indexOfPath(list, p);
         if (from === -1 || to === -1) {
             selectOnly(p);
             return;
@@ -857,6 +858,14 @@ QtObject {
             out.push(list[j].path);
         selected = out;
         changed();
+    }
+
+    function indexOfPath(list, path) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].path === path)
+                return i;
+        }
+        return -1;
     }
 
     // Pick out the given files. The files are taken in the order of the

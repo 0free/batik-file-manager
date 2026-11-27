@@ -118,9 +118,9 @@ Item {
         obj.destroy();
     }
 
-    property var translations: {}
+    property var translations: ({})
 
-    property var fallbackTranslations: {}
+    property var fallbackTranslations: ({})
 
     // Translated text with optional {0}, {1} ... placeholders.
     function t(key) {

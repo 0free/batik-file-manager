@@ -234,6 +234,20 @@ QtObject {
         return "batik-helper";
     }
 
+    // The text of a failure of the helper. A command that never started
+    // says plainly that the program is not there, and where it was looked
+    // for, instead of a number of an exit that never happened.
+    function failureText(exitCode, errText) {
+        var err = String(errText || "").trim();
+        if (err.length > 0)
+            return err;
+        if (exitCode === 0)
+            return "empty helper output";
+        if (exitCode === -1)
+            return "the helper could not be started: " + binary;
+        return "helper exited with " + exitCode;
+    }
+
     function exec(args, callback) {
         queue.push({ "args": args, "cb": callback ? callback : null });
         if (!busy)
@@ -414,7 +428,7 @@ QtObject {
         } else {
             parsed = {
                 "ok": false,
-                "error": exitCode === 0 ? "empty helper output" : (_err.join("").trim() || ("helper exited with " + exitCode))
+                "error": failureText(exitCode, _err.join(""))
             };
         }
         if (parsed.ok === false && parsed.error)
@@ -449,7 +463,7 @@ QtObject {
         } else {
             parsed = {
                 "ok": false,
-                "error": exitCode === 0 ? "empty helper output" : (_iconErr.join("").trim() || ("helper exited with " + exitCode))
+                "error": failureText(exitCode, _iconErr.join(""))
             };
         }
         if (parsed.ok === false && parsed.error)
@@ -485,8 +499,7 @@ QtObject {
         } else {
             parsed = {
                 "ok": false,
-                "error": exitCode === 0 ? "empty helper output"
-                    : (_searchErr.join("").trim() || ("helper exited with " + exitCode))
+                "error": failureText(exitCode, _searchErr.join(""))
             };
         }
         var cb = searchCallback;
@@ -521,8 +534,7 @@ QtObject {
         } else {
             parsed = {
                 "ok": false,
-                "error": exitCode === 0 ? "empty helper output"
-                    : (_pictureErr.join("").trim() || ("helper exited with " + exitCode))
+                "error": failureText(exitCode, _pictureErr.join(""))
             };
         }
         var cb = pictureCallback;

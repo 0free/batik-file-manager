@@ -269,7 +269,7 @@ QtObject {
     property bool toolbarAway: false
 
     // The keys of the actions, the user can change them in the settings.
-    property var shortcuts: {}
+    property var shortcuts: ({})
     // A key is waited for, the other shortcuts are off while it is.
     property bool capturingShortcut: false
     property string capturingId: ""
