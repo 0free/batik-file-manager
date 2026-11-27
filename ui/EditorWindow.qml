@@ -133,7 +133,7 @@ Item {
             required property int index
             required property string text
 
-            width: view.width
+            width: Math.max(view.width, view.contentWidth)
             height: window.lineHeight
 
             // The line that is written is marked.

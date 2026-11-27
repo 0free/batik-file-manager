@@ -146,15 +146,16 @@ Item {
     }
 
     // The switch and the dropdowns keep their own value while they are used,
-    // they are read back from the period when it changes.
+    // they are read back from the period when it changes. The link to the
+    // period is given back with it, so that the control follows it again.
     onCheckedChanged: {
         if (switchControl.checked !== control.checked)
-            switchControl.checked = control.checked;
+            switchControl.checked = Qt.binding(() => control.checked);
     }
 
     onPresetChanged: {
         if (presetSelect.currentValue !== control.preset)
-            presetSelect.currentValue = control.preset;
+            presetSelect.currentValue = Qt.binding(() => control.preset);
     }
 
     onHoursChanged: {
@@ -164,7 +165,7 @@ Item {
 
     onRangeChanged: {
         if (rangeSelect.currentValue !== control.range)
-            rangeSelect.currentValue = control.range;
+            rangeSelect.currentValue = Qt.binding(() => control.range);
     }
 
 }

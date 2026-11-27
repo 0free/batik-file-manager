@@ -125,32 +125,60 @@ Rectangle {
     }
 
     function syncControls() {
-        // Placeholder: the UI syncs from the period bindings below.
+        // Put the name of the period into the field, without it being taken
+        // for an edit of the user.
+        setNameField(period ? period.name : "");
     }
 
+    // Put a name into the field without it being taken for an edit of the
+    // user, opening the panel does not create a period.
+    function setNameField(value) {
+        syncing = true;
+        nameInput.setValue(value);
+        syncing = false;
+    }
+
+    // Change one date of the period. A new object, the controls of the
+    // panel follow it.
     function updateSide(side, changes) {
         if (!period)
             return;
-        var s = period[side];
+        var updated = clonePeriod(period);
+        if (!updated[side])
+            updated[side] = cloneSide(updated[side]);
         for (var k in changes)
-            s[k] = changes[k];
+            updated[side][k] = changes[k];
+        period = updated;
     }
 
+    // The name of the period does not change the files that are shown.
     function updateName(name) {
-        if (period)
-            period.name = name;
+        if (!period || syncing)
+            return;
+        var updated = clonePeriod(period);
+        updated.name = name;
+        period = updated;
     }
 
     // Save the edited period.
     function savePeriod() {
         if (!period)
             return;
-        if (period.created.enabled || period.modified.enabled) {
-            if (isNew || !period.id)
-                period.id = "period-" + Date.now();
-            Config.setCustomDateFilter(scope, period);
+        if (temporaryMode) {
+            var active = period.created.enabled || period.modified.enabled;
+            Config.setCustomDateFilter(scope, active ? clonePeriod(period) : null);
+        } else if (isNew || !period.id) {
+            var fresh = clonePeriod(period);
+            fresh.id = "period-" + Date.now();
+            period = fresh;
+            isNew = false;
+            var list = Config.dateFiltersFor(scope).slice();
+            list.push(clonePeriod(fresh));
+            Config.setDateFilters(scope, list);
+            Config.setActiveDateFilter(scope, fresh.id);
         } else {
-            Config.setCustomDateFilter(scope, null);
+            Config.updateDateFilter(scope, period.id, clonePeriod(period));
+            Config.setActiveDateFilter(scope, period.id);
         }
         Fs.applyFilter();
         close();
@@ -158,9 +186,15 @@ Rectangle {
 
     // Delete the edited period.
     function deletePeriod() {
-        if (!period || !period.id)
+        if (!period)
             return;
-        Config.removeDateFilter(scope, period.id);
+        if (period.id && period.id !== "temporary"
+                && Config.dateFilterById(period.id, scope) !== null)
+            Config.removeDateFilter(scope, period.id);
+        else
+            Config.clearCustomDateFilter(scope);
+        period = null;
+        Fs.applyFilter();
         close();
     }
 
@@ -266,8 +300,9 @@ Rectangle {
                 target: editor
                 function onPeriodChanged() {
                     var name = editor.period ? editor.period.name : "";
-                    if (nameInput.text !== name)
-                        nameInput.setValue(name);
+                    if (nameInput.text === name)
+                        return;
+                    editor.setNameField(name);
                 }
             }
 
