@@ -62,6 +62,11 @@ FloatingWindow {
 
     function saveActiveTab() {
         Config.updateTab(Config.activeTabIndex, Fs.path, Fs.searchText, Config.filters);
+        // The files that are picked out belong to the tab they were picked
+        // out in, so that the tab shows them again when it is shown.
+        var tab = Config.openTabs[Config.activeTabIndex];
+        if (tab && tab.id)
+            Config.setTabSelection(tab.id, Fs.selected, Fs.anchorPath);
     }
 
     function activateTab(index, saveCurrent) {
@@ -76,7 +81,22 @@ FloatingWindow {
         // fire and the saved filters would be lost.
         Config.setFilters(tab.filters ? tab.filters.slice() : []);
         Config.applyTabView(tab);
+        openTabFolder(tab);
+    }
+
+    // Open the folder of a tab and pick out the files that were picked out
+    // in it, so that a tab shows the same files when it is shown again.
+    function openTabFolder(tab) {
+        if (!tab)
+            return;
         var target = tab.path || Quickshell.env("HOME");
+        var saved = Config.tabSelection(tab.id);
+        // The files of the tab that is left are not picked out in the tab
+        // that is shown.
+        Fs.forgetSelection();
+        // The files are picked out when the folder has been read, so that
+        // only the files that are still there are picked out.
+        Fs.pickOutAfterLoad(saved.paths, saved.anchor);
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
     }
@@ -89,10 +109,10 @@ FloatingWindow {
         }
         saveActiveTab();
         var tabs = Config.openTabs.slice();
-        tabs.push({ "id": "tab-" + Date.now(), "path": Fs.homeDir(), "search": "", "filters": [] });
+        tabs.push({ "id": Config.newTabId(), "path": Fs.homeDir(), "search": "", "filters": [] });
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
-        Fs.navigate(tabs[tabs.length - 1].path, false, "");
+        openTabFolder(tabs[tabs.length - 1]);
     }
 
     // A folder of the context menu opens in a tab of its own. The tab is
@@ -106,10 +126,10 @@ FloatingWindow {
         }
         saveActiveTab();
         var tabs = Config.openTabs.slice();
-        tabs.push({ "id": "tab-" + Date.now(), "path": entry.path, "search": "", "filters": [] });
+        tabs.push({ "id": Config.newTabId(), "path": entry.path, "search": "", "filters": [] });
         Config.openTabs = tabs;
         Config.activeTabIndex = tabs.length - 1;
-        Fs.navigate(entry.path, false, "");
+        openTabFolder(tabs[tabs.length - 1]);
     }
 
     function closeTab(index) {
@@ -117,7 +137,12 @@ FloatingWindow {
             return;
         saveActiveTab();
         var tabs = Config.openTabs.slice();
+        var closed = tabs[index];
         tabs.splice(index, 1);
+        // A tab that is closed takes the files that were picked out in it
+        // with it.
+        if (closed && closed.id)
+            Config.forgetTabSelection(closed.id);
         Config.openTabs = tabs;
         var next = Config.activeTabIndex;
         if (index < next)
@@ -129,7 +154,8 @@ FloatingWindow {
         // The index can stay the same when the active tab itself is closed;
         // load the surviving tab's filters explicitly in that case.
         Config.setFilters(tab.filters ? tab.filters.slice() : []);
-        Fs.navigate(tab.path || Quickshell.env("HOME"), false, tab.search || "");
+        Config.applyTabView(tab);
+        openTabFolder(tab);
     }
 
     function openInitialTabs() {
@@ -142,7 +168,7 @@ FloatingWindow {
             for (var i = 0; i < Config.startupTabs.length && initialTabs.length < Config.maxTabs; i++) {
                 var path = String(Config.startupTabs[i] || "").trim();
                 if (path.length > 0 && initialTabs.every(function (tab) { return tab.path !== path; })) {
-                    initialTabs.push({ "id": "tab-" + Date.now() + "-" + i, "path": path, "search": "", "filters": [] });
+                    initialTabs.push({ "id": Config.newTabId(), "path": path, "search": "", "filters": [] });
                 }
             }
             if (initialTabs.length > 0) {
@@ -155,7 +181,7 @@ FloatingWindow {
 
         if (!Config.openTabs || Config.openTabs.length === 0) {
             Config.openTabs = [{
-                "id": "tab-" + Date.now(),
+                "id": Config.newTabId(),
                 "path": Config.lastPath || Quickshell.env("HOME"),
                 "search": "",
                 "filters": []

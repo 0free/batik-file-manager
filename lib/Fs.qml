@@ -286,6 +286,8 @@ QtObject {
                 }
                 selectAfterLoad = "";
                 selectIndexAfterLoad = -1;
+                selectPathsAfterLoad = null;
+                selectAnchorAfterLoad = "";
                 error(message);
                 applyFilter();
                 return;
@@ -305,6 +307,28 @@ QtObject {
                         break;
                     }
                 }
+            }
+            // A tab that is shown again picks out the files that were picked
+            // out in it. Only the files that are still there are picked out.
+            if (selectPathsAfterLoad !== null) {
+                var restorePaths = selectPathsAfterLoad;
+                var restoreAnchor = selectAnchorAfterLoad;
+                selectPathsAfterLoad = null;
+                selectAnchorAfterLoad = "";
+                var kept = [];
+                for (var w = 0; w < restorePaths.length; w++) {
+                    for (var e = 0; e < entries.length; e++) {
+                        if (entries[e].path === restorePaths[w]) {
+                            kept.push(restorePaths[w]);
+                            break;
+                        }
+                    }
+                }
+                selected = kept;
+                // The file a range of files begins from is only kept when it
+                // is still there.
+                anchorPath = restoreAnchor.length > 0 && indexOfPath(entries, restoreAnchor) !== -1
+                    ? restoreAnchor : "";
             }
             applyFilter();
         };
@@ -613,6 +637,21 @@ QtObject {
     // not jump back to the first row.
     property int selectIndexAfterLoad: -1
 
+    // The files that are picked out when the next listing is there. A tab
+    // that is shown again picks out the files that were picked out in it.
+    // Null means that nothing is to be picked out.
+    property var selectPathsAfterLoad: null
+    // The file a range of files begins from, when the next listing is
+    // there. It is the file that was picked out last.
+    property string selectAnchorAfterLoad: ""
+
+    // Pick out the given files when the next listing is there. The anchor
+    // is the file that was picked out last: a range of files begins there.
+    function pickOutAfterLoad(paths, anchor) {
+        selectPathsAfterLoad = paths ? paths.slice() : [];
+        selectAnchorAfterLoad = anchor ? String(anchor) : "";
+    }
+
     // The row of the first entry of `paths` that is on view, -1 when none of
     // them is. The row is remembered before the entries are gone, so the same
     // row can be picked out in the listing that follows.
@@ -899,6 +938,17 @@ QtObject {
             return;
         selected = [];
         changed();
+    }
+
+    // Forget the files that are picked out and the file a range of files
+    // begins from. A tab that is shown picks its own files out again when
+    // the listing of its folder arrives.
+    function forgetSelection() {
+        if (selected.length > 0) {
+            selected = [];
+            changed();
+        }
+        anchorPath = "";
     }
 
     function selectedEntries() {

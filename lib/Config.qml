@@ -128,6 +128,64 @@ QtObject {
     property string startupTabsMode: "restore"
     property bool startupTabsPending: false
 
+    // The files that were picked out in every tab. They are kept while the
+    // program runs, so that a tab shows the same files picked out when it
+    // is shown again. They are not written into the settings file, a tab
+    // that is opened after the program starts begins with nothing picked
+    // out.
+    property var tabSelections: ({})
+
+    // The number that keeps the names of new tabs apart. Two tabs that are
+    // made in the same moment would otherwise have the same name.
+    property int tabCounter: 0
+
+    // The name of a new tab.
+    function newTabId() {
+        tabCounter++;
+        return "tab-" + Date.now() + "-" + tabCounter;
+    }
+
+    // The files that were picked out in a tab and the file a range of files
+    // would begin from.
+    function tabSelection(id) {
+        var empty = { "paths": [], "anchor": "" };
+        if (!id || !Object.prototype.hasOwnProperty.call(tabSelections, id))
+            return empty;
+        var entry = tabSelections[id];
+        if (!entry)
+            return empty;
+        return {
+            "paths": entry.paths ? entry.paths.slice() : [],
+            "anchor": entry.anchor ? String(entry.anchor) : ""
+        };
+    }
+
+    // Remember the files that are picked out in a tab.
+    function setTabSelection(id, paths, anchor) {
+        if (!id)
+            return;
+        var map = {};
+        for (var key in tabSelections)
+            map[key] = tabSelections[key];
+        map[id] = {
+            "paths": paths ? paths.slice() : [],
+            "anchor": anchor ? String(anchor) : ""
+        };
+        tabSelections = map;
+    }
+
+    // A tab that is closed takes the files that were picked out in it with
+    // it.
+    function forgetTabSelection(id) {
+        if (!id || !Object.prototype.hasOwnProperty.call(tabSelections, id))
+            return;
+        var map = {};
+        for (var key in tabSelections)
+            map[key] = tabSelections[key];
+        delete map[id];
+        tabSelections = map;
+    }
+
     // ------------------------------------------------------ file categories
     // The filters in the sidebar. Every category owns a list of file
     // extensions; the category marked as fallback catches everything else.
@@ -1324,7 +1382,7 @@ QtObject {
         var tab = {};
         for (var key in current)
             tab[key] = current[key];
-        tab.id = current.id || ("tab-" + Date.now());
+        tab.id = current.id || newTabId();
         tab.path = path !== undefined ? path : (current.path || "");
         tab.search = search !== undefined ? search : (current.search || "");
         tab.filters = filters !== undefined ? filters : (current.filters !== undefined ? current.filters : []);

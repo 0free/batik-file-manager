@@ -79,7 +79,9 @@ binary.
   smaller.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. Alt+1…9 and Alt+0
-  switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs.
+  switch tabs (Alt+0 = tab 10). A window holds at most 10 tabs. Every tab
+  keeps the files that were picked out in it, so a tab that is shown again
+  shows the same files picked out.
 * **Buttons of the strip** – the icon strip of the title bar can also stand
   upright beside the places or gather in a box under one button; the setting
   *Buttons of the strip* in the settings panel switches between *In the title
@@ -213,8 +215,10 @@ binary.
   the sort order are remembered for every folder that differs from the
   default; folders that match the default are not stored at all.
 * **Tabs** – open several folders at once, drag tabs to arrange them, and keep
-  each tab's folder and search query independently. Startup folders can be
-  configured in Settings to open on the next launch only or on every launch.
+  each tab's folder and search query independently. The files that are picked
+  out belong to the tab they were picked out in, so every tab shows its own
+  files when it is shown again. Startup folders can be configured in Settings
+  to open on the next launch only or on every launch.
 * **Editable file types** – the sidebar filters are file types you own. Press
   the pencil next to *File types* to rename a type, change its icon, add or
   remove file extensions, or add and delete whole types. The types in the
