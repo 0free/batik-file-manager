@@ -448,10 +448,25 @@ fn safe_entry(entry: &str) -> bool {
     true
 }
 
+/// Is the name of an icon a plain name? A name that is asked for by the
+/// program may come from a settings file or from the command line, it may
+/// not be a way into another place.
+pub(crate) fn safe_icon_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains('/')
+        && !name.contains('\\')
+        && name != "."
+        && name != ".."
+        && !name.contains('\0')
+}
+
 /// Look up an icon in the directories of a theme. The size of the directory
 /// decides which of the sizes of a theme is used, the one that is closest to
 /// the size of the interface wins.
 fn find_icon_in(dir: &Path, index: &Ini, name: &str) -> Option<PathBuf> {
+    if !safe_icon_name(name) {
+        return None;
+    }
     let directories = index.get("Icon Theme", "Directories").unwrap_or("");
     let mut best: Option<(u32, PathBuf)> = None;
     for entry in directories.split(',') {

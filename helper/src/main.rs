@@ -15,8 +15,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -765,7 +765,7 @@ fn cmd_thumb_clean(args: &[String]) -> Result<String, String> {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        total += info.len();
+        total = total.saturating_add(info.len());
         files.push((when, info.len(), file));
     }
     if total <= max {
@@ -1198,7 +1198,9 @@ fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     }
     let backup = copy_to_target(&from, &target, overwrite)?;
     if let Some(backup) = backup {
-        remove_entry(&backup)?;
+        // The copy is done. A backup that cannot be removed is a leftover
+        // only, it must not turn a good copy into a failure.
+        let _ = remove_entry(&backup);
     }
     Ok(format!(
         "{{\"ok\":true,\"from\":{},\"to\":{}}}",
@@ -1252,7 +1254,9 @@ fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
             ));
         }
         if let Some(backup) = backup {
-            remove_entry(&backup)?;
+            // The move is done. A backup that cannot be removed is a
+            // leftover only, it must not turn a good move into a failure.
+            let _ = remove_entry(&backup);
         }
     }
     Ok(format!(
@@ -1262,34 +1266,109 @@ fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     ))
 }
 
-fn is_special_path(target: &str) -> bool {
-    let path = PathBuf::from(target);
-    // Never delete filesystem roots or the home directory.
-    if target == "/" || target.is_empty() {
-        return true;
+/// The place as the system sees it: a relative place is put under the
+/// folder the helper was started in, and the parts that only stand for a
+/// step of the way (".", "..") are taken out. None is returned when the
+/// place cannot be worked out.
+fn clean_path(target: &str) -> Option<PathBuf> {
+    if target.is_empty() {
+        return None;
     }
-    let home = env::var("HOME").unwrap_or_else(|_| "/".to_string());
-    if !home.is_empty() && home != "/" {
-        if let Ok(c) = fs::canonicalize(&path) {
-            if c == PathBuf::from(&home) {
-                return true;
+    let raw = PathBuf::from(target);
+    let absolute = if raw.is_absolute() {
+        raw
+    } else {
+        env::current_dir().ok()?.join(raw)
+    };
+    let mut out = PathBuf::from("/");
+    for part in absolute.components() {
+        match part {
+            Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => out.push(name),
+            Component::Prefix(_) => {}
+        }
+    }
+    Some(out)
+}
+
+/// Is the place one where a drive is put on the tree? Emptying such a
+/// place empties the drive that is put there, not a folder of the drive
+/// that holds it.
+fn is_mount_point(path: &Path) -> bool {
+    if let Ok(text) = fs::read_to_string("/proc/self/mountinfo") {
+        for line in text.lines() {
+            let mut words = line.split(' ');
+            if let Some(place) = words.nth(4) {
+                if Path::new(&unescape_mount(place)) == path {
+                    return true;
+                }
             }
         }
-        if target == home || format!("{}/", home) == format!("{}/", target.trim_end_matches('/')) {
-            return true;
+        return false;
+    }
+    // Without the records of the system, a folder is a mount point when it
+    // stands on another device than the folder that holds it.
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return false,
+    };
+    if !meta.is_dir() {
+        return false;
+    }
+    match path.parent() {
+        Some(parent) => match fs::metadata(parent) {
+            Ok(parent_meta) => meta.dev() != parent_meta.dev(),
+            Err(_) => false,
+        },
+        None => true,
+    }
+}
+
+/// Why a place must never be taken away, whatever the program says. None
+/// means that it is an ordinary place.
+fn special_reason(target: &str) -> Option<&'static str> {
+    let path = clean_path(target)?;
+    if path == Path::new("/") {
+        return Some("it is the root of the computer");
+    }
+    let home = env::var("HOME").unwrap_or_default();
+    if !home.is_empty() {
+        if let Some(home_path) = clean_path(&home) {
+            if path == home_path {
+                return Some("it is the home folder");
+            }
         }
     }
-    // A path whose only components are "." and ".." points at a root.
-    if target.split('/').all(|p| p.is_empty() || p == "." || p == "..") {
-        return true;
+    if is_mount_point(&path) {
+        return Some("a drive is mounted there");
     }
-    false
+    // A link can lead to one of these places. A link itself is only a mark
+    // in the folder that holds it, it is judged by its own place.
+    let is_link = fs::symlink_metadata(&path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if !is_link {
+        if let Ok(real) = fs::canonicalize(&path) {
+            if real == Path::new("/") {
+                return Some("it is the root of the computer");
+            }
+            if !home.is_empty() && real == Path::new(&home) {
+                return Some("it is the home folder");
+            }
+            if is_mount_point(&real) {
+                return Some("a drive is mounted there");
+            }
+        }
+    }
+    None
 }
 
 fn cmd_delete(target: &str) -> Result<String, String> {
-    // Never delete filesystem roots or the home directory.
-    if is_special_path(target) {
-        return Err(format!("refusing to delete {}", target));
+    if let Some(why) = special_reason(target) {
+        return Err(format!("{} cannot be deleted: {}", target, why));
     }
     let path = PathBuf::from(target);
     let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
@@ -1328,6 +1407,9 @@ fn trash_root() -> PathBuf {
 }
 
 fn cmd_trash(target: &str) -> Result<String, String> {
+    if let Some(why) = special_reason(target) {
+        return Err(format!("{} cannot be put in the trash: {}", target, why));
+    }
     let path = PathBuf::from(target);
     if !entry_exists(&path) {
         return Err(format!("{} does not exist", path.display()));
@@ -1337,6 +1419,10 @@ fn cmd_trash(target: &str) -> Result<String, String> {
     let info = root.join("info");
     fs::create_dir_all(&files).map_err(|e| format!("{}: {}", files.display(), e))?;
     fs::create_dir_all(&info).map_err(|e| format!("{}: {}", info.display(), e))?;
+    // What is put in the trash is private, nobody else may look into it.
+    for dir in [&root, &files, &info] {
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
 
     let base = path
         .file_name()
@@ -1369,33 +1455,43 @@ fn cmd_trash(target: &str) -> Result<String, String> {
         original, deletion
     );
 
-    let moved = match fs::rename(&path, &dest) {
-        Ok(()) => Ok(()),
+    // The item is moved into the trash. When the trash stands on another
+    // device, the item is copied first, and the copy is never thrown away
+    // when only the removal of the source failed: it is then the only one
+    // that is left.
+    let mut source_left = None;
+    match fs::rename(&path, &dest) {
+        Ok(()) => {}
         Err(_) => {
-            // Cross-device: copy then remove the source.
-            let result = (|| -> Result<(), String> {
-                copy_recursive(&path, &dest)?;
-                if path.is_dir() {
-                    fs::remove_dir_all(&path).map_err(|e| format!("copied to trash but could not remove source: {}", e))?;
-                } else {
-                    fs::remove_file(&path).map_err(|e| format!("copied to trash but could not remove source: {}", e))?;
-                }
-                Ok(())
-            })();
-            result
+            if let Err(copy_error) = copy_recursive(&path, &dest) {
+                // Nothing was taken, and the half copy is removed so that a
+                // second try does not find it in the way.
+                let _ = fs::remove_file(&dest);
+                let _ = fs::remove_dir_all(&dest);
+                return Err(copy_error);
+            }
+            let removed = if path.is_dir() {
+                fs::remove_dir_all(&path)
+            } else {
+                fs::remove_file(&path)
+            };
+            if let Err(remove_error) = removed {
+                source_left = Some(remove_error);
+            }
         }
-    };
-    if let Err(err) = moved {
-        // Clean up any partially copied destination so a retry does not clobber
-        // an existing trashed item with the same generated name.
-        let _ = fs::remove_file(&dest);
-        let _ = fs::remove_dir_all(&dest);
-        return Err(err);
     }
 
     // Write the .trashinfo only after the item has reached the trash, so a
     // crash or failure never leaves an orphaned info entry behind.
     fs::write(&info_file, info_body).map_err(|e| format!("{}: {}", info_file.display(), e))?;
+
+    if let Some(remove_error) = source_left {
+        return Err(format!(
+            "{} is in the trash, but the source could not be removed: {}",
+            dest.display(),
+            remove_error
+        ));
+    }
 
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"trashed\":{}}}",
@@ -1546,18 +1642,9 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         }
         sources.push((full.clone(), parent_dir(&full), base));
     }
+    // The place of the archive is worked out first: a place that is written
+    // relative to the folder the helper stands in is a place of its own.
     let out = PathBuf::from(dest);
-    // The archive may not lie inside a folder that is packed, it would pack
-    // itself.
-    for (full, _, _) in &sources {
-        if full.is_dir() && out.starts_with(full) {
-            return Err("the archive cannot be written inside the folder that is packed".into());
-        }
-    }
-    let parent = parent_dir(&out);
-    fs::create_dir_all(&parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
-    // The tool of the system is told the whole path of the archive, it
-    // stands in a folder of its own.
     let out_path = if out.is_absolute() {
         out.clone()
     } else {
@@ -1565,6 +1652,25 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(&out)
     };
+    let parent = parent_dir(&out_path);
+    fs::create_dir_all(&parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    // The archive may not lie inside a folder that is packed, it would pack
+    // itself. Both places are compared as the system sees them, so that a
+    // way with ".." in it cannot slip past the guard.
+    let out_place = fs::canonicalize(&parent)
+        .map(|place| place.join(base_name(&out_path)))
+        .unwrap_or_else(|_| out_path.clone());
+    for (full, _, _) in &sources {
+        if !full.is_dir() {
+            continue;
+        }
+        let source_place = fs::canonicalize(full).unwrap_or_else(|_| {
+            clean_path(&full.to_string_lossy()).unwrap_or_else(|| full.clone())
+        });
+        if out_place.starts_with(&source_place) {
+            return Err("the archive cannot be written inside the folder that is packed".into());
+        }
+    }
     let out_name = out_path.to_string_lossy().to_string();
     // The tools are looked for before an archive that is there is removed,
     // so that a missing tool does not take an old archive away.
@@ -1756,18 +1862,6 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
         "bz2" => "bzip2",
         _ => "xz",
     };
-    let output = Command::new(tool)
-        .arg("-dc")
-        .arg(tool_path(archive))
-        .output()
-        .map_err(|e| format!("{} is not available: {}", tool, e))?;
-    if !output.status.success() {
-        let message = last_line(&String::from_utf8_lossy(&output.stderr));
-        if message.is_empty() {
-            return Err(format!("{} failed", tool));
-        }
-        return Err(format!("{} failed: {}", tool, message));
-    }
     // The name of the file is the name of the archive without its ending.
     let mut name = base_name(archive);
     if let Some((head, _)) = name.rsplit_once('.') {
@@ -1777,7 +1871,32 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
         name = "extracted".to_string();
     }
     let target = dest.join(&name);
-    fs::write(&target, &output.stdout).map_err(|e| format!("{}: {}", target.display(), e))?;
+    // The file is written as it comes, not held in memory first: a
+    // compressed file can hold more than the memory of the computer.
+    let part = dest.join(format!(".{}.batik-part", name));
+    let file = fs::File::create(&part).map_err(|e| format!("{}: {}", part.display(), e))?;
+    let output = Command::new(tool)
+        .arg("-dc")
+        .arg(tool_path(archive))
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(file))
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("{} is not available: {}", tool, e))?;
+    if !output.status.success() {
+        let _ = fs::remove_file(&part);
+        let message = last_line(&String::from_utf8_lossy(&output.stderr));
+        if message.is_empty() {
+            return Err(format!("{} failed", tool));
+        }
+        return Err(format!("{} failed: {}", tool, message));
+    }
+    // The file is put in its place only when it is whole, so that a file
+    // that is already there is never left half written.
+    fs::rename(&part, &target).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("{}: {}", target.display(), e)
+    })?;
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":1}}",
         jstr(&archive.to_string_lossy()),
@@ -1943,8 +2062,10 @@ fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
     }
     let parent = parent_dir(&archive);
     let name = archive::folder_name(&archive);
-    let dest = archive::unique_folder(&parent, &name);
-    fs::create_dir_all(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    let dest = archive::unique_folder(&parent, &name)?;
+    // The folder is made here and only a folder that was made here is taken
+    // away again when the unpacking fails.
+    fs::create_dir(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
     // A folder that stays empty because the unpacking failed is a mess.
     if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy()) {
         let _ = fs::remove_dir_all(&dest);
@@ -1968,8 +2089,9 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
     let kind = archive_kind(&archive);
     let parent = parent_dir(&archive);
     let name = archive::folder_name(&archive);
-    let dest = archive::unique_folder(&parent, &name);
-    fs::create_dir_all(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    let dest = archive::unique_folder(&parent, &name)?;
+    // Only a folder that was made here is taken away again on a failure.
+    fs::create_dir(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
 
     // A file that is only compressed and not an archive of many files.
     if matches!(kind, "gz" | "bz2" | "xz") {
@@ -3212,7 +3334,13 @@ fn cmd_clipboard(text: &str) -> Result<String, String> {
         command.stderr(Stdio::null());
         if let Ok(mut child) = command.spawn() {
             if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
+                if stdin.write_all(text.as_bytes()).is_err() {
+                    // The tool did not take the text: it is given up, and
+                    // the next tool of the list is tried.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    continue;
+                }
             }
             // The pipe is gone with the writing end, the tool serves the
             // text out of its own memory from now on. The helper leaves
@@ -3768,6 +3896,38 @@ fn say(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_that_must_not_be_taken_away_is_told() {
+        assert!(special_reason("/").is_some());
+        let home = env::var("HOME").unwrap_or_default();
+        if !home.is_empty() && home != "/" {
+            assert!(special_reason(&home).is_some());
+            assert!(special_reason(&format!("{}/.", home)).is_some());
+        }
+        let plain = std::env::temp_dir().join(format!("batik-plain-{}", std::process::id()));
+        assert!(special_reason(&plain.to_string_lossy()).is_none());
+        assert_eq!(clean_path("/a/./b/../c").unwrap(), PathBuf::from("/a/c"));
+        assert!(clean_path("").is_none());
+    }
+
+    #[test]
+    fn a_mounted_place_is_never_taken_away() {
+        // The records of the system always hold the places of /proc, /sys
+        // and the like, they are the proof that a mounted place is seen.
+        let text = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        let home = env::var("HOME").unwrap_or_default();
+        let mut found = false;
+        for line in text.lines() {
+            let place = line.split(' ').nth(4).map(unescape_mount).unwrap_or_default();
+            if place.len() > 1 && place != home {
+                found = true;
+                assert!(is_mount_point(Path::new(&place)),
+                    "{} is not seen as a mounted place", place);
+            }
+        }
+        assert!(found, "the records of the mounted places were empty");
+    }
 
     #[test]
     fn a_name_with_a_dash_at_the_front_is_not_given_to_the_tool() {

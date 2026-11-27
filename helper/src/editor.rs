@@ -11,6 +11,7 @@
 // language.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::jstr;
@@ -1422,6 +1423,19 @@ fn first_word(line: &str) -> String {
     trimmed[..end].to_string()
 }
 
+/// The character that stands at an offset that counts the units of UTF-16,
+/// which is how the places of the tokens are measured.
+fn char_at_utf16(text: &str, offset: usize) -> Option<char> {
+    let mut units = 0usize;
+    for ch in text.chars() {
+        if units >= offset {
+            return Some(ch);
+        }
+        units += ch.len_utf16();
+    }
+    None
+}
+
 /// Lay the lines of a program out again.
 fn format_code(lang: &Lang, lines: &[&str], out: &mut Vec<String>) {
     let unit = unit_of(lang);
@@ -1446,11 +1460,7 @@ fn format_code(lang: &Lang, lines: &[&str], out: &mut Vec<String>) {
             if t.class != PUNCTUATION {
                 continue;
             }
-            let ch = line
-                .chars()
-                .skip(t.start)
-                .next()
-                .unwrap_or(' ');
+            let ch = char_at_utf16(line, t.start).unwrap_or(' ');
             match ch {
                 '{' | '[' | '(' => delta += 1,
                 '}' | ']' | ')' => delta -= 1,
@@ -1590,7 +1600,28 @@ pub fn cmd_text_format(path: &str, lang_name: &str) -> Result<String, String> {
         None => lang_of(file),
     };
     let text = format(lang, &content);
-    fs::write(file, &text).map_err(|e| format!("could not write {}: {}", path, e))?;
+    // The file is written beside itself and put in its place only once it
+    // is whole: a program that is stopped in the middle of the writing must
+    // not leave the file of the user cut in two.
+    let temporary = PathBuf::from(format!("{}.batik-format-{}", path, std::process::id()));
+    let written = (|| -> Result<(), String> {
+        let mut handle = fs::File::create(&temporary)
+            .map_err(|e| format!("could not write {}: {}", path, e))?;
+        handle
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("could not write {}: {}", path, e))?;
+        handle
+            .sync_all()
+            .map_err(|e| format!("could not write {}: {}", path, e))
+    })();
+    if let Err(message) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(message);
+    }
+    fs::rename(&temporary, file).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        format!("could not write {}: {}", path, e)
+    })?;
     let (lines, states) = tokenize_all(lang, &text);
     Ok(format!(
         "{{\"ok\":true,\"lang\":{},\"content\":{},\"tokens\":{},\"states\":{}}}",

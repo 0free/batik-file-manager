@@ -54,7 +54,11 @@ pub(crate) fn folder_name(archive: &Path) -> String {
     let lower = name.to_lowercase();
     for ending in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz"] {
         if lower.ends_with(ending) {
-            return name[..name.len() - ending.len()].to_string();
+            let head = name[..name.len() - ending.len()].trim_end_matches('.');
+            if !head.is_empty() {
+                return head.to_string();
+            }
+            return "archive".to_string();
         }
     }
     match name.rsplit_once('.') {
@@ -64,19 +68,27 @@ pub(crate) fn folder_name(archive: &Path) -> String {
 }
 
 /// A folder of that name that is not there yet. When the folder is there,
-/// the name gets a number behind it, so that nothing is written over.
-pub(crate) fn unique_folder(parent: &Path, name: &str) -> PathBuf {
+/// the name gets a number behind it, so that nothing is written over. A
+/// folder that is already there is never given back: the caller makes the
+/// folder it is told and takes it away again when the work fails, and a
+/// folder of the user must never be taken away like that.
+pub(crate) fn unique_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = if name.trim().is_empty() { "archive" } else { name };
     let mut candidate = parent.join(name);
     if !candidate.exists() {
-        return candidate;
+        return Ok(candidate);
     }
-    for number in 2..1000 {
+    for number in 2..10000 {
         candidate = parent.join(format!("{} ({})", name, number));
         if !candidate.exists() {
-            return candidate;
+            return Ok(candidate);
         }
     }
-    candidate
+    Err(format!(
+        "no free name for a folder like {} in {}",
+        name,
+        parent.display()
+    ))
 }
 
 // --------------------------------------------------------------- the archives
@@ -428,5 +440,25 @@ mod tests {
         assert_eq!(folder_name(Path::new("/tmp/photos.zip")), "photos");
         assert_eq!(folder_name(Path::new("/tmp/my.data.7z")), "my.data");
         assert_eq!(folder_name(Path::new("/tmp/plain")), "plain");
+    }
+
+    #[test]
+    fn an_archive_that_is_only_an_ending_gets_a_plain_name() {
+        assert_eq!(folder_name(Path::new("/tmp/.tar.gz")), "archive");
+        assert_eq!(folder_name(Path::new("/tmp/.zip")), ".zip");
+    }
+
+    #[test]
+    fn a_folder_name_that_is_free_is_given_and_never_one_that_is_there() {
+        let base = std::env::temp_dir().join(format!("batik-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let first = unique_folder(&base, "photos").unwrap();
+        assert_eq!(first, base.join("photos"));
+        std::fs::create_dir(&first).unwrap();
+        let second = unique_folder(&base, "photos").unwrap();
+        assert_eq!(second, base.join("photos (2)"));
+        assert!(!second.exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

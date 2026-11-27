@@ -182,13 +182,27 @@ pub fn install(tarball: &str) -> Result<String, String> {
     }
 }
 
-/// Collect every `ffmpeg` and `ffprobe` under the folder.
+/// Collect every `ffmpeg` and `ffprobe` under the folder. A link is not
+/// followed: a link that leads back to a folder above would walk the same
+/// tree for ever, and a tool is never reached through a link of somebody
+/// else's folder.
 fn walk_for_tools(dir: &PathBuf, out: &mut Vec<PathBuf>) {
+    walk_for_tools_at(dir, out, 0);
+}
+
+fn walk_for_tools_at(dir: &PathBuf, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 32 {
+        return;
+    }
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                walk_for_tools(&path, out);
+            let is_dir = entry
+                .file_type()
+                .map(|kind| kind.is_dir())
+                .unwrap_or(false);
+            if is_dir {
+                walk_for_tools_at(&path, out, depth + 1);
             } else {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if name == "ffmpeg" || name == "ffprobe" {
