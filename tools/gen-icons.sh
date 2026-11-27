@@ -1,16 +1,20 @@
 #!/bin/sh
-# Generates the SVG icon set shipped with batik. Run from the project root:
+# Generates the base SVG icon set shipped with batik. Run from the project
+# root:
 #   sh tools/gen-icons.sh
 #
 #   icons/ui/   neutral grey chrome icons (transparent background)
 #   icons/uiw/  white chrome icons, for use on accent filled surfaces
 #   icons/type/ coloured file type icons
+#
+# Only the icons written below are made. The rest of the set (icons drawn
+# by hand, the app mark icons/batik.svg) is left alone, so this script never
+# removes a file it does not know.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UI="$ROOT/icons/ui"
 UIW="$ROOT/icons/uiw"
 TYPE="$ROOT/icons/type"
-rm -rf "$ROOT/icons"
 mkdir -p "$UI" "$UIW" "$TYPE"
 
 # UI icons: 24x24, stroked.
