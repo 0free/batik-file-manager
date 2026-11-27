@@ -29,6 +29,18 @@ ShellRoot {
             }
         }
 
+        // The window comes up when a picture is opened and the mode says
+        // that it is shown in a window of its own. Without this the window
+        // would stay away when the app began with that mode and the first
+        // picture was opened afterwards.
+        Connections {
+            target: Photos
+            function onCurrentChanged() {
+                if (Config.photoViewerMode === "window")
+                    photoWindow.visible = Photos.current.length > 0;
+            }
+        }
+
         onVisibleChanged: {
             // The window was closed: the viewer goes with it.
             if (!visible && Config.photoViewerMode === "window")

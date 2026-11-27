@@ -211,6 +211,18 @@ Rectangle {
         ownMenu.close();
     }
 
+    // The picture with the given path, taken from the list of the pictures
+    // of the folder. The strip keeps only the paths, so the whole piece of
+    // the file is looked up when it is needed.
+    function entryForPath(path) {
+        var list = Photos.images;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].path === path)
+                return list[i];
+        }
+        return null;
+    }
+
     function menuAction(id) {
         var entry = menuEntry;
         menuOpen = false;
@@ -670,7 +682,7 @@ Rectangle {
 
             // The image that is shown stands in the middle of the strip.
             onCurrentIndexChanged: {
-                if (currentIndex >= 0)
+                if (currentIndex >= 0 && currentIndex < filmstrip.count)
                     positionViewAtIndex(currentIndex, ListView.Center);
             }
 
@@ -679,7 +691,7 @@ Rectangle {
             Connections {
                 target: Photos
                 function onIndexChanged() {
-                    if (Photos.index >= 0)
+                    if (Photos.index >= 0 && Photos.index < filmstrip.count)
                         filmstrip.positionViewAtIndex(Photos.index, ListView.Center);
                 }
             }
@@ -721,7 +733,7 @@ Rectangle {
                         Photos.goTo(thumb.index);
                         // The right button opens the menu of that picture.
                         if (m.button === Qt.RightButton)
-                            viewer.openMenu(thumb.modelData,
+                            viewer.openMenu(viewer.entryForPath(thumb.path),
                                 thumbMouse.mapToItem(viewer, m.x, m.y));
                     }
                 }

@@ -24,6 +24,11 @@ Item {
 
     onValueChanged: current = value
 
+    // How much of the range is filled. A range without a width would give a
+    // number that is not a number.
+    readonly property real span: to - from
+    readonly property real ratio: span !== 0 ? (current - from) / span : 0
+
     implicitHeight: label.length > 0 ? 46 : (showValue ? 30 : 28)
 
     Text {
@@ -85,7 +90,8 @@ Item {
             height: 15
             radius: 7.5
             anchors.verticalCenter: parent.verticalCenter
-            x: Math.max(0, Math.min(parent.width - width, I18n.rtl ? (control.to - control.current) / (control.to - control.from) * (parent.width - width) : (control.current - control.from) / (control.to - control.from) * (parent.width - width)))
+            x: Math.max(0, Math.min(parent.width - width,
+                (I18n.rtl ? 1 - control.ratio : control.ratio) * (parent.width - width)))
             color: Theme.text
             border.width: 2
             border.color: Theme.accent
@@ -100,11 +106,11 @@ Item {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             function setFromX(mx) {
-                var ratio = Math.max(0, Math.min(1, mx / track.width));
+                var ratio = track.width > 0 ? Math.max(0, Math.min(1, mx / track.width)) : 0;
                 if (I18n.rtl)
                     ratio = 1 - ratio;
-                var raw = control.from + ratio * (control.to - control.from);
-                var snapped = control.integer
+                var raw = control.from + ratio * control.span;
+                var snapped = control.integer && control.step > 0
                     ? Math.round(raw / control.step) * control.step
                     : raw;
                 if (snapped !== control.current) {

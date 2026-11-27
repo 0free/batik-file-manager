@@ -300,6 +300,8 @@ Rectangle {
 
     // The place that the mouse shows.
     function setFromX(mx) {
+        if (seekBar.width <= 0)
+            return;
         var ratio = Math.max(0, Math.min(1, mx / seekBar.width));
         if (I18n.rtl)
             ratio = 1 - ratio;

@@ -668,8 +668,13 @@ QtObject {
 
     // The decoder of the pictures is gone.
     function frameExited(code, status) {
-        console.warn("batik: the decoder of the pictures ended: " + code
-            + " " + status);
+        // A decoder that was ended by us ends with a signal, and the decoder
+        // of a video that is over ends without a fault. Neither of them is
+        // a fault and neither is reported.
+        var expected = videos.stopping || videos.pendingStart >= 0;
+        if (!expected && code !== 0)
+            console.warn("batik: the decoder of the pictures ended: " + code
+                + " " + status);
         videos.frameEnded();
     }
 

@@ -21,6 +21,12 @@ Item {
         smooth: true
         mipmap: true
         asynchronous: true
-        transform: Scale { xScale: root.mirrored ? -1 : 1; origin.x: root.iconSize / 2 }
+        // A mirrored icon is turned around its own middle, so that it does
+        // not wander off its place.
+        transform: Scale {
+            xScale: root.mirrored ? -1 : 1
+            origin.x: root.width / 2
+            origin.y: root.height / 2
+        }
     }
 }

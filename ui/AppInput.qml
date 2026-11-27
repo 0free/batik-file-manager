@@ -8,8 +8,8 @@ Item {
     property string placeholder: ""
     property string text: ""
     property bool showClear: true
-    property alias input: input
-    property alias echoMode: input.echoMode
+    property alias input: textInput
+    property alias echoMode: textInput.echoMode
 
     signal accepted()
     signal edited(string value)
@@ -24,34 +24,34 @@ Item {
 
     TextMetrics {
         id: textMetrics
-        font: input.font
+        font: textInput.font
         // The text of the field, or the hint of it when the field is empty.
         text: control.text.length > 0 ? control.text : control.placeholder
     }
 
     function focusInput() {
-        input.forceActiveFocus();
-        input.selectAll();
+        textInput.forceActiveFocus();
+        textInput.selectAll();
     }
 
     function setValue(value) {
-        input.text = value;
+        textInput.text = value;
         control.text = value;
     }
 
-    onTextChanged: input.text = text
+    onTextChanged: textInput.text = text
 
-    Component.onCompleted: input.text = control.text
+    Component.onCompleted: textInput.text = control.text
 
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusSmall
         color: Theme.surface
         border.width: 1
-        border.color: input.activeFocus ? Theme.accent : Theme.border
+        border.color: textInput.activeFocus ? Theme.accent : Theme.border
 
         TextInput {
-            id: input
+            id: textInput
             anchors.fill: parent
             anchors.leftMargin: I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10
             anchors.rightMargin: !I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10
@@ -75,7 +75,7 @@ Item {
             anchors.leftMargin: I18n.rtl ? 0 : 10
             anchors.rightMargin: I18n.rtl ? 10 : 0
             anchors.verticalCenter: parent.verticalCenter
-            visible: input.text.length === 0
+            visible: textInput.text.length === 0
             text: control.placeholder
             color: Theme.textFaint
             font.pixelSize: Theme.fontSize
@@ -99,7 +99,7 @@ Item {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                    input.text = "";
+                    textInput.text = "";
                     control.text = "";
                 }
             }

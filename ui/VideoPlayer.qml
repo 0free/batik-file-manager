@@ -434,6 +434,9 @@ Rectangle {
 
     // The place in the video that the mouse shows.
     function setFromX(mx) {
+        // A bar of no width cannot be pointed at.
+        if (seekBar.width <= 0)
+            return;
         var ratio = Math.max(0, Math.min(1, mx / seekBar.width));
         if (I18n.rtl)
             ratio = 1 - ratio;

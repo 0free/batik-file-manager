@@ -119,6 +119,8 @@ QtObject {
         if (audios.current.length === 0)
             return;
         var at = Math.max(0, Number(seconds));
+        if (!isFinite(at))
+            return;
         if (audios.duration > 0)
             at = Math.min(at, audios.duration);
         audios.begin(at);
@@ -186,6 +188,8 @@ QtObject {
         if (audios.current.length === 0)
             return;
         var at = Math.max(0, Number(seconds));
+        if (!isFinite(at))
+            return;
         if (audios.duration > 0)
             at = Math.min(at, audios.duration);
         audios.position = at;
@@ -206,6 +210,8 @@ QtObject {
     // The loudness of the sound, from zero to a hundred.
     function setVolume(value) {
         var level = Math.max(0, Math.min(1, Number(value) / 100));
+        if (!isFinite(level))
+            return;
         if (Math.abs(level - audios.volume) < 0.005)
             return;
         audios.volume = level;
