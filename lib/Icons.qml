@@ -121,11 +121,15 @@ QtObject {
         "diff": "diff", "patch": "diff",
         // The files that hold a program the machine can run.
         "exe": "exe", "dll": "dll", "msi": "msi", "so": "so",
-        "appimage": "binary", "app": "binary",
-        "bin": "binary", "run": "binary", "dylib": "binary",
-        "o": "binary", "a": "binary", "lib": "binary",
-        "elf": "binary", "wasm": "binary", "pyc": "binary", "ko": "binary",
-        "com": "binary", "sys": "binary"
+        "appimage": "appimage", "app": "macapp",
+        "bin": "bin", "run": "run", "dylib": "dylib",
+        "o": "o", "a": "a", "lib": "lib",
+        "elf": "elf", "wasm": "wasm", "pyc": "pyc", "ko": "ko",
+        "com": "com", "sys": "sys",
+        // The programs of a kind that has no name of its own keep the
+        // pattern of ones and zeros.
+        "pyd": "binary", "vb": "binary", "pif": "binary",
+        "node": "binary", "gadget": "binary", "scpt": "binary"
     })
 
     // The files that are named after the thing they are: a Makefile, a

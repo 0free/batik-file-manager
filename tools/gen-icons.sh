@@ -166,8 +166,10 @@ lang_glyph() {
 			cw = 1.4; ch = 1.4; gap = 1.4
 		} else if (count == 3) {
 			cw = 1.05; ch = 1.05; gap = 1.05
+		} else if (count == 4) {
+			cw = 0.8; ch = 0.8; gap = 0.8
 		} else {
-			cw = 0.85; ch = 0.85; gap = 0.85
+			cw = 0.7; ch = 0.7; gap = 0.7
 		}
 		width = count * 3 * cw + (count - 1) * gap
 		x0 = 12 - width / 2
@@ -359,6 +361,22 @@ lang exe '#3a434f' '#e2e8f0' EXE
 lang dll '#3a434f' '#e2e8f0' DLL
 lang msi '#3a434f' '#e2e8f0' MSI
 lang so '#3a434f' '#e2e8f0' SO
+lang bin '#3a434f' '#e2e8f0' BIN
+lang appimage '#3a434f' '#e2e8f0' AI
+lang o '#3a434f' '#e2e8f0' O
+lang a '#3a434f' '#e2e8f0' A
+lang lib '#3a434f' '#e2e8f0' LIB
+lang elf '#3a434f' '#e2e8f0' ELF
+lang wasm '#3a434f' '#e2e8f0' WASM
+lang pyc '#3a434f' '#e2e8f0' PYC
+lang ko '#3a434f' '#e2e8f0' KO
+lang com '#3a434f' '#e2e8f0' COM
+lang sys '#3a434f' '#e2e8f0' SYS
+lang run '#3a434f' '#e2e8f0' RUN
+lang dylib '#3a434f' '#e2e8f0' DYL
+# The bundle of a macOS is not a file of the program kind but a folder
+# dressed as a file, so it carries a mark of its own.
+lang macapp '#3a434f' '#e2e8f0' APP
 
 echo "icons/ui:   $(ls "$UI" | wc -l)"
 echo "icons/uiw:  $(ls "$UIW" | wc -l)"
