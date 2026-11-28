@@ -74,16 +74,22 @@ Item {
         pixelSize: mode.fontSize
     }
 
+    // The room that stands after the text of a column. The text begins at
+    // the edge of its column, this room stands after it, so that the values
+    // of two columns do not come near each other.
+    readonly property int columnSlack: 12
+
     // Measured widths for each visible column based on content (header + all entries).
     // Only the first 200 entries are measured; measuring thousands of search
     // results would freeze the UI. A column is as wide as its content needs.
     readonly property var columnWidths: {
         var out = [];
+        var content = [];
         var measureCount = Math.min(Fs.visible.length, 200);
         for (var i = 0; i < visibleColumns.length; i++) {
             var key = visibleColumns[i].key;
             var label = I18n.t(visibleColumns[i].label);
-            var maxWidth = columnMeasure.measureText(label, false) + 12;
+            var maxWidth = columnMeasure.measureText(label, false);
             for (var j = 0; j < measureCount; j++) {
                 var value = mode.columnValue(key, Fs.visible[j]);
                 // The numbers and the dates are drawn with a font of their
@@ -94,11 +100,50 @@ Item {
                 if (w > maxWidth)
                     maxWidth = w;
             }
-            maxWidth = Math.ceil(maxWidth + 12);
-            maxWidth = Math.max(maxWidth, 40);
-            out.push(maxWidth);
+            content.push(Math.ceil(maxWidth));
+        }
+        // The two date columns hold the same kind of text: they are as wide
+        // as the wider of the two, so that they stand in a row alike and
+        // the values of one do not come near the values of the other.
+        var dateWidth = 0;
+        for (var k = 0; k < visibleColumns.length; k++) {
+            var dateKey = visibleColumns[k].key;
+            if (dateKey === "modified" || dateKey === "created") {
+                if (content[k] > dateWidth)
+                    dateWidth = content[k];
+            }
+        }
+        for (var m = 0; m < content.length; m++) {
+            var key2 = visibleColumns[m].key;
+            var width = (key2 === "modified" || key2 === "created")
+                ? dateWidth : content[m];
+            out.push(Math.max(40, width + mode.columnSlack));
         }
         return out;
+    }
+
+    // The place of every column inside the block of fields. The header and
+    // the rows take their place from here, so that the two cannot fall
+    // apart and a label cannot wander away from its values.
+    readonly property var columnOffsets: {
+        var out = [];
+        var x = 0;
+        for (var i = 0; i < mode.columnWidths.length; i++) {
+            out.push(x);
+            x += mode.columnWidths[i] + gap;
+        }
+        return out;
+    }
+
+    // The place of a column inside the block of fields. In a right to left
+    // language the columns stand the other way round.
+    function columnX(index) {
+        if (index < 0 || index >= mode.columnOffsets.length)
+            return 0;
+        if (I18n.rtl)
+            return mode.columnsWidth - mode.columnOffsets[index]
+                - mode.columnWidths[index];
+        return mode.columnOffsets[index];
     }
 
     readonly property int columnsWidth: {
@@ -134,11 +179,15 @@ Item {
     readonly property int minimumContentWidth: 12 + iconWidth + 10
         + nameColumn + 14 + columnsWidth + 20
 
+    // The width of the whole table. The header and the rows are as wide as
+    // this, so that the fields stand in the same place in both of them.
+    readonly property int contentWidth: Math.max(width, mode.minimumContentWidth)
+
     // The width of the column that stands at the edge of the view, the wheel
     // scrolls to the side by it. The table has the name in the middle and
     // the fields at the far end.
     readonly property int columnWidth: {
-        var content = Math.max(width, mode.minimumContentWidth);
+        var content = mode.contentWidth;
         var fields = mode.columnsWidth;
         var x = list.contentX;
         // The fields stand at the far end of the table.
@@ -354,7 +403,7 @@ Item {
         Flickable {
             anchors.fill: parent
             clip: true
-            contentWidth: Math.max(width, mode.minimumContentWidth)
+            contentWidth: mode.contentWidth
             contentHeight: height
             boundsBehavior: Flickable.StopAtBounds
             contentX: list.contentX
@@ -363,7 +412,7 @@ Item {
 
             Item {
                 id: headerContent
-                width: Math.max(headerBar.width, mode.minimumContentWidth)
+                width: mode.contentWidth
                 height: headerBar.height
 
                 MouseArea {
@@ -376,7 +425,7 @@ Item {
                     // Without a width the area collapses to zero pixels: it
                     // must span the free space before the column headers.
                     width: Math.max(0, parent.width - 12 - mode.iconWidth - 10
-                        - 12 - headerColumns.width)
+                        - 12 - mode.columnsWidth)
                     height: headerBar.height
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -401,14 +450,14 @@ Item {
                     }
                 }
 
-                Row {
+                Item {
                     id: headerColumns
                     // The fields stand at the far end of the table, as the
-                    // fields of the rows do.
-                    x: I18n.rtl ? 20 : headerContent.width - 20 - headerColumns.width
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: gap
-                    LayoutMirroring.enabled: I18n.rtl
+                    // fields of the rows do. The place is set by hand, because
+                    // the mirroring turns the anchors the other way round.
+                    width: mode.columnsWidth
+                    height: headerBar.height
+                    x: I18n.rtl ? 20 : mode.contentWidth - 20 - mode.columnsWidth
 
                     Repeater {
                         model: mode.visibleColumns
@@ -416,14 +465,13 @@ Item {
                         delegate: Item {
                             required property var modelData
                             required property int index
+                            x: mode.columnX(index)
                             width: mode.columnWidths[index]
                             height: headerBar.height
 
                             Text {
-                                anchors.left: I18n.rtl ? undefined : parent.left
-                                anchors.right: I18n.rtl ? parent.right : undefined
-                                anchors.leftMargin: I18n.rtl ? 0 : 6
-                                anchors.rightMargin: I18n.rtl ? 6 : 0
+                                anchors.left: parent.left
+                                anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: (Config.sortKey === mode.sortKeyForColumn(modelData.key)
                                        ? mode.sortIndicator() + " " : "")
@@ -487,7 +535,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.HorizontalAndVerticalFlick
         layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
-        contentWidth: Math.max(width, mode.minimumContentWidth)
+        contentWidth: mode.contentWidth
         // The columns of a right to left language start at the right end.
         onContentWidthChanged: mode.syncRtlScroll()
         onWidthChanged: mode.syncRtlScroll()
@@ -608,17 +656,16 @@ Item {
                 }
             }
 
-            Row {
+            Item {
                 id: rowColumns
                 // The fields stand at the far end of the table: on the right
                 // in a left to right language, on the left in a right to left
                 // one. The place is set by hand, because the mirroring turns
                 // the anchors the other way round and would put the fields
-                // over the names.
-                x: I18n.rtl ? 20 : row.width - 20 - rowColumns.width
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: gap
-                LayoutMirroring.enabled: I18n.rtl
+                // over the names. It is the same place the header uses.
+                width: mode.columnsWidth
+                height: row.height
+                x: I18n.rtl ? 20 : mode.contentWidth - 20 - mode.columnsWidth
 
                 Repeater {
                     model: mode.visibleColumns
@@ -626,14 +673,23 @@ Item {
                         delegate: Text {
                             required property var modelData
                             required property int index
+                            x: mode.columnX(index)
                             width: mode.columnWidths[index]
+                            anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: I18n.alignment
                             text: mode.columnValue(modelData.key, row.modelData)
                             color: row.selected ? Theme.selectionText : Theme.textDim
                             font.pixelSize: mode.fontSize
-                            font.family: mode.monoColumn(modelData.key) ? Theme.monoFamily : ""
-                            // Date columns (modified, created) must not be trimmed:
-                            // full dates and times need to stay readable.
+                            // The font of the application, so that the column
+                            // is measured with the font the value is drawn
+                            // with. An empty family would draw the value in
+                            // another font, a wider one, and the column would
+                            // be too narrow for it.
+                            font.family: mode.monoColumn(modelData.key)
+                                ? Theme.monoFamily : Qt.application.font.family
+                            // The dates are never cut: the column is as wide
+                            // as the date needs, and a date that is cut in
+                            // the middle tells nothing.
                             elide: modelData.key === "modified" || modelData.key === "created"
                                 ? Text.ElideNone : Text.ElideMiddle
                         }
