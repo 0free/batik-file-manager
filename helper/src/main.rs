@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
@@ -3389,14 +3389,13 @@ fn cmd_system() -> Result<String, String> {
 fn cmd_clipboard(text: &str) -> Result<String, String> {
     use std::io::Write;
     use std::process::Stdio;
-    // The tools of the clipboard do not end by themselves: they stay alive
-    // so that the other programs can ask them for the text. They must not
-    // be waited for, a wait would never end and every later command of
-    // the helper would be stuck behind it. The text is handed over through
-    // the pipe, the end of the pipe tells the tool that it has all of it,
-    // and the tool goes on living for the rest of the desktop.
-    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy"]];
-    tools.push(vec!["xclip", "-selection", "clipboard"]);
+    // The tools of the clipboard serve the text to the other programs. The
+    // text is handed over through the pipe, and the end of the pipe tells
+    // the tool that it has all of it. The tool of Wayland gives up soon
+    // after that, so its end is waited for a moment: it tells whether the
+    // text was really taken. The tool of X11 stays alive and is not waited
+    // for, a wait would never end.
+    let tools = clipboard_tools(vec!["wl-copy"], vec!["xclip", "-selection", "clipboard"]);
     for tool in &tools {
         let mut command = Command::new(tool[0]);
         command.args(&tool[1..]);
@@ -3414,8 +3413,18 @@ fn cmd_clipboard(text: &str) -> Result<String, String> {
                 }
             }
             // The pipe is gone with the writing end, the tool serves the
-            // text out of its own memory from now on. The helper leaves
-            // and the tool stays behind as a child of no one.
+            // text out of its own memory from now on.
+            if tool[0] == "wl-copy" {
+                match ended_in_time(child, 3000) {
+                    Some(true) => return Ok("{\"ok\":true}".into()),
+                    // It has failed, the next tool of the list is tried.
+                    Some(false) => continue,
+                    // It does not end, it serves the clipboard itself.
+                    None => return Ok("{\"ok\":true}".into()),
+                }
+            }
+            // The tool of X11 serves the clipboard itself and stays behind
+            // as a child of no one.
             return Ok("{\"ok\":true}".into());
         }
     }
@@ -3442,26 +3451,56 @@ fn image_mime_for(path: &Path) -> Option<&'static str> {
 }
 
 /// Put a picture itself on the clipboard of the desktop, so that it can be
-/// pasted into a text, a chat or a drawing program. The tool that serves
-/// the clipboard stays alive on its own, it must not be waited for.
+/// pasted into a text, a chat or a drawing program. The tool of X11 serves
+/// the clipboard and stays alive, it must not be waited for.
 fn cmd_clipboard_image(path: &str) -> Result<String, String> {
     let file = PathBuf::from(path);
     if !entry_exists(&file) {
         return Err(missing_message(&file));
     }
     let mime = image_mime_for(&file).ok_or("the file does not hold a picture")?;
-    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy", "--type", mime]];
-    tools.push(vec!["xclip", "-selection", "clipboard", "-t", mime]);
+    // The picture itself is handed over through the pipe: wl-copy takes a
+    // file that is named on the command line for the text to copy.
+    let data = fs::read(&file).map_err(|_| "the file could not be read".to_string())?;
+    let tools = clipboard_tools(
+        vec!["wl-copy", "--type", mime],
+        vec!["xclip", "-selection", "clipboard", "-t", mime],
+    );
     for tool in &tools {
         let mut command = Command::new(tool[0]);
         command.args(&tool[1..]);
-        command.arg(&file);
-        command.stdin(std::process::Stdio::null());
-        command.stdout(std::process::Stdio::null());
-        command.stderr(std::process::Stdio::null());
-        if command.spawn().is_ok() {
-            return Ok(format!("{{\"ok\":true,\"mime\":{}}}", jstr(mime)));
+        command.stdin(Stdio::piped());
+        command.stdout(Stdio::null());
+        command.stderr(Stdio::null());
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(_) => continue,
+        };
+        {
+            let mut stdin = match child.stdin.take() {
+                Some(stdin) => stdin,
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    continue;
+                }
+            };
+            if stdin.write_all(&data).is_err() {
+                // The tool did not take the picture: it is given up, and
+                // the next tool of the list is tried.
+                let _ = child.kill();
+                let _ = child.wait();
+                continue;
+            }
         }
+        if tool[0] == "wl-copy" {
+            match ended_in_time(child, 3000) {
+                Some(true) => return Ok(format!("{{\"ok\":true,\"mime\":{}}}", jstr(mime))),
+                Some(false) => continue,
+                None => return Ok(format!("{{\"ok\":true,\"mime\":{}}}", jstr(mime))),
+            }
+        }
+        return Ok(format!("{{\"ok\":true,\"mime\":{}}}", jstr(mime)));
     }
     Err("clipboard tool not available".into())
 }
@@ -3565,11 +3604,44 @@ fn ended_in_time(mut child: std::process::Child, millis: u64) -> Option<bool> {
     }
 }
 
+/// The ends of the names in the words that are given to the helper. The
+/// names of the files are told apart by the byte that may never stand in a
+/// name; a text that has no such byte is taken line by line, so that a
+/// person may hand over a list as well.
+fn split_paths(text: &str) -> Vec<String> {
+    let sep = if text.contains('\0') { '\0' } else { '\n' };
+    text.split(sep)
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect()
+}
+
+/// The names that are written to the helper while it runs. A long list of
+/// files does not fit in a command line, the pipe holds it.
+fn paths_from_stdin() -> Vec<String> {
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        return Vec::new();
+    }
+    split_paths(&text)
+}
+
+/// The files that are put on the clipboard come from the command line or,
+/// when it is empty, from the words that are written to the helper.
+fn cmd_clipboard_files(args: &[String]) -> Result<String, String> {
+    let paths = if args.is_empty() {
+        paths_from_stdin()
+    } else {
+        args.to_vec()
+    };
+    cmd_clipboard_files_paths(&paths)
+}
+
 /// Put a list of files on the clipboard of the desktop, so that they can be
 /// pasted into other programs. The files are named by their URIs, the way
 /// the clipboard of the desktop wants it. The tool of X11 serves the
 /// clipboard and stays alive, it must not be waited for.
-fn cmd_clipboard_files(paths: &[String]) -> Result<String, String> {
+fn cmd_clipboard_files_paths(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
         return Err("clipboard-files requires a file".into());
     }
@@ -4105,13 +4177,7 @@ fn main() {
                 cmd_clipboard_image(&rest[0])
             }
         }
-        "clipboard-files" => {
-            if rest.is_empty() {
-                Err("clipboard-files requires <path>".into())
-            } else {
-                cmd_clipboard_files(rest)
-            }
-        }
+        "clipboard-files" => cmd_clipboard_files(rest),
         "clipboard-files-read" => cmd_clipboard_files_read(),
         "image-editor" => {
             if rest.is_empty() {
@@ -4252,7 +4318,24 @@ mod tests {
 
     #[test]
     fn the_clipboard_of_the_files_needs_a_file() {
-        assert!(cmd_clipboard_files(&[]).is_err());
+        assert!(cmd_clipboard_files_paths(&[]).is_err());
+    }
+
+    #[test]
+    fn the_names_of_the_clipboard_are_told_apart_by_their_ends() {
+        // The names of the files are told apart by the byte that may never
+        // stand in a name.
+        assert_eq!(
+            split_paths("/a\0/b\nc\0"),
+            vec!["/a".to_string(), "/b\nc".to_string()]
+        );
+        // A text without that byte is taken line by line.
+        assert_eq!(
+            split_paths("/a\n/b\n"),
+            vec!["/a".to_string(), "/b".to_string()]
+        );
+        assert!(split_paths("").is_empty());
+        assert_eq!(split_paths("/a"), vec!["/a".to_string()]);
     }
 
     #[test]

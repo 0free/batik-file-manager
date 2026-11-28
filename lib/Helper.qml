@@ -22,6 +22,9 @@ QtObject {
     // A command that says by itself what went wrong does not let the
     // helper tell it, so that only one word is shown.
     property bool currentQuiet: false
+    // The words that are given to the command through its pipe. A long list
+    // of files does not fit in a command line.
+    property string currentInput: ""
     // The words of the answer are gathered in a list and joined when the
     // answer is there. Joining them again and again would copy the whole
     // text with every word.
@@ -30,6 +33,19 @@ QtObject {
     property int busyElapsed: -1
 
     property Process proc: Process {
+        // The pipe is open only while words are given to the command, so
+        // that a command that wants no words does not wait for an end that
+        // never comes.
+        stdinEnabled: helper.currentInput.length > 0
+        onStarted: {
+            if (helper.currentInput.length === 0)
+                return;
+            var text = helper.currentInput;
+            // The words are put in first, then the pipe is closed, so that
+            // the command knows where the words end.
+            helper.proc.write(text);
+            helper.currentInput = "";
+        }
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
@@ -303,11 +319,12 @@ QtObject {
 
     // A command of the helper. When it is quiet, the helper does not tell
     // what went wrong by itself, the caller says it in his own words.
-    function exec(args, callback, quiet) {
+    function exec(args, callback, quiet, input) {
         queue.push({
             "args": args,
             "cb": callback ? callback : null,
-            "quiet": quiet === true
+            "quiet": quiet === true,
+            "input": input === undefined || input === null ? "" : String(input)
         });
         if (!busy)
             pump();
@@ -411,6 +428,7 @@ QtObject {
             busy = false;
             currentCallback = null;
             currentQuiet = false;
+            currentInput = "";
             watchdog.stop();
             killWatchdog.stop();
             return;
@@ -419,6 +437,7 @@ QtObject {
         var job = queue.shift();
         currentCallback = job.cb;
         currentQuiet = job.quiet === true;
+        currentInput = job.input ? job.input : "";
         _out = [];
         _err = [];
         proc.command = [binary].concat(job.args);
@@ -522,6 +541,7 @@ QtObject {
     function finish(exitCode) {
         watchdog.stop();
         killWatchdog.stop();
+        currentInput = "";
         if (!busy)
             return;
         var text = _out.join("").trim();
