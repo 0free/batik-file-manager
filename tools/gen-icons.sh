@@ -162,8 +162,12 @@ lang_glyph() {
 			exit
 		if (count == 1) {
 			cw = 1.8; ch = 1.8; gap = 0
-		} else {
+		} else if (count == 2) {
 			cw = 1.4; ch = 1.4; gap = 1.4
+		} else if (count == 3) {
+			cw = 1.05; ch = 1.05; gap = 1.05
+		} else {
+			cw = 0.85; ch = 0.85; gap = 0.85
 		}
 		width = count * 3 * cw + (count - 1) * gap
 		x0 = 12 - width / 2
@@ -348,6 +352,13 @@ langs diff '#8b949e' '#1c2128' 'M12 11.4v4M10 13.4h4M9.4 17.6h5.2'
 # The files that hold a program the machine can run: a pattern of ones
 # and zeros on a page of slate.
 langb binary '#3a434f' '#e2e8f0' '101/011'
+
+# The programs of a kind that is well known carry their name on the page
+# of slate, so that they are told apart at a glance.
+lang exe '#3a434f' '#e2e8f0' EXE
+lang dll '#3a434f' '#e2e8f0' DLL
+lang msi '#3a434f' '#e2e8f0' MSI
+lang so '#3a434f' '#e2e8f0' SO
 
 echo "icons/ui:   $(ls "$UI" | wc -l)"
 echo "icons/uiw:  $(ls "$UIW" | wc -l)"
