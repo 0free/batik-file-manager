@@ -142,11 +142,13 @@ Item {
 
             // What the clipboard of the program holds. It is told here, so
             // that the keys that copied or cut the files are seen to have
-            // done something.
+            // done something. A file that is gone is forgotten, so the word
+            // disappears when the clipboard holds nothing any more.
             Text {
                 id: clipboardText
                 visible: Fs.clipboard && Fs.clipboard.length > 0
-                text: I18n.t(Fs.clipboardMode === "cut" ? "menu.cut" : "menu.copied",
+                text: I18n.t(Fs.clipboardMode === "cut" ? "status.clipboardCut"
+                                                       : "status.clipboardCopied",
                              Fs.clipboard.length)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize

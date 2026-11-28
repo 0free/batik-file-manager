@@ -345,6 +345,8 @@ QtObject {
         "status.folder": "{0} مجلد",
         "status.folders": "{0} مجلدات",
         "status.selectionSize": "الحجم: {0}",
+        "status.clipboardCopied": "{0} في الحافظة",
+        "status.clipboardCut": "{0} للنقل",
         "videos.broken": "ملف الفيديو غير مكتمل أو تالف. لا يحتوي على معلومات الفيديو.",
         "videos.rotate": "تدوير الفيديو",
         "videos.size": "حجم الصورة",

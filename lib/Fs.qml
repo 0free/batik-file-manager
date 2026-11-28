@@ -1034,18 +1034,40 @@ QtObject {
         notice(I18n.t("menu.cut", paths.length));
     }
 
+    // A file that is gone from where it was is of no use on the clipboard:
+    // it is forgotten, so that it is not pasted although it is no longer
+    // there. When nothing is left, the clipboard is empty and the bar of the
+    // window says nothing about it any more.
+    function forgetFromClipboard(paths) {
+        if (!paths || paths.length === 0 || !clipboard || clipboard.length === 0)
+            return;
+        var gone = Object.create(null);
+        for (var i = 0; i < paths.length; i++)
+            gone[String(paths[i])] = true;
+        var rest = [];
+        for (var j = 0; j < clipboard.length; j++) {
+            if (gone[String(clipboard[j])] !== true)
+                rest.push(clipboard[j]);
+        }
+        if (rest.length !== clipboard.length)
+            clipboard = rest;
+    }
+
     // The files are put on the clipboard of the desktop as well, so that
     // they can be pasted into other programs. The desktop is asked through
     // the helper, it knows the tools of the clipboard. The helper says
-    // nothing by itself when it fails, so that only one sign is shown.
+    // nothing by itself when it fails, so that only one sign is shown. The
+    // names travel through the pipe and not through the command line, so
+    // that a long list of files does not outgrow it.
     function putOnSystemClipboard(paths) {
         if (!paths || paths.length === 0)
             return;
-        Helper.exec(["clipboard-files"].concat(paths), function (res) {
+        var end = String.fromCharCode(0);
+        Helper.exec(["clipboard-files"], function (res) {
             if (res && res.ok === true)
                 return;
             error(I18n.t("op.cannotCopy"));
-        }, true);
+        }, true, paths.join(end) + end);
     }
 
     // Put the files of the clipboard into the folder that is shown. The
@@ -1193,6 +1215,9 @@ QtObject {
         Helper.exec(["rename", entry.path, target], function (res) {
             if (res && res.ok) {
                 notice(I18n.t("op.renamed", newName));
+                // The file no longer has the name that the clipboard
+                // holds, it is of no use there any more.
+                forgetFromClipboard([entry.path]);
                 // The file is still there under its new name: it is picked
                 // out again, so that the selection is not lost.
                 selectAfterLoad = target;
@@ -1221,12 +1246,19 @@ QtObject {
         progressTotal = paths.length;
         progressActive = true;
         for (var i = 0; i < paths.length; i++) {
-            Helper.exec(["trash", paths[i]], function (res) {
+            // The name of the file is kept for the answer about its own
+            // trashing, the answer comes when the loop is over.
+            let item = paths[i];
+            Helper.exec(["trash", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotTrash");
+                } else if (res && res.ok) {
+                    // The file is gone, it is of no use on the clipboard
+                    // any more.
+                    forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
                     progressActive = false;
@@ -1260,12 +1292,19 @@ QtObject {
         progressTotal = paths.length;
         progressActive = true;
         for (var i = 0; i < paths.length; i++) {
-            Helper.exec(["delete", paths[i]], function (res) {
+            // The name of the file is kept for the answer about its own
+            // deleting, the answer comes when the loop is over.
+            let item = paths[i];
+            Helper.exec(["delete", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotDelete");
+                } else if (res && res.ok) {
+                    // The file is gone, it is of no use on the clipboard
+                    // any more.
+                    forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
                     progressActive = false;
@@ -1303,12 +1342,20 @@ QtObject {
         progressTotal = paths.length;
         progressActive = true;
         for (var i = 0; i < paths.length; i++) {
-            Helper.exec(["move", paths[i], destination, "--overwrite"], function (res) {
+            // The name of the file is kept for the answer about its own
+            // moving, the answer comes when the loop is over.
+            let item = paths[i];
+            Helper.exec(["move", item, destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotMove");
+                } else if (res && res.ok) {
+                    // The file is no longer where it was, it is of no use
+                    // on the clipboard any more. A cut that has been
+                    // pasted leaves the clipboard empty this way.
+                    forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
                     progressActive = false;

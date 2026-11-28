@@ -345,6 +345,8 @@ QtObject {
         "status.folder": "{0} klasör",
         "status.folders": "{0} klasör",
         "status.selectionSize": "Boyut: {0}",
+        "status.clipboardCopied": "{0} panoda",
+        "status.clipboardCut": "{0} taşınacak",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",

@@ -345,6 +345,8 @@ QtObject {
         "status.folder": "{0} folder",
         "status.folders": "{0} folders",
         "status.selectionSize": "Size: {0}",
+        "status.clipboardCopied": "{0} on the clipboard",
+        "status.clipboardCut": "{0} to be moved",
         "videos.broken": "The video file is incomplete or damaged. It holds no video information.",
         "videos.rotate": "Turn the video",
         "videos.size": "The size of the picture",
