@@ -529,6 +529,17 @@ Item {
             }
         }
 
+        // A click on the empty space of the view throws the selection of the
+        // files away. The tap handler watches the mouse without taking the
+        // press away from the view, so that the view can still be scrolled
+        // with the mouse. The parent is the scroller itself and not its
+        // content, so that the empty space below the last row belongs to it
+        // as well.
+        TapHandler {
+            parent: scroller
+            onTapped: Fs.clearSelection()
+        }
+
         // One grid per column, every column has its own width.
         Repeater {
             id: rep

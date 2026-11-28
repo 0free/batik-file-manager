@@ -485,6 +485,16 @@ Item {
             }
         }
 
+        // A click on the empty space of the view throws the selection of the
+        // files away. The tap handler watches the mouse without taking the
+        // press away from the view, so that the view can still be scrolled
+        // with the mouse. The parent is the grid itself and not its content,
+        // so that the empty space below the last row belongs to it as well.
+        TapHandler {
+            parent: grid
+            onTapped: Fs.clearSelection()
+        }
+
         delegate: Item {
             id: tile
 
