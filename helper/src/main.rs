@@ -938,6 +938,77 @@ fn cmd_stat(target: &str) -> Result<String, String> {
     Ok(format!("{{\"ok\":true,\"entry\":{}}}", entry.to_json()))
 }
 
+/// The totals of what a selection holds: how many files, how many
+/// folders and how big they are together.
+struct Usage {
+    files: u64,
+    folders: u64,
+    size: u64,
+}
+
+/// Count the files and the folders that a selection holds. A file that
+/// is picked out is counted itself, with its size. A folder that is
+/// picked out is not counted itself, only what is in it: the files
+/// inside are counted with their sizes, the folders inside are counted
+/// as folders. The size of the folders themselves is not added, that is
+/// the size of the names in them, not of the things they hold.
+/// Links are not followed, a link to a folder cannot make the walk go
+/// in circles. A folder that cannot be read is passed over, a file that
+/// is gone is passed over too.
+fn count_usage(path: &Path, depth: u32, usage: &mut Usage) {
+    if depth > 256 {
+        return;
+    }
+    let lmeta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    let is_real_dir = lmeta.is_dir() && !lmeta.file_type().is_symlink();
+    if !is_real_dir {
+        usage.files += 1;
+        // The size of a link is the size of the thing it points at, the
+        // same the views of the files show.
+        let size = fs::metadata(path).map(|m| m.len()).unwrap_or(lmeta.len());
+        usage.size += size;
+        return;
+    }
+    let rd = match fs::read_dir(path) {
+        Ok(rd) => rd,
+        Err(_) => return,
+    };
+    for item in rd.flatten() {
+        let child = item.path();
+        let child_type = match item.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if child_type.is_dir() && !child_type.is_symlink() {
+            usage.folders += 1;
+            count_usage(&child, depth + 1, usage);
+        } else {
+            usage.files += 1;
+            let size = fs::metadata(&child).map(|m| m.len()).unwrap_or(0);
+            usage.size += size;
+        }
+    }
+}
+
+/// The totals of what the picked out files and folders hold.
+fn cmd_usage(paths: &[String]) -> Result<String, String> {
+    let mut usage = Usage {
+        files: 0,
+        folders: 0,
+        size: 0,
+    };
+    for p in paths {
+        count_usage(Path::new(p), 0, &mut usage);
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"files\":{},\"folders\":{},\"size\":{}}}",
+        usage.files, usage.folders, usage.size
+    ))
+}
+
 fn cmd_mkdir(target: &str) -> Result<String, String> {
     let path = PathBuf::from(target);
     // A folder that is already there is not made again; the one that is
@@ -3581,6 +3652,7 @@ fn main() {
                 cmd_stat(&rest[0])
             }
         }
+        "usage" => cmd_usage(&rest),
         "disk" => {
             if rest.is_empty() {
                 Err("disk requires a path".into())
@@ -4191,5 +4263,31 @@ mod tests {
         assert!(!entry_leaves_place("sub/file.txt"));
         assert!(!entry_leaves_place("./sub/file.txt"));
         assert!(!entry_leaves_place("..hidden"));
+    }
+
+    #[test]
+    fn the_totals_of_a_selection_are_counted_through_the_folders() {
+        let root = env::temp_dir().join(format!("batik-usage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.txt"), b"12345").unwrap();
+        fs::write(root.join("sub/b.txt"), b"123").unwrap();
+        // The folder that is picked out is not counted itself, only what
+        // is in it.
+        let json = cmd_usage(&[root.to_string_lossy().to_string()]).unwrap();
+        assert!(json.contains("\"files\":2"), "{}", json);
+        assert!(json.contains("\"folders\":1"), "{}", json);
+        assert!(json.contains("\"size\":8"), "{}", json);
+        // A file that is picked out is counted itself.
+        let json = cmd_usage(&[root.join("a.txt").to_string_lossy().to_string()]).unwrap();
+        assert!(json.contains("\"files\":1"), "{}", json);
+        assert!(json.contains("\"folders\":0"), "{}", json);
+        assert!(json.contains("\"size\":5"), "{}", json);
+        // Nothing that is picked out, nothing to tell.
+        let json = cmd_usage(&[]).unwrap();
+        assert!(json.contains("\"files\":0"), "{}", json);
+        assert!(json.contains("\"folders\":0"), "{}", json);
+        assert!(json.contains("\"size\":0"), "{}", json);
+        let _ = fs::remove_dir_all(root);
     }
 }

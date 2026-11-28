@@ -66,6 +66,31 @@ QtObject {
         onExited: (exitCode, exitStatus) => helper.finishPicture(exitCode)
     }
 
+    // The counting of a selection. It walks the folders that are picked out,
+    // so it can take its time; it waits in a queue of its own.
+    property var usageQueue: []
+    property bool usageBusy: false
+    property bool usageStopping: false
+    property var usageCallback: null
+    property var _usageOut: []
+    property var _usageErr: []
+
+    property Process usageProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._usageOut.push(data);
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._usageErr.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishUsage(exitCode)
+    }
+
     // Watchdog: a hung helper (or slow-blocking listing) must not deadlock the
     // whole queue. Kill the process after 120s so callbacks still fire.
     property Timer watchdog: Timer {
@@ -121,6 +146,31 @@ QtObject {
         onTriggered: {
             if (helper.pictureProc.running)
                 helper.pictureProc.signal(9);
+        }
+    }
+
+    // The same for the counting of a selection.
+    property Timer usageWatchdog: Timer {
+        interval: 120000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (!helper.usageProc.running) {
+                helper.finishUsage(-1);
+                return;
+            }
+            helper.usageProc.running = false;
+            helper.usageKillWatchdog.restart();
+        }
+    }
+
+    property Timer usageKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.usageProc.running)
+                helper.usageProc.signal(9);
         }
     }
 
@@ -261,6 +311,18 @@ QtObject {
             pumpPicture();
     }
 
+    // The counting of a selection. It does not wait for the other commands,
+    // and a counting that is not wanted any more is stopped, so that the
+    // newest one begins at once.
+    function execUsage(args, callback) {
+        usageQueue = [{ "args": args, "cb": callback ? callback : null }];
+        if (usageBusy) {
+            stopUsageProcess();
+            return;
+        }
+        pumpUsage();
+    }
+
     // The lookup of the icons. It does not wait for the other commands, so
     // that a theme is drawn at once even when a folder is being listed.
     function execIcons(args, callback) {
@@ -302,6 +364,18 @@ QtObject {
             // queue is set free here.
             if (searchBusy && searchStopping && !searchProc.running)
                 finishSearch(-1);
+        });
+    }
+
+    // The counting that runs now is ended, for the same reason as the
+    // search: its answer is not wanted any more.
+    function stopUsageProcess() {
+        usageStopping = true;
+        if (usageProc.running)
+            usageProc.running = false;
+        Qt.callLater(function () {
+            if (usageBusy && usageStopping && !usageProc.running)
+                finishUsage(-1);
         });
     }
 
@@ -409,6 +483,28 @@ QtObject {
         Qt.callLater(function () {
             if (pictureBusy && !pictureProc.running)
                 finishPicture(-1);
+        });
+    }
+
+    function pumpUsage() {
+        if (usageQueue.length === 0) {
+            usageBusy = false;
+            usageCallback = null;
+            usageWatchdog.stop();
+            usageKillWatchdog.stop();
+            return;
+        }
+        usageBusy = true;
+        var job = usageQueue.shift();
+        usageCallback = job.cb;
+        _usageOut = [];
+        _usageErr = [];
+        usageProc.command = [binary].concat(job.args);
+        usageProc.running = true;
+        usageWatchdog.restart();
+        Qt.callLater(function () {
+            if (usageBusy && !usageProc.running)
+                finishUsage(-1);
         });
     }
 
@@ -547,5 +643,44 @@ QtObject {
         } finally {
             pumpPicture();
         }
+    }
+
+    // The counting of a selection is done. A counting that was stopped on
+    // purpose says nothing, its answer was not wanted.
+    function finishUsage(exitCode) {
+        usageWatchdog.stop();
+        usageKillWatchdog.stop();
+        if (!usageBusy)
+            return;
+        var stopped = usageStopping;
+        usageStopping = false;
+        var text = _usageOut.join("").trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = JSON.parse(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": failureText(exitCode, _usageErr.join(""))
+            };
+        }
+        var cb = usageCallback;
+        usageCallback = null;
+        usageBusy = false;
+        if (!stopped) {
+            if (parsed.ok === false && parsed.error)
+                failed(parsed.error);
+            try {
+                if (cb)
+                    cb(parsed);
+            } catch (e) {
+                console.warn("usage callback threw:", e);
+            }
+        }
+        pumpUsage();
     }
 }

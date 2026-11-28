@@ -29,11 +29,37 @@ QtObject {
     // selection changes, so that a view with many rows does not search the
     // whole list for every row it draws.
     property var selectedLookup: ({})
+    // What the selection holds: how many files, how many folders and how
+    // big they are together. The folders that are picked out are counted
+    // through, so that the folders in them are told of as well.
+    property var selectionUsage: null
+    readonly property int selectionFiles: selectionUsage ? selectionUsage.files : 0
+    readonly property int selectionFolders: selectionUsage ? selectionUsage.folders : 0
+    readonly property int selectionSize: selectionUsage ? selectionUsage.size : 0
+    // The number of the counting that is running. Only the newest answer
+    // is used, the older ones are of no account.
+    property int usageQuestion: 0
+    property Timer usageTimer: Timer {
+        interval: 400
+        onTriggered: {
+            // The file of the program can be read again while it is being
+            // put away, and then the answer is of no use.
+            if (typeof fs.updateSelectionUsage === "function")
+                fs.updateSelectionUsage();
+        }
+    }
     onSelectedChanged: {
         var map = Object.create(null);
         for (var i = 0; i < selected.length; i++)
             map[selected[i]] = true;
         selectedLookup = map;
+        // The totals of the selection are counted anew, but not at once:
+        // picking out many files one after the other must not start a walk
+        // of the folders for every one of them.
+        if (selected.length === 0)
+            selectionUsage = null;
+        else
+            usageTimer.restart();
     }
     // The file that was picked out last. A range of files is taken from it
     // to the file that is picked out next.
@@ -958,6 +984,24 @@ QtObject {
                 out.push(entries[i]);
         }
         return out;
+    }
+
+    // Ask the helper what the selection holds. The walk of the folders can
+    // take a while, so the answer comes when it comes; an answer that is
+    // not the newest one is of no account.
+    function updateSelectionUsage() {
+        if (selected.length === 0) {
+            selectionUsage = null;
+            return;
+        }
+        var question = ++usageQuestion;
+        var paths = selected.slice();
+        Helper.execUsage(["usage"].concat(paths), function (res) {
+            if (question !== usageQuestion)
+                return;
+            if (res && res.ok === true)
+                selectionUsage = { "files": res.files, "folders": res.folders, "size": res.size };
+        });
     }
 
     // ---------------------------------------------------------- operations

@@ -147,7 +147,11 @@ binary.
   and never grows beyond the screen. A video that is over keeps its last
   picture, without a word about an error; only a video that breaks in the
   middle says that it does not come any more.
-* **Status bar** – show or hide the item count at the bottom of the view.
+* **Status bar** – show or hide the item count at the bottom of the view. While
+  files are picked out, the bar tells what the selection holds: how many files
+  and how many folders are in it and how big they are together. The folders are
+  counted through, so a folder that is picked out is counted with everything
+  that is in it.
 * **Progress bar** – while files are copied, moved or deleted, and while
   archives are packed or unpacked, a bar above the status bar shows how far
   the work has come. The bar is as high as the words that stand in it, so

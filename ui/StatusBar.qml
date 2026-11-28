@@ -81,11 +81,7 @@ Item {
             Text {
                 id: selectedCountText
                 visible: Fs.selectedCount > 0
-                // The size of the selection is shown with it, when there is
-                // a size at all. A selection of folders alone has none.
-                text: Fs.selectedSize > 0
-                    ? I18n.t("status.selectedWithSize", Fs.selectedCount, Format.size(Fs.selectedSize))
-                    : I18n.t("status.selected", Fs.selectedCount)
+                text: I18n.t("status.selected", Fs.selectedCount)
                 color: Theme.accent
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
@@ -93,8 +89,49 @@ Item {
                 Layout.maximumWidth: 180
             }
 
+            // What the selection holds: how many files, how many folders
+            // and how big they are together. The folders are counted
+            // through, so a folder that is picked out is counted with
+            // what is in it.
+            Text {
+                id: selectionFilesText
+                visible: Fs.selectionUsage !== null && Fs.selectionFiles > 0
+                text: I18n.t(Fs.selectionFiles === 1 ? "status.file" : "status.files", Fs.selectionFiles)
+                color: Theme.textDim
+                font.pixelSize: Config.statusBarFontSize
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                Layout.alignment: Qt.AlignVCenter
+                Layout.maximumWidth: 120
+            }
+
+            Text {
+                id: selectionFoldersText
+                visible: Fs.selectionUsage !== null && Fs.selectionFolders > 0
+                text: I18n.t(Fs.selectionFolders === 1 ? "status.folder" : "status.folders", Fs.selectionFolders)
+                color: Theme.textDim
+                font.pixelSize: Config.statusBarFontSize
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                Layout.alignment: Qt.AlignVCenter
+                Layout.maximumWidth: 120
+            }
+
+            Text {
+                id: selectionSizeText
+                visible: Fs.selectionUsage !== null && Fs.selectionSize > 0
+                text: I18n.t("status.selectionSize", Format.size(Fs.selectionSize))
+                color: Theme.textDim
+                font.pixelSize: Config.statusBarFontSize
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                Layout.alignment: Qt.AlignVCenter
+                Layout.maximumWidth: 160
+            }
+
             Text {
                 id: countsText
+                // While something is picked out, the counts of the selection
+                // stand in the place of the counts of the folder, so that
+                // two numbers of files do not stand next to each other.
+                visible: Fs.selectedCount === 0
                 text: I18n.t("status.folderFileCounts", Fs.folderCount, Fs.fileCount)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
