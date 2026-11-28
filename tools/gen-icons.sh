@@ -136,7 +136,15 @@ X:101 101 010 101 101
 Y:101 101 010 010 010
 Z:111 001 010 100 111
 0:010 101 101 101 010
-1:010 110 010 010 111'
+1:010 110 010 010 111
+2:111 001 111 100 111
+3:111 001 111 001 111
+4:101 101 111 001 001
+5:111 100 111 001 111
+6:111 100 111 101 111
+7:111 001 001 010 010
+8:111 101 111 101 111
+9:111 101 111 001 111'
 
 # The letters of a mark, drawn as one path of little rectangles. One letter
 # is wider than two, so that a single letter does not look lost.
@@ -377,6 +385,35 @@ lang dylib '#3a434f' '#e2e8f0' DYL
 # The bundle of a macOS is not a file of the program kind but a folder
 # dressed as a file, so it carries a mark of its own.
 lang macapp '#3a434f' '#e2e8f0' APP
+
+# ---------------------------------------------------- the marks of the pictures
+# The pictures: every kind of picture has a page of a colour of its own
+# with the name of the kind on it. The colour of the pictures that are
+# shown in the world is the colour of the maker of them, the colour of
+# the pictures that are drawn by a machine is the colour of the machine.
+lang jpg '#4a90d9' '#ffffff' JPG
+lang png '#e69138' '#33210a' PNG
+lang gif '#d45ea8' '#ffffff' GIF
+lang bmp '#78889a' '#ffffff' BMP
+lang webp '#1aa98b' '#ffffff' WEB
+lang svg '#f06449' '#ffffff' SVG
+lang tif '#2f7d8c' '#ffffff' TIF
+lang avif '#7cb342' '#16240c' AVIF
+lang heic '#35507a' '#ffffff' HEI
+lang ico '#00a4ef' '#ffffff' ICO
+lang jxl '#6b5bd2' '#ffffff' JXL
+lang psd '#31a8ff' '#ffffff' PSD
+lang xcf '#7a6a55' '#ffffff' XCF
+# The pictures that come straight out of a camera are the pictures of
+# the maker of the camera.
+lang raw '#55636b' '#ffffff' RAW
+lang cr2 '#b3261e' '#ffffff' CR2
+lang cr3 '#8f1c17' '#ffffff' CR3
+lang nef '#f2c200' '#2b2200' NEF
+lang arw '#3b3b6b' '#ffffff' ARW
+lang dng '#232323' '#ffa640' DNG
+lang orf '#0068b7' '#ffffff' ORF
+lang rw2 '#0f6e8c' '#ffffff' RW2
 
 echo "icons/ui:   $(ls "$UI" | wc -l)"
 echo "icons/uiw:  $(ls "$UIW" | wc -l)"

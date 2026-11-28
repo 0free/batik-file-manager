@@ -129,7 +129,24 @@ QtObject {
         // The programs of a kind that has no name of its own keep the
         // pattern of ones and zeros.
         "pyd": "binary", "vb": "binary", "pif": "binary",
-        "node": "binary", "gadget": "binary", "scpt": "binary"
+        "node": "binary", "gadget": "binary", "scpt": "binary",
+        // The pictures: every kind of picture has a mark of its own.
+        "jpg": "jpg", "jpeg": "jpg", "jpe": "jpg",
+        "png": "png", "apng": "png",
+        "gif": "gif",
+        "bmp": "bmp", "dib": "bmp",
+        "webp": "webp",
+        "svg": "svg",
+        "tif": "tif", "tiff": "tif",
+        "avif": "avif",
+        "heic": "heic", "heif": "heic",
+        "ico": "ico",
+        "jxl": "jxl",
+        "psd": "psd",
+        "xcf": "xcf",
+        // The pictures that come straight out of a camera.
+        "raw": "raw", "cr2": "cr2", "cr3": "cr3", "nef": "nef",
+        "arw": "arw", "dng": "dng", "orf": "orf", "rw2": "rw2"
     })
 
     // The files that are named after the thing they are: a Makefile, a
