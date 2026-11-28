@@ -139,6 +139,21 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 Layout.maximumWidth: 200
             }
+
+            // What the clipboard of the program holds. It is told here, so
+            // that the keys that copied or cut the files are seen to have
+            // done something.
+            Text {
+                id: clipboardText
+                visible: Fs.clipboard && Fs.clipboard.length > 0
+                text: I18n.t(Fs.clipboardMode === "cut" ? "menu.cut" : "menu.copied",
+                             Fs.clipboard.length)
+                color: Theme.textDim
+                font.pixelSize: Config.statusBarFontSize
+                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+                Layout.alignment: Qt.AlignVCenter
+                Layout.maximumWidth: 160
+            }
         }
 
         // The empty room in the middle of the bar.

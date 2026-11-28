@@ -3466,6 +3466,133 @@ fn cmd_clipboard_image(path: &str) -> Result<String, String> {
     Err("clipboard tool not available".into())
 }
 
+/// The URI that names a file, as the clipboard of the desktop wants it:
+/// "file:///home/user/a%20file.txt". Only the letters, the digits and the
+/// few marks that may stand in a name are left as they are, everything else
+/// is written as the number of its byte.
+fn file_uri(path: &Path) -> String {
+    let mut out = String::from("file://");
+    for byte in path.as_os_str().as_bytes() {
+        let c = *byte as char;
+        if c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '.' | '_' | '~') {
+            out.push(c);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+/// The path that a URI of the clipboard names, when it names a file of this
+/// computer. A URI of another kind names nothing here.
+fn uri_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    // The name of the computer is not a part of the way. Only a computer
+    // that is not named, or the one of this computer, is of account.
+    let (host, rest) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    if !host.is_empty() && host != "localhost" {
+        return None;
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let raw = rest.as_bytes();
+    let mut bytes: Vec<u8> = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' && i + 2 < raw.len() {
+            let hex = std::str::from_utf8(&raw[i + 1..i + 3]).ok()?;
+            match u8::from_str_radix(hex, 16) {
+                Ok(value) => {
+                    bytes.push(value);
+                    i += 3;
+                    continue;
+                }
+                Err(_) => {}
+            }
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    Some(PathBuf::from(text))
+}
+
+/// Put a list of files on the clipboard of the desktop, so that they can be
+/// pasted into other programs. The files are named by their URIs, the way
+/// the clipboard of the desktop wants it. The tool that serves the
+/// clipboard stays alive on its own, it must not be waited for.
+fn cmd_clipboard_files(paths: &[String]) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("clipboard-files requires a file".into());
+    }
+    let mut payload = String::new();
+    for path in paths {
+        payload.push_str(&file_uri(Path::new(path)));
+        payload.push('\n');
+    }
+    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy", "--type", "text/uri-list"]];
+    tools.push(vec!["xclip", "-selection", "clipboard", "-t", "text/uri-list"]);
+    for tool in &tools {
+        let mut command = Command::new(tool[0]);
+        command.args(&tool[1..]);
+        command.stdin(Stdio::piped());
+        command.stdout(Stdio::null());
+        command.stderr(Stdio::null());
+        if let Ok(mut child) = command.spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                if stdin.write_all(payload.as_bytes()).is_err() {
+                    // The tool did not take the files: it is given up, and
+                    // the next tool of the list is tried.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    continue;
+                }
+            }
+            return Ok(format!("{{\"ok\":true,\"count\":{}}}", paths.len()));
+        }
+    }
+    Err("clipboard tool not available".into())
+}
+
+/// The files that are on the clipboard of the desktop. The clipboard holds
+/// nothing of that kind most of the time, then nothing is found.
+fn cmd_clipboard_files_read() -> Result<String, String> {
+    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-paste", "--type", "text/uri-list"]];
+    tools.push(vec!["xclip", "-o", "-selection", "clipboard", "-t", "text/uri-list"]);
+    for tool in &tools {
+        let output = Command::new(tool[0]).args(&tool[1..]).output();
+        if let Ok(out) = output {
+            // The tool says with its exit that the clipboard holds nothing
+            // of the kind that is asked for.
+            if !out.status.success() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut paths: Vec<String> = Vec::new();
+            for line in text.lines() {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                if let Some(path) = uri_path(line) {
+                    paths.push(path.to_string_lossy().to_string());
+                }
+            }
+            let listed = paths
+                .iter()
+                .map(|p| jstr(p))
+                .collect::<Vec<String>>()
+                .join(",");
+            return Ok(format!("{{\"ok\":true,\"paths\":[{}]}}", listed));
+        }
+    }
+    Err("the clipboard holds no files".into())
+}
+
 /// The picture editors that are looked for, the first one that is installed
 /// is used.
 const IMAGE_EDITORS: [&str; 8] = [
@@ -3892,6 +4019,14 @@ fn main() {
                 cmd_clipboard_image(&rest[0])
             }
         }
+        "clipboard-files" => {
+            if rest.is_empty() {
+                Err("clipboard-files requires <path>".into())
+            } else {
+                cmd_clipboard_files(rest)
+            }
+        }
+        "clipboard-files-read" => cmd_clipboard_files_read(),
         "image-editor" => {
             if rest.is_empty() {
                 Err("image-editor requires <path>".into())
@@ -4007,6 +4142,26 @@ mod tests {
         assert!(check_names_can_be_given(&[]).is_ok());
         assert!(check_names_can_be_given(&["-o/etc".to_string()]).is_err());
         assert!(check_names_can_be_given(&["--".to_string()]).is_err());
+    }
+
+    #[test]
+    fn a_file_is_named_by_its_uri_on_the_clipboard() {
+        assert_eq!(file_uri(Path::new("/home/user/a.txt")), "file:///home/user/a.txt");
+        assert_eq!(
+            file_uri(Path::new("/home/user/a b&c.txt")),
+            "file:///home/user/a%20b%26c.txt"
+        );
+        assert_eq!(
+            uri_path("file:///home/user/a%20b.txt").unwrap(),
+            PathBuf::from("/home/user/a b.txt")
+        );
+        assert_eq!(
+            uri_path("file://localhost/home/user/a.txt").unwrap(),
+            PathBuf::from("/home/user/a.txt")
+        );
+        // A URI of another kind, or of another computer, names no file here.
+        assert!(uri_path("http://example.com/a.txt").is_none());
+        assert!(uri_path("file://other/home/user/a.txt").is_none());
     }
 
     #[test]

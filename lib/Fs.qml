@@ -1015,6 +1015,7 @@ QtObject {
             paths.push(list[i].path);
         clipboard = paths;
         clipboardMode = "copy";
+        putOnSystemClipboard(paths);
         notice(I18n.t("menu.copied", paths.length));
     }
 
@@ -1029,19 +1030,52 @@ QtObject {
             paths.push(list[i].path);
         clipboard = paths;
         clipboardMode = "cut";
+        putOnSystemClipboard(paths);
         notice(I18n.t("menu.cut", paths.length));
+    }
+
+    // The files are put on the clipboard of the desktop as well, so that
+    // they can be pasted into other programs. The desktop is asked through
+    // the helper, it knows the tools of the clipboard.
+    function putOnSystemClipboard(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        Helper.exec(["clipboard-files"].concat(paths), function (res) {
+            if (res && res.ok === true)
+                return;
+            error(I18n.t("op.cannotCopy"));
+        });
     }
 
     // Put the files of the clipboard into the folder that is shown. The
     // files that are already there are asked about first, the same as a
     // copy or a move to another folder.
     function paste() {
-        if (!clipboard || clipboard.length === 0)
+        if (!clipboard || clipboard.length === 0) {
+            // The program has no files of its own on the clipboard, the
+            // files of the desktop are taken, so that the files that were
+            // copied in another program can be pasted here as well.
+            pasteFromSystemClipboard();
             return;
+        }
         if (progressActive)
             return;
         var items = clipboard.slice();
         checkTransferTargets(clipboardMode === "cut" ? "move" : "copy", items, path);
+    }
+
+    // The files that are on the clipboard of the desktop are put into the
+    // folder that is shown.
+    function pasteFromSystemClipboard() {
+        if (progressActive)
+            return;
+        Helper.exec(["clipboard-files-read"], function (res) {
+            if (!res || res.ok !== true || !res.paths || res.paths.length === 0)
+                return;
+            clipboard = res.paths.slice();
+            clipboardMode = "copy";
+            checkTransferTargets("copy", clipboard.slice(), path);
+        });
     }
 
     // The files whose names are free are transferred, the ones that are

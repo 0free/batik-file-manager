@@ -39,7 +39,9 @@ FloatingWindow {
     // then, otherwise typing Delete/Ctrl+C would act on the file selection
     // instead of editing the text.
     readonly property bool textEditing: {
-        var item = window.activeFocusItem;
+        // The window of the shell is not the window of Qt, the item that has
+        // the focus is asked of the window that holds the contents.
+        var item = window.contentItem.Window.activeFocusItem;
         return !!(item && (typeof item.cursorPosition !== "undefined"
                            || typeof item.selectedText !== "undefined"));
     }
@@ -1462,10 +1464,10 @@ FloatingWindow {
             required property int index
             // The shortcut itself is not an item, it lives in the window.
             Shortcut {
-                sequence: Config.shortcutSequence("tab" + (parent.index + 1))
+                sequence: Config.shortcutSequence("tab" + (index + 1))
                 enabled: !Config.capturingShortcut
                 context: Qt.WindowShortcut
-                onActivated: window.activateTab(parent.index)
+                onActivated: window.activateTab(index)
             }
         }
     }
