@@ -5,9 +5,9 @@ import "../lib"
 // over the entries, the band is drawn and the entries that lie in it are
 // highlighted. When the button is let go, those entries are picked out.
 //
-// The band begins on an entry that is pressed and held. A quick drag of the
-// mouse carries the file, as it always did, so the two do not fight over
-// the same gesture.
+// The band begins on an entry that is pressed and held, or in the empty
+// space of the view. A quick drag of the mouse carries the file, as it
+// always did, so the two do not fight over the same gesture.
 Rectangle {
     id: selection
 

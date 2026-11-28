@@ -472,6 +472,8 @@ Item {
     SelectionBand {
         id: selection
         view: mode
+        // While the band is drawn the view must not scroll.
+        onArmedChanged: scroller.interactive = !armed
     }
 
     Flickable {
@@ -527,6 +529,35 @@ Item {
         TapHandler {
             parent: scroller
             onTapped: Fs.clearSelection()
+        }
+
+        // The band of the mouse may be drawn from the empty space of the view
+        // as well and not only from an entry. The point handler watches the
+        // mouse without taking the press away from the view, so that the view
+        // can still be scrolled with the mouse. The band is drawn when the
+        // mouse is held still for a moment, a quick drag of the mouse scrolls
+        // the view as it always did.
+        PointHandler {
+            id: emptySpace
+            parent: scroller
+            acceptedButtons: Qt.LeftButton
+
+            // The place of the mouse in the view.
+            function where() {
+                return mode.mapFromItem(null, emptySpace.point.scenePosition.x,
+                    emptySpace.point.scenePosition.y);
+            }
+
+            onActiveChanged: {
+                if (active)
+                    selection.press(where(), emptySpace.point.modifiers);
+                else
+                    selection.release();
+            }
+            onTranslationChanged: {
+                if (active)
+                    selection.move(where());
+            }
         }
 
         // One grid per column, every column has its own width.
