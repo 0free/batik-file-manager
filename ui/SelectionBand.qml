@@ -5,9 +5,10 @@ import "../lib"
 // over the entries, the band is drawn and the entries that lie in it are
 // highlighted. When the button is let go, those entries are picked out.
 //
-// The band begins on an entry that is pressed and held, or in the empty
-// space of the view. A quick drag of the mouse carries the file, as it
-// always did, so the two do not fight over the same gesture.
+// The band begins on an entry that is pressed and held, or at once in the
+// empty space of the view, where there is no file to be carried away. On an
+// entry a quick drag of the mouse carries the file, as it always did, so the
+// two do not fight over the same gesture.
 Rectangle {
     id: selection
 
@@ -38,8 +39,9 @@ Rectangle {
     // means that the entries join the ones that are already picked out.
     property int modifiers: 0
 
-    // How long the button must be held down before the band takes the
-    // place of the drag of the file.
+    // How long the button must be held down on an entry before the band takes
+    // the place of the drag of the file. In the empty space there is no file
+    // to be dragged, so the band begins there at once.
     readonly property int holdTime: 250
 
     // The band is drawn over the entries.
@@ -61,16 +63,23 @@ Rectangle {
         onTriggered: selection.armed = true
     }
 
-    // The button went down on an entry.
-    function press(point, mods) {
+    // The button went down on an entry, or in the empty space of the view.
+    // The band in the empty space may be drawn at once, there is no file to
+    // be carried away there.
+    function press(point, mods, atOnce) {
         startX = point.x; startY = point.y;
         nowX = point.x; nowY = point.y;
         modifiers = mods;
-        armed = false;
         active = false;
         used = false;
         paths = Object.create(null);
-        holdTimer.start();
+        holdTimer.stop();
+        if (atOnce === true) {
+            armed = true;
+        } else {
+            armed = false;
+            holdTimer.start();
+        }
     }
 
     // The mouse moves.
@@ -82,6 +91,10 @@ Rectangle {
                 holdTimer.stop();
             return;
         }
+        // A quiver of the hand is not a band yet.
+        if (!active && Math.abs(point.x - startX) <= 3
+                && Math.abs(point.y - startY) <= 3)
+            return;
         nowX = point.x; nowY = point.y;
         active = true;
         updatePaths();

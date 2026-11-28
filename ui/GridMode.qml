@@ -499,10 +499,9 @@ Item {
 
         // The band of the mouse may be drawn from the empty space of the view
         // as well and not only from an entry. The point handler watches the
-        // mouse without taking the press away from the view, so that the view
-        // can still be scrolled with the mouse. The band is drawn when the
-        // mouse is held still for a moment, a quick drag of the mouse scrolls
-        // the view as it always did.
+        // mouse without taking the press away from the view: the press in the
+        // empty space belongs to nobody, so the band begins at once and the
+        // view stays still while it is drawn.
         PointHandler {
             id: emptySpace
             parent: grid
@@ -516,7 +515,7 @@ Item {
 
             onActiveChanged: {
                 if (active)
-                    selection.press(where(), emptySpace.point.modifiers);
+                    selection.press(where(), emptySpace.point.modifiers, true);
                 else
                     selection.release();
             }
