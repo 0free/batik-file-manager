@@ -110,7 +110,7 @@ Rectangle {
         }
         armed = false;
         active = false;
-        paths = ({});
+        paths = Object.create(null);
     }
 
     // The band is given up: the press was taken away or the mouse left
