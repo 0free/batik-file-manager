@@ -118,7 +118,13 @@ QtObject {
         "env": "env",
         "proto": "proto", "pb": "proto",
         "tex": "tex", "sty": "tex", "cls": "tex",
-        "diff": "diff", "patch": "diff"
+        "diff": "diff", "patch": "diff",
+        // The files that hold a program the machine can run.
+        "exe": "binary", "msi": "binary", "appimage": "binary", "app": "binary",
+        "bin": "binary", "run": "binary", "dll": "binary", "dylib": "binary",
+        "so": "binary", "o": "binary", "a": "binary", "lib": "binary",
+        "elf": "binary", "wasm": "binary", "pyc": "binary", "ko": "binary",
+        "com": "binary", "sys": "binary"
     })
 
     // The files that are named after the thing they are: a Makefile, a

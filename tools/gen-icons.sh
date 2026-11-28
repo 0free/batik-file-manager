@@ -134,7 +134,9 @@ V:101 101 101 101 010
 W:101 101 101 111 101
 X:101 101 010 101 101
 Y:101 101 010 010 010
-Z:111 001 010 100 111'
+Z:111 001 010 100 111
+0:010 101 101 101 010
+1:010 110 010 010 111'
 
 # The letters of a mark, drawn as one path of little rectangles. One letter
 # is wider than two, so that a single letter does not look lost.
@@ -207,6 +209,83 @@ lang() {
 EOF
 }
 
+# A pattern of ones and zeros, drawn with the small font. The rows of the
+# pattern are given, one after the other, separated by a slash.
+bits_glyph() {
+	awk -v font="$FONT" -v rows="$1" '
+	function num(v) {
+		s = sprintf("%.2f", v)
+		sub(/0+$/, "", s)
+		sub(/\.$/, "", s)
+		return s
+	}
+	BEGIN {
+		n = split(font, lines, "\n")
+		for (i = 1; i <= n; i++) {
+			p = index(lines[i], ":")
+			letter = substr(lines[i], 1, p - 1)
+			m = split(substr(lines[i], p + 1), bits, " ")
+			for (r = 1; r <= m; r++)
+				rows_of[letter, r] = bits[r]
+		}
+		nr = split(rows, pattern, "/")
+		cw = 0.95; ch = 0.95; gap = 0.95
+		wid = 0
+		for (r = 1; r <= nr; r++) {
+			w = length(pattern[r]) * 3 * cw + (length(pattern[r]) - 1) * gap
+			if (w > wid)
+				wid = w
+		}
+		hei = nr * 5 * ch + (nr - 1) * gap
+		y0 = 10 + (10.4 - hei) / 2
+		out = ""
+		for (r = 1; r <= nr; r++) {
+			row = pattern[r]
+			roww = length(row) * 3 * cw + (length(row) - 1) * gap
+			left = 12 - roww / 2
+			top = y0 + (r - 1) * (5 * ch + gap)
+			for (i = 1; i <= length(row); i++) {
+				c = substr(row, i, 1)
+				lx = left + (i - 1) * (3 * cw + gap)
+				for (rr = 1; rr <= 5; rr++) {
+					line = rows_of[c, rr]
+					if (line == "")
+						continue
+					k = 1
+					while (k <= 3) {
+						if (substr(line, k, 1) == "1") {
+							run = 1
+							while (k + run <= 3 && substr(line, k + run, 1) == "1")
+								run++
+							x = lx + (k - 1) * cw
+							y = top + (rr - 1) * ch
+							out = out sprintf("M%s %sh%sv%sh-%sz", num(x), num(y),
+								num(run * cw), num(ch), num(run * cw))
+							k += run
+						} else
+							k++
+					}
+				}
+			}
+		}
+		print out
+	}'
+}
+
+# A mark of a pattern of ones and zeros, the mark of the files that hold
+# a program the machine can run.
+langb() {
+	name="$1"; bg="$2"; shade="$3"; pattern="$4"
+	glyph="$(bits_glyph "$pattern")"
+	cat >"$TYPE/$name.svg" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<path fill="$bg" d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>
+<path fill="$shade" d="M13 3l5 5h-5z"/>
+<path fill="$shade" d="$glyph"/>
+</svg>
+EOF
+}
+
 # A mark of a sign, drawn with a line.
 langs() {
 	name="$1"; bg="$2"; shade="$3"; sign="$4"
@@ -265,6 +344,10 @@ langs sh '#4eaa25' '#dbf3d0' 'M12 10.4v9.2M9.9 12.2h4.2a1.7 1.7 0 0 1 0 3.4H9.9a
 langs json '#cbcb41' '#2e2f08' 'M11 11.8H9.8v1.6a1.4 1.4 0 0 1-1.4 1.4 1.4 1.4 0 0 1 1.4 1.4v1.6H11M13 11.8h1.2v1.6a1.4 1.4 0 0 0 1.4 1.4 1.4 1.4 0 0 0-1.4 1.4v1.6H13'
 langs sql '#336791' '#d3e0ee' 'M8 11.6a4 1.6 0 1 0 8 0 4 1.6 0 1 0-8 0M8 11.6v6.8a4 1.6 0 0 0 8 0v-6.8M8 14.4a4 1.6 0 0 0 8 0'
 langs diff '#8b949e' '#1c2128' 'M12 11.4v4M10 13.4h4M9.4 17.6h5.2'
+
+# The files that hold a program the machine can run: a pattern of ones
+# and zeros on a page of slate.
+langb binary '#3a434f' '#e2e8f0' '101/011'
 
 echo "icons/ui:   $(ls "$UI" | wc -l)"
 echo "icons/uiw:  $(ls "$UIW" | wc -l)"
