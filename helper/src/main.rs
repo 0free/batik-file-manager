@@ -3521,10 +3521,54 @@ fn uri_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(text))
 }
 
+/// The tool of the clipboard that is given the files, and the tool that
+/// takes them back. The tool of the session that runs comes first: the
+/// Wayland one when the desktop speaks Wayland, the X11 one when it speaks
+/// X11. The other one is tried when the first is not there or does not
+/// work.
+fn clipboard_tools<'a>(wayland: Vec<&'a str>, x11: Vec<&'a str>) -> Vec<Vec<&'a str>> {
+    clipboard_tools_for(env::var_os("WAYLAND_DISPLAY").is_some(), wayland, x11)
+}
+
+/// The tools of the clipboard for a session that speaks Wayland or for one
+/// that speaks X11.
+fn clipboard_tools_for<'a>(
+    wayland_session: bool,
+    wayland: Vec<&'a str>,
+    x11: Vec<&'a str>,
+) -> Vec<Vec<&'a str>> {
+    let mut tools: Vec<Vec<&'a str>> = Vec::new();
+    if wayland_session {
+        tools.push(wayland);
+        tools.push(x11);
+    } else {
+        tools.push(x11);
+        tools.push(wayland);
+    }
+    tools
+}
+
+/// Wait for a tool to end, but not longer than the given number of
+/// milliseconds. It says whether the tool ended in time, and whether it
+/// ended well.
+fn ended_in_time(mut child: std::process::Child, millis: u64) -> Option<bool> {
+    // The tool is waited for in a thread of its own, so that a tool that
+    // does not end does not hold up the program.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ended = child.wait().map(|status| status.success()).unwrap_or(false);
+        let _ = sender.send(ended);
+    });
+    match receiver.recv_timeout(std::time::Duration::from_millis(millis)) {
+        Ok(ended) => Some(ended),
+        Err(_) => None,
+    }
+}
+
 /// Put a list of files on the clipboard of the desktop, so that they can be
 /// pasted into other programs. The files are named by their URIs, the way
-/// the clipboard of the desktop wants it. The tool that serves the
-/// clipboard stays alive on its own, it must not be waited for.
+/// the clipboard of the desktop wants it. The tool of X11 serves the
+/// clipboard and stays alive, it must not be waited for.
 fn cmd_clipboard_files(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
         return Err("clipboard-files requires a file".into());
@@ -3534,26 +3578,59 @@ fn cmd_clipboard_files(paths: &[String]) -> Result<String, String> {
         payload.push_str(&file_uri(Path::new(path)));
         payload.push('\n');
     }
-    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-copy", "--type", "text/uri-list"]];
-    tools.push(vec!["xclip", "-selection", "clipboard", "-t", "text/uri-list"]);
+    let tools = clipboard_tools(
+        vec!["wl-copy", "--type", "text/uri-list"],
+        vec!["xclip", "-selection", "clipboard", "-t", "text/uri-list"],
+    );
     for tool in &tools {
         let mut command = Command::new(tool[0]);
         command.args(&tool[1..]);
         command.stdin(Stdio::piped());
         command.stdout(Stdio::null());
         command.stderr(Stdio::null());
-        if let Ok(mut child) = command.spawn() {
-            if let Some(mut stdin) = child.stdin.take() {
-                if stdin.write_all(payload.as_bytes()).is_err() {
-                    // The tool did not take the files: it is given up, and
-                    // the next tool of the list is tried.
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            // The tool is not there, the next one of the list is tried.
+            Err(_) => continue,
+        };
+        {
+            let mut stdin = match child.stdin.take() {
+                Some(stdin) => stdin,
+                None => {
                     let _ = child.kill();
                     let _ = child.wait();
                     continue;
                 }
+            };
+            if stdin.write_all(payload.as_bytes()).is_err() {
+                // The tool did not take the files: it is given up, and the
+                // next tool of the list is tried.
+                let _ = child.kill();
+                let _ = child.wait();
+                continue;
             }
-            return Ok(format!("{{\"ok\":true,\"count\":{}}}", paths.len()));
+            // The pipe is closed here, so that the tool knows that the
+            // list of the files is complete.
         }
+        if tool[0] == "wl-copy" {
+            // The tool of Wayland gives up as soon as it has put the files
+            // on the clipboard, and its end tells whether it has done it.
+            match ended_in_time(child, 3000) {
+                Some(true) => {
+                    return Ok(format!("{{\"ok\":true,\"count\":{}}}", paths.len()));
+                }
+                Some(false) => {
+                    // It has failed, the next tool of the list is tried.
+                    continue;
+                }
+                None => {
+                    // It does not end, it serves the clipboard itself. The
+                    // files are most likely on it.
+                    return Ok(format!("{{\"ok\":true,\"count\":{}}}", paths.len()));
+                }
+            }
+        }
+        return Ok(format!("{{\"ok\":true,\"count\":{}}}", paths.len()));
     }
     Err("clipboard tool not available".into())
 }
@@ -3561,11 +3638,15 @@ fn cmd_clipboard_files(paths: &[String]) -> Result<String, String> {
 /// The files that are on the clipboard of the desktop. The clipboard holds
 /// nothing of that kind most of the time, then nothing is found.
 fn cmd_clipboard_files_read() -> Result<String, String> {
-    let mut tools: Vec<Vec<&str>> = vec![vec!["wl-paste", "--type", "text/uri-list"]];
-    tools.push(vec!["xclip", "-o", "-selection", "clipboard", "-t", "text/uri-list"]);
+    let tools = clipboard_tools(
+        vec!["wl-paste", "--type", "text/uri-list"],
+        vec!["xclip", "-o", "-selection", "clipboard", "-t", "text/uri-list"],
+    );
+    let mut had_tool = false;
     for tool in &tools {
         let output = Command::new(tool[0]).args(&tool[1..]).output();
         if let Ok(out) = output {
+            had_tool = true;
             // The tool says with its exit that the clipboard holds nothing
             // of the kind that is asked for.
             if !out.status.success() {
@@ -3590,7 +3671,12 @@ fn cmd_clipboard_files_read() -> Result<String, String> {
             return Ok(format!("{{\"ok\":true,\"paths\":[{}]}}", listed));
         }
     }
-    Err("the clipboard holds no files".into())
+    if had_tool {
+        // A tool of the clipboard is there, the clipboard simply holds no
+        // files. That is not a failure, there is nothing to paste.
+        return Ok("{\"ok\":true,\"paths\":[]}".into());
+    }
+    Err("clipboard tool not available".into())
 }
 
 /// The picture editors that are looked for, the first one that is installed
@@ -4162,6 +4248,23 @@ mod tests {
         // A URI of another kind, or of another computer, names no file here.
         assert!(uri_path("http://example.com/a.txt").is_none());
         assert!(uri_path("file://other/home/user/a.txt").is_none());
+    }
+
+    #[test]
+    fn the_clipboard_of_the_files_needs_a_file() {
+        assert!(cmd_clipboard_files(&[]).is_err());
+    }
+
+    #[test]
+    fn the_tools_of_the_clipboard_follow_the_session() {
+        // The tool of Wayland comes first when the desktop speaks Wayland,
+        // the tool of X11 comes first otherwise.
+        let tools = clipboard_tools_for(true, vec!["wl-copy"], vec!["xclip"]);
+        assert_eq!(tools[0][0], "wl-copy");
+        assert_eq!(tools[1][0], "xclip");
+        let tools = clipboard_tools_for(false, vec!["wl-copy"], vec!["xclip"]);
+        assert_eq!(tools[0][0], "xclip");
+        assert_eq!(tools[1][0], "wl-copy");
     }
 
     #[test]

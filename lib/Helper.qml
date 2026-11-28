@@ -19,6 +19,9 @@ QtObject {
     property var queue: []
     property bool busy: false
     property var currentCallback: null
+    // A command that says by itself what went wrong does not let the
+    // helper tell it, so that only one word is shown.
+    property bool currentQuiet: false
     // The words of the answer are gathered in a list and joined when the
     // answer is there. Joining them again and again would copy the whole
     // text with every word.
@@ -298,8 +301,14 @@ QtObject {
         return "helper exited with " + exitCode;
     }
 
-    function exec(args, callback) {
-        queue.push({ "args": args, "cb": callback ? callback : null });
+    // A command of the helper. When it is quiet, the helper does not tell
+    // what went wrong by itself, the caller says it in his own words.
+    function exec(args, callback, quiet) {
+        queue.push({
+            "args": args,
+            "cb": callback ? callback : null,
+            "quiet": quiet === true
+        });
         if (!busy)
             pump();
     }
@@ -401,6 +410,7 @@ QtObject {
         if (queue.length === 0) {
             busy = false;
             currentCallback = null;
+            currentQuiet = false;
             watchdog.stop();
             killWatchdog.stop();
             return;
@@ -408,6 +418,7 @@ QtObject {
         busy = true;
         var job = queue.shift();
         currentCallback = job.cb;
+        currentQuiet = job.quiet === true;
         _out = [];
         _err = [];
         proc.command = [binary].concat(job.args);
@@ -527,7 +538,7 @@ QtObject {
                 "error": failureText(exitCode, _err.join(""))
             };
         }
-        if (parsed.ok === false && parsed.error)
+        if (parsed.ok === false && parsed.error && !currentQuiet)
             failed(parsed.error);
         var cb = currentCallback;
         currentCallback = null;

@@ -1036,7 +1036,8 @@ QtObject {
 
     // The files are put on the clipboard of the desktop as well, so that
     // they can be pasted into other programs. The desktop is asked through
-    // the helper, it knows the tools of the clipboard.
+    // the helper, it knows the tools of the clipboard. The helper says
+    // nothing by itself when it fails, so that only one sign is shown.
     function putOnSystemClipboard(paths) {
         if (!paths || paths.length === 0)
             return;
@@ -1044,7 +1045,7 @@ QtObject {
             if (res && res.ok === true)
                 return;
             error(I18n.t("op.cannotCopy"));
-        });
+        }, true);
     }
 
     // Put the files of the clipboard into the folder that is shown. The
@@ -1065,7 +1066,9 @@ QtObject {
     }
 
     // The files that are on the clipboard of the desktop are put into the
-    // folder that is shown.
+    // folder that is shown. The helper says nothing by itself here: a
+    // clipboard that holds no files is not a failure, there is nothing to
+    // paste.
     function pasteFromSystemClipboard() {
         if (progressActive)
             return;
@@ -1075,7 +1078,7 @@ QtObject {
             clipboard = res.paths.slice();
             clipboardMode = "copy";
             checkTransferTargets("copy", clipboard.slice(), path);
-        });
+        }, true);
     }
 
     // The files whose names are free are transferred, the ones that are
