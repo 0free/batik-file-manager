@@ -164,6 +164,16 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             interactive: frame.width > width || frame.height > height
 
+            // A click on the picture plays and pauses, the same as the space
+            // bar. It also takes the keys back to the player when another
+            // part of the window had them.
+            TapHandler {
+                onTapped: {
+                    player.forceActiveFocus();
+                    Videos.toggle();
+                }
+            }
+
             Image {
                 id: frame
                 // In the size of the video the picture is not made bigger
