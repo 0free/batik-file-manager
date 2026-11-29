@@ -455,4 +455,67 @@ Item {
         }
     }
 
+    // The files of a folder that is being read --------------------------------
+    // The files of the folder that was left are not shown while the files of
+    // the new folder are on their way: the view says that it is reading them.
+    // A folder that answers quickly never shows this, so a change of folders
+    // does not blink.
+    Rectangle {
+        id: loadingState
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        visible: shown
+        z: 41
+        color: Theme.bg
+
+        // The reading of a folder is only told about when it takes a moment.
+        property bool shown: false
+
+        Timer {
+            id: loadingDelay
+            interval: 150
+            repeat: false
+            running: Fs.loadingFolder
+            onTriggered: loadingState.shown = true
+        }
+
+        // The cover goes away as soon as the files are there (a timer that
+        // fired stops itself, so its own `running` says nothing about this).
+        Connections {
+            target: Fs
+            function onLoadingFolderChanged() {
+                if (!Fs.loadingFolder)
+                    loadingState.shown = false;
+            }
+        }
+
+        // The files of the folder that was left lie under this cover, a click
+        // must not reach them.
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        Column {
+            anchors.centerIn: parent
+            spacing: Theme.spacing
+
+            Spinner {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 34
+                height: 34
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: I18n.t("status.loading")
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+            }
+        }
+    }
+
 }

@@ -82,6 +82,13 @@ QtObject {
         onTriggered: fs.refresh()
     }
     property bool loading: false
+    // The folder whose files are held in `entries`. When another folder is
+    // being read the files that are shown are still the ones of the folder
+    // that was left, they must not stand in the view of the new folder.
+    property string entriesPath: ""
+    // The files of the folder that is on the screen are not there yet: the
+    // view waits for them instead of showing the folder that was left.
+    readonly property bool loadingFolder: loading && entriesPath !== path
     property bool checkingChanges: false
     // The mark of the contents of the folder that is shown. It stays the
     // same as long as nothing in the folder changes.
@@ -181,6 +188,7 @@ QtObject {
             if (target !== path || !res || !res.ok)
                 return;
             entries = res.entries || [];
+            entriesPath = target;
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || folderStamp;
             // A map without a prototype, so that a file called "toString"
@@ -314,6 +322,12 @@ QtObject {
                 selectIndexAfterLoad = -1;
                 selectPathsAfterLoad = null;
                 selectAnchorAfterLoad = "";
+                // The files of the folder that was left must not be shown as
+                // if they were the files of this one.
+                if (entriesPath !== target) {
+                    entriesPath = "";
+                    entries = [];
+                }
                 error(message);
                 applyFilter();
                 return;
@@ -322,6 +336,7 @@ QtObject {
             if (res.truncated)
                 notice(I18n.t("search.truncated", 5000));
             entries = res.entries || [];
+            entriesPath = target;
             entryFingerprint = res.fingerprint || "";
             folderStamp = res.stamp || "";
             if (selectAfterLoad.length > 0) {
@@ -460,6 +475,11 @@ QtObject {
         loadDiskSpace(target);
         locationChanged();
         selected = [];
+        // The files of the folder that is left are the files of another
+        // folder: they must not stay in the view while this one is read.
+        entries = [];
+        visible = [];
+        entriesPath = "";
         // The pictures of the folder that is left are not wanted any more.
         Helper.clearPictures();
         Config.currentFolder = target;
