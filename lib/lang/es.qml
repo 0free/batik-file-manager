@@ -347,6 +347,7 @@ QtObject {
         "status.selectionSize": "Tamaño: {0}",
         "status.clipboardCopied": "{0} en el portapapeles",
         "status.clipboardCut": "{0} para mover",
+        "op.fileMissing": "El archivo \"{0}\" ya no existe",
         "videos.broken": "El archivo de vídeo está incompleto o dañado. No contiene información de vídeo.",
         "videos.rotate": "Girar el vídeo",
         "videos.size": "El tamaño de la imagen",

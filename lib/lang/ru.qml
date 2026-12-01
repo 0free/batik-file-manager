@@ -347,6 +347,7 @@ QtObject {
         "status.selectionSize": "Размер: {0}",
         "status.clipboardCopied": "{0} в буфере обмена",
         "status.clipboardCut": "{0} к перемещению",
+        "op.fileMissing": "Файла «{0}» больше нет",
         "videos.broken": "Видеофайл неполный или повреждён. В нём нет информации о видео.",
         "videos.rotate": "Повернуть видео",
         "videos.size": "Размер изображения",

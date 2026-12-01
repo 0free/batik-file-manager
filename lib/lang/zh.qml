@@ -347,6 +347,7 @@ QtObject {
         "status.selectionSize": "大小: {0}",
         "status.clipboardCopied": "{0} 在剪贴板中",
         "status.clipboardCut": "{0} 待移动",
+        "op.fileMissing": "文件“{0}”已不存在",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

@@ -1373,9 +1373,14 @@ QtObject {
                     lastError = res && res.error ? res.error : I18n.t("op.cannotMove");
                 } else if (res && res.ok) {
                     // The file is no longer where it was, it is of no use
-                    // on the clipboard any more. A cut that has been
-                    // pasted leaves the clipboard empty this way.
-                    forgetFromClipboard([item]);
+                    // on the clipboard any more. A cut that has been pasted
+                    // leaves the clipboard empty this way. A move onto the
+                    // place where the file already stands changes nothing,
+                    // such a file stays on the clipboard.
+                    var from = res.from === undefined ? "" : String(res.from);
+                    var to = res.to === undefined ? "" : String(res.to);
+                    if (from === "" || to === "" || from !== to)
+                        forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
                     progressActive = false;
@@ -1575,10 +1580,34 @@ QtObject {
             moveEntries(paths, dest);
     }
 
+    // The helper names the place that is not there in its own words. Those
+    // words must not be shown as they are: the reason is said in the
+    // language of the window.
+    function transferFailure(operation, why) {
+        var text = String(why || "");
+        var low = text.toLowerCase();
+        // The last one, a file may have that phrase in its own name.
+        var at = low.lastIndexOf(" does not exist");
+        if (at !== -1) {
+            var missing = text.slice(0, at);
+            if (low.indexOf("it has to be a directory") !== -1)
+                return I18n.t("op.folderMissing", missing);
+            return I18n.t("op.fileMissing", missing);
+        }
+        if (low.indexOf("into itself") !== -1)
+            return I18n.t(operation === "move" ? "op.cannotMove" : "op.cannotCopy");
+        return I18n.t("op.cannotCheck");
+    }
+
     function checkTransferTargets(operation, paths, destination) {
-        Helper.exec(["transfer-check", destination].concat(paths), function (res) {
+        // The names travel through the pipe, a list of thousands of files
+        // does not fit in a command line.
+        var end = String.fromCharCode(0);
+        Helper.exec(["transfer-check", destination], function (res) {
             if (!res || !res.ok) {
-                error(res && res.error ? res.error : I18n.t("op.cannotCheck"));
+                error(res && res.error
+                    ? transferFailure(operation, res.error)
+                    : I18n.t("op.cannotCheck"));
                 return;
             }
             var conflicts = res.conflicts || [];
@@ -1588,7 +1617,7 @@ QtObject {
                 copyEntries(paths, destination, true);
             else
                 moveEntries(paths, destination, true);
-        });
+        }, true, paths.join(end) + end);
     }
 
     function openEntry(entry) {

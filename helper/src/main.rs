@@ -3732,7 +3732,12 @@ fn cmd_clipboard_files_read() -> Result<String, String> {
                     continue;
                 }
                 if let Some(path) = uri_path(line) {
-                    paths.push(path.to_string_lossy().to_string());
+                    // A file that is no longer there cannot be pasted. It is
+                    // left out here instead of failing the whole paste when
+                    // the place is checked.
+                    if entry_exists(&path) {
+                        paths.push(path.to_string_lossy().to_string());
+                    }
                 }
             }
             let listed = paths
@@ -3967,10 +3972,21 @@ fn main() {
             }
         }
         "transfer-check" => {
-            if rest.len() < 2 {
+            // The names may come through the pipe: a list of thousands of
+            // files does not fit in a command line.
+            if rest.is_empty() {
                 Err("transfer-check requires <dst> <src>...".into())
             } else {
-                cmd_transfer_check(&rest[1..], &rest[0])
+                let sources = if rest.len() > 1 {
+                    rest[1..].to_vec()
+                } else {
+                    paths_from_stdin()
+                };
+                if sources.is_empty() {
+                    Err("transfer-check requires <dst> <src>...".into())
+                } else {
+                    cmd_transfer_check(&sources, &rest[0])
+                }
             }
         }
         "copy" => {
