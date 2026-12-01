@@ -607,9 +607,6 @@ Item {
             id: emptySpace
             parent: list
             acceptedButtons: Qt.LeftButton
-            // The band is drawn with the mouse. A finger keeps scrolling
-            // the view even when it begins in the empty space.
-            acceptedPointerTypes: PointerDevice.Mouse
 
             // The place of the mouse in the view.
             function where() {
@@ -618,18 +615,11 @@ Item {
             }
 
             onActiveChanged: {
-                if (active) {
+                if (active)
                     selection.press(where(), emptySpace.point.modifiers, true);
-                } else {
-                    // The press may be taken away right after this. The band
-                    // is only finished when that is known, so the letting go
-                    // waits a moment; a cancelled press clears it first and
-                    // nothing is picked out.
-                    Qt.callLater(function () { selection.release(); });
-                }
+                else
+                    selection.release();
             }
-            // The press was taken away, the band is given up.
-            onCanceled: selection.cancel()
             onTranslationChanged: {
                 if (active)
                     selection.move(where());
