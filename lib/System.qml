@@ -210,6 +210,8 @@ QtObject {
         "plus": ["list-add", "add", "list-add"],
         "pencil": ["edit-pencil", "document-edit", "edit-entry"],
         "copy": ["edit-copy", "edit-copy-path", "document-duplicate"],
+        "cut": ["edit-cut", "edit-cut-symbolic", "edit-cut"],
+        "paste": ["edit-paste", "edit-paste-symbolic", "edit-paste"],
         "move": ["edit-move", "document-swap", "go-next"],
         "trash": ["user-trash", "trash", "edit-delete"],
         "download": ["folder-download", "edit-download", "go-down"],

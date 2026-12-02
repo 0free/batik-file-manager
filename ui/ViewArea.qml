@@ -518,4 +518,26 @@ Item {
         }
     }
 
+    // The actions of the files that are picked out ------------------------------
+    // The strip stands over the files, at the bottom of the folder, so that
+    // the work is at hand without taking a row of the view for itself.
+    Item {
+        id: selectionActionsLayer
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: I18n.rtl ? parent.left : (treePane.visible ? treePane.right : parent.left)
+        anchors.right: I18n.rtl ? (treePane.visible ? treePane.left : parent.right) : parent.right
+        anchors.leftMargin: treePane.visible ? Theme.spacing : 0
+        anchors.rightMargin: I18n.rtl ? (treePane.visible ? Theme.spacing : 0) : 0
+        z: 42
+
+        SelectionActions {
+            id: selectionActions
+            dialogsHost: area.dialogsHost
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Theme.spacing
+        }
+    }
+
 }
