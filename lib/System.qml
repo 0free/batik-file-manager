@@ -249,6 +249,10 @@ QtObject {
         "undo": ["edit-undo", "edit-undo-symbolic", "go-previous"],
         "redo": ["edit-redo", "edit-redo-symbolic", "go-next"],
         "rotate": ["object-rotate-right", "object-rotate-left", "view-refresh"],
+        "rotateleft": ["object-rotate-left", "object-rotate-right", "view-refresh"],
+        "fliph": ["object-flip-horizontal", "flip-horizontal", "transform-flip-h"],
+        "flipv": ["object-flip-vertical", "flip-vertical", "transform-flip-v"],
+        "crop": ["transform-crop", "crop", "edit-crop"],
         "fitsize": ["zoom-fit-best-fit", "zoom-fit", "object-fit"],
         "hdr": ["video-display", "preferences-desktop-display", "display-brightness"],
         "fullscreen": ["view-fullscreen", "fullscreen", "window-fullscreen"]

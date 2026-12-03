@@ -360,7 +360,12 @@ FloatingWindow {
         if (contextEntry && contextEntry.dir)
             items.push({ "id": "openintab", "label": I18n.t("menu.openInTab"), "icon": "foldernew" });
         if (!contextEntry || !contextEntry.dir) {
-            items.push({ "id": "edit", "label": I18n.t("menu.edit"), "icon": "pencil" });
+            // A picture that the built-in editor can write says so, so that
+            // "Edit" is not mistaken for the text editor.
+            items.push({ "id": "edit",
+                "label": PhotoEditor.canEdit(contextEntry)
+                    ? I18n.t("imageEdit.open") : I18n.t("menu.edit"),
+                "icon": "pencil" });
             items.push({ "id": "openwith", "label": I18n.t("menu.openWith"), "icon": "openwith" });
         }
         // The photo viewer shows the images of the folder.
@@ -517,7 +522,9 @@ FloatingWindow {
             mainPanel.deviceEject();
             break;
         case "edit":
-            if (Editor.canOpen(contextEntry))
+            if (PhotoEditor.canEdit(contextEntry))
+                PhotoEditor.open(contextEntry);
+            else if (Editor.canOpen(contextEntry))
                 Editor.open(contextEntry);
             else
                 Fs.editEntry(contextEntry);

@@ -92,6 +92,69 @@ ShellRoot {
         }
     }
 
+    // The editor of the pictures in a window of its own.
+    FloatingWindow {
+        id: imageEditorWindow
+        implicitWidth: 1040
+        implicitHeight: 720
+        minimumSize: Qt.size(640, 440)
+        color: Theme.bg
+        title: (PhotoEditor.dirty ? "* " : "")
+            + (PhotoEditor.name.length > 0 ? PhotoEditor.name : "")
+            + " - Batik Image Editor"
+        visible: false
+
+        // The window comes up when a picture is opened in the editor.
+        Connections {
+            target: PhotoEditor
+            function onOpenedChanged() {
+                if (PhotoEditor.opened) {
+                    imageEditorWindow.visible = true;
+                    imageFocusTimer.restart();
+                } else {
+                    imageEditorWindow.visible = false;
+                }
+            }
+        }
+
+        onVisibleChanged: {
+            if (visible) {
+                imageFocusTimer.restart();
+                return;
+            }
+            if (!PhotoEditor.opened)
+                return;
+            // The picture was changed and the window was closed from its
+            // frame: the window comes back and asks what to do.
+            if (PhotoEditor.saving) {
+                Qt.callLater(function () { imageEditorWindow.visible = true; });
+            } else if (PhotoEditor.dirty) {
+                Qt.callLater(function () {
+                    imageEditorWindow.visible = true;
+                    imageEditor.askClose();
+                });
+            } else {
+                PhotoEditor.close();
+            }
+        }
+
+        Timer {
+            id: imageFocusTimer
+            interval: 200
+            repeat: false
+            onTriggered: imageEditor.forceActiveFocus()
+        }
+
+        ImageEditor {
+            id: imageEditor
+            anchors.fill: parent
+            onCloseRequested: {
+                PhotoEditor.close();
+                imageEditorWindow.visible = false;
+            }
+        }
+    }
+
     // The video player ------------------------------------------------------
     // The size the window of the video must have. A window that is up cannot
     // be made bigger or smaller, so the window is built again when the size

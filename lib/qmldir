@@ -9,6 +9,7 @@ singleton I18n 1.0 I18n.qml
 singleton System 1.0 System.qml
 singleton Scroll 1.0 Scroll.qml
 singleton Photos 1.0 Photos.qml
+singleton PhotoEditor 1.0 PhotoEditor.qml
 singleton Videos 1.0 Videos.qml
 singleton Audios 1.0 Audios.qml
 singleton Editor 1.0 Editor.qml

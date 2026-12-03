@@ -38,6 +38,15 @@ Rectangle {
     // The picture is on the screen: the strip of the thumbnails may fill
     // itself now.
     property bool stripAllowed: false
+    // The picture on the disk was changed: the pictures are read again.
+    property bool reloadBlank: false
+
+    Timer {
+        id: reloadTimer
+        interval: 80
+        repeat: false
+        onTriggered: viewer.reloadBlank = false
+    }
 
     // The viewer goes away: the pictures it holds are of no use now.
     onWantsPicturesChanged: {
@@ -181,7 +190,11 @@ Rectangle {
             return;
         var items = [];
         items.push({ "id": "open", "label": I18n.t("menu.open"), "icon": "external" });
-        items.push({ "id": "editimage", "label": I18n.t("photos.editImage"), "icon": "pencil" });
+        // The picture can be changed in the editor of batik, or in a
+        // program of the desktop.
+        if (PhotoEditor.canEdit(entry))
+            items.push({ "id": "editimage", "label": I18n.t("imageEdit.open"), "icon": "pencil" });
+        items.push({ "id": "editexternal", "label": I18n.t("imageEdit.external"), "icon": "openwith" });
         items.push({ "id": "copyimage", "label": I18n.t("photos.copyImage"), "icon": "copy" });
         items.push({ "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" });
         // The things that ask a question need the dialogs of the window.
@@ -232,7 +245,9 @@ Rectangle {
         if (id === "open")
             Fs.openEntry(entry);
         else if (id === "editimage")
-            editImage(entry);
+            PhotoEditor.open(entry);
+        else if (id === "editexternal")
+            editExternal(entry);
         else if (id === "copyimage")
             copyImage(entry);
         else if (id === "copypath")
@@ -254,7 +269,7 @@ Rectangle {
     }
 
     // The picture is opened in a program that can change it.
-    function editImage(entry) {
+    function editExternal(entry) {
         Helper.exec(["image-editor", entry.path], function (res) {
             if (res && res.ok)
                 note(I18n.t("photos.imageOpened"), false);
@@ -410,6 +425,14 @@ Rectangle {
                 onClicked: Config.photoViewerMode = "window"
             }
 
+            AppButton {
+                visible: Photos.entry !== null && PhotoEditor.canEdit(Photos.entry)
+                icon: "pencil"
+                buttonSize: Config.photoIconSize
+                tooltip: I18n.t("imageEdit.open")
+                onClicked: PhotoEditor.open(Photos.entry)
+            }
+
             Item {
                 Layout.preferredWidth: Theme.spacingSmall
                 Layout.fillHeight: true
@@ -454,7 +477,7 @@ Rectangle {
             x: Math.max(0, (imageArea.contentWidth - width) / 2)
             y: Math.max(0, (imageArea.contentHeight - height) / 2)
             source: viewer.wantsPictures && Photos.current.length > 0
-                ? Format.fileUrl(Photos.current) : ""
+                && !viewer.reloadBlank ? Format.fileUrl(Photos.current) : ""
             fillMode: Image.PreserveAspectFit
             sourceSize: Qt.size(viewer.previewSize, viewer.previewSize)
             asynchronous: true
@@ -487,7 +510,7 @@ Rectangle {
             x: Math.max(0, (imageArea.contentWidth - width) / 2)
             y: Math.max(0, (imageArea.contentHeight - height) / 2)
             source: viewer.sharpAsked && Photos.current.length > 0
-                ? Format.fileUrl(Photos.current) : ""
+                && !viewer.reloadBlank ? Format.fileUrl(Photos.current) : ""
             fillMode: Image.PreserveAspectFit
             sourceSize: Qt.size(viewer.decodeSize, viewer.decodeSize)
             asynchronous: true
@@ -717,7 +740,7 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: 2
                     source: viewer.wantsPictures && viewer.stripAllowed
-                        ? Format.fileUrl(thumb.path) : ""
+                        && !viewer.reloadBlank ? Format.fileUrl(thumb.path) : ""
                     fillMode: Image.PreserveAspectFit
                     sourceSize: Qt.size(160, 160)
                     asynchronous: true
@@ -822,5 +845,16 @@ Rectangle {
     // only used when it does not.
     Toast {
         id: ownToast
+    }
+
+    // A picture was saved in the editor: the file on the disk changed and
+    // the pictures have to be read again, or the viewer would show the old
+    // one from its cache.
+    Connections {
+        target: PhotoEditor
+        function onSaved() {
+            viewer.reloadBlank = true;
+            reloadTimer.restart();
+        }
     }
 }

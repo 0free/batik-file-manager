@@ -26,6 +26,7 @@ mod media;
 mod theme;
 mod video;
 mod ffmpeg;
+mod image;
 mod archive;
 
 // ---------------------------------------------------------------- json utils
@@ -4202,6 +4203,21 @@ fn main() {
                 cmd_image_editor(&rest[0])
             }
         }
+        "image-edit-preview" => {
+            if rest.len() < 2 {
+                Err("image-edit-preview requires <path> <changes> [<old preview>]".into())
+            } else {
+                image::preview(&rest[0], &rest[1], rest.get(2).map(|s| s.as_str()).unwrap_or(""))
+            }
+        }
+        "image-edit-save" => {
+            if rest.len() < 2 {
+                Err("image-edit-save requires <path> <changes>".into())
+            } else {
+                image::save(&rest[0], &rest[1])
+            }
+        }
+        "image-edit-clean" => image::clean(rest.first().map(|s| s.as_str()).unwrap_or("")),
         "compress" => {
             if rest.len() < 3 {
                 Err("compress requires <format> <dest> <path> [<path>...]".into())
