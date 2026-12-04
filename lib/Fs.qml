@@ -1269,7 +1269,7 @@ QtObject {
             // The name of the file is kept for the answer about its own
             // trashing, the answer comes when the loop is over.
             let item = paths[i];
-            Helper.exec(["trash", item], function (res) {
+            Helper.execLong(["trash", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
@@ -1315,7 +1315,7 @@ QtObject {
             // The name of the file is kept for the answer about its own
             // deleting, the answer comes when the loop is over.
             let item = paths[i];
-            Helper.exec(["delete", item], function (res) {
+            Helper.execLong(["delete", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
@@ -1365,7 +1365,7 @@ QtObject {
             // The name of the file is kept for the answer about its own
             // moving, the answer comes when the loop is over.
             let item = paths[i];
-            Helper.exec(["move", item, destination, "--overwrite"], function (res) {
+            Helper.execLong(["move", item, destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {
@@ -1420,7 +1420,7 @@ QtObject {
         progressTotal = paths.length;
         progressActive = true;
         for (var i = 0; i < paths.length; i++) {
-            Helper.exec(["copy", paths[i], destination, "--overwrite"], function (res) {
+            Helper.execLong(["copy", paths[i], destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
                 if (res && !res.ok) {

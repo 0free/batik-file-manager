@@ -319,15 +319,26 @@ QtObject {
 
     // A command of the helper. When it is quiet, the helper does not tell
     // what went wrong by itself, the caller says it in his own words.
-    function exec(args, callback, quiet, input) {
+    //
+    // The watchdog ends a command that hangs. A command that has no time it
+    // must be done in gives 0 as its time: copying a big file to a slow disk
+    // can take as long as it takes, and stopping it would only lose the work.
+    function exec(args, callback, quiet, input, timeLimit) {
         queue.push({
             "args": args,
             "cb": callback ? callback : null,
             "quiet": quiet === true,
-            "input": input === undefined || input === null ? "" : String(input)
+            "input": input === undefined || input === null ? "" : String(input),
+            "timeLimit": typeof timeLimit === "number" ? timeLimit : 120000
         });
         if (!busy)
             pump();
+    }
+
+    // A command that may take as long as the work needs: a copy, a move, a
+    // deletion, or packing and unpacking a large archive.
+    function execLong(args, callback, quiet, input) {
+        exec(args, callback, quiet, input, 0);
     }
 
     // A command that takes its time, it does not wait for the other commands.
@@ -442,7 +453,12 @@ QtObject {
         _err = [];
         proc.command = [binary].concat(job.args);
         proc.running = true;
-        watchdog.restart();
+        if (job.timeLimit > 0) {
+            watchdog.interval = job.timeLimit;
+            watchdog.restart();
+        } else {
+            watchdog.stop();
+        }
         Qt.callLater(function () {
             // The program did not begin, there is nothing to wait for.
             if (busy && !proc.running)

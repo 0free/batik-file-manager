@@ -627,7 +627,7 @@ FloatingWindow {
             Fs.progressCurrent = 0;
             Fs.progressTotal = 1;
             Fs.progressActive = true;
-            Helper.exec(["extract-here", contextEntry.path], function (res) {
+            Helper.execLong(["extract-here", contextEntry.path], function (res) {
                 Fs.progressActive = false;
                 if (res && res.ok) {
                     toast.show(I18n.t("menu.extracted"));

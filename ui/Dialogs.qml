@@ -807,7 +807,7 @@ Item {
                 Fs.progressCurrent = 0;
                 Fs.progressTotal = 1;
                 Fs.progressActive = true;
-                Helper.exec(["extract-to", extractSource, value], function (res) {
+                Helper.execLong(["extract-to", extractSource, value], function (res) {
                     Fs.progressActive = false;
                     if (res && res.ok) {
                         toast.show(I18n.t("menu.extracted"));
@@ -1043,7 +1043,7 @@ Item {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
         Fs.progressActive = true;
-        Helper.exec(["compress", compressFormat, targetPath].concat(sources), function (res) {
+        Helper.execLong(["compress", compressFormat, targetPath].concat(sources), function (res) {
             Fs.progressActive = false;
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));

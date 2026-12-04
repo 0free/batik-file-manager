@@ -174,7 +174,7 @@ QtObject {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
         Fs.progressActive = true;
-        Helper.exec(["extract-to-folder", source], function (res) {
+        Helper.execLong(["extract-to-folder", source], function (res) {
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
@@ -200,7 +200,7 @@ QtObject {
         Fs.progressCurrent = 0;
         Fs.progressTotal = names.length;
         Fs.progressActive = true;
-        Helper.exec(args, function (res) {
+        Helper.execLong(args, function (res) {
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
