@@ -14,6 +14,8 @@ Item {
 
     implicitHeight: 32
     implicitWidth: 200
+    // The width that shows the whole path without cutting it off.
+    readonly property int fittedWidth: editor.fittedWidth
     z: suggestionsVisible ? 600 : 0
 
     property var suggestions: []

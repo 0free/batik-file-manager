@@ -93,17 +93,7 @@ Item {
     Rectangle {
         id: card
         anchors.centerIn: parent
-        width: {
-            // The box of the rename takes the whole width of the window, so
-            // that the name of the file has room for itself. It follows the
-            // window when the window is made wider or narrower.
-            if (dialogs.type === "rename")
-                return Math.max(420, dialogs.width - 32);
-            if (dialogs.type === "overwrite")
-                return Math.min(dialogs.width - 32, 620);
-            var base = Math.max(420, actionButtons.implicitWidth + 40);
-            return Math.min(dialogs.width - 32, base);
-        }
+        width: dialogs.cardWidth()
         height: cardBody.implicitHeight + 40
         radius: Theme.radiusLarge
         color: Theme.surface
@@ -837,6 +827,26 @@ Item {
             return I18n.t("dialog.unpack");
         }
         return "OK";
+    }
+
+    // The card is as wide as what stands in it needs, and no wider than
+    // the window. A name or a path that is longer than the window is cut
+    // off at its middle by the field, so the card follows the text while it
+    // is typed.
+    function cardWidth() {
+        if (dialogs.type === "overwrite")
+            return Math.min(dialogs.width - 32, 620);
+        var base = Math.max(420, actionButtons.implicitWidth + 40);
+        if (dialogs.type === "rename") {
+            var dot = extDot.visible ? extDot.width : 0;
+            var fields = nameInput.fittedWidth + extFieldWidth() + dot
+                + renameRow.spacing * 2;
+            base = Math.max(base, fields + 40);
+        } else if (dialogs.type === "move" || dialogs.type === "copy"
+                   || dialogs.type === "extract-to") {
+            base = Math.max(base, pathInput.fittedWidth + 40);
+        }
+        return Math.min(dialogs.width - 32, base);
     }
 
     // The width of the field of the name. It takes the room that is left in
