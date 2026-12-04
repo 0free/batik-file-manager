@@ -7,6 +7,9 @@ Item {
     id: bar
 
     implicitHeight: Config.statusBarHeight
+    // A text that is too long is cut off at the edge of the bar and does
+    // not reach into the folder view.
+    clip: true
 
     // The room between the texts of the bar. A small room is allowed, but
     // the texts must not touch each other.
@@ -36,6 +39,9 @@ Item {
         RowLayout {
             id: leftGroup
             Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: true
+            Layout.maximumWidth: implicitWidth
+            Layout.minimumWidth: 0
             spacing: bar.gap
 
             RowLayout {
@@ -75,7 +81,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 220
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(220, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             Text {
@@ -86,7 +94,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 180
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(180, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             // What the selection holds: how many files, how many folders
@@ -101,7 +111,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 120
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(120, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             Text {
@@ -112,7 +124,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 120
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(120, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             Text {
@@ -123,7 +137,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 160
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(160, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             Text {
@@ -137,7 +153,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 200
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(200, implicitWidth)
+                Layout.minimumWidth: 40
             }
 
             // What the clipboard of the program holds. It is told here, so
@@ -154,7 +172,9 @@ Item {
                 font.pixelSize: Config.statusBarFontSize
                 elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: 160
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(160, implicitWidth)
+                Layout.minimumWidth: 40
             }
         }
 
@@ -169,6 +189,7 @@ Item {
         RowLayout {
             id: rightGroup
             Layout.alignment: Qt.AlignVCenter
+            Layout.minimumWidth: 0
             spacing: bar.gap
 
             RowLayout {
@@ -180,7 +201,8 @@ Item {
                     visible: Fs.path.length > 0
                     Layout.preferredWidth: 140
                     Layout.minimumWidth: 60
-                    Layout.maximumWidth: 300
+                    Layout.maximumWidth: 140
+                    Layout.fillWidth: true
                     text: I18n.t("status.totalSize", Format.size(Fs.totalSize))
                     color: Theme.textDim
                     font.pixelSize: Config.statusBarFontSize
@@ -212,7 +234,8 @@ Item {
                     id: diskTrack
                     Layout.preferredWidth: 150
                     Layout.minimumWidth: 60
-                    Layout.maximumWidth: 250
+                    Layout.maximumWidth: 150
+                    Layout.fillWidth: true
                     Layout.preferredHeight: 6
                     Layout.minimumHeight: 6
                     Layout.maximumHeight: 6
@@ -235,7 +258,8 @@ Item {
                     id: diskText
                     Layout.preferredWidth: 150
                     Layout.minimumWidth: 60
-                    Layout.maximumWidth: 220
+                    Layout.maximumWidth: 150
+                    Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     text: diskBox.sizeText + " / " + diskBox.totalText
