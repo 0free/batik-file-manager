@@ -373,6 +373,7 @@ QtObject {
         "imageEdit.discard": "Fermer sans enregistrer",
         "imageEdit.unsavedOpen": "Enregistrez ou fermez d’abord l’image qui est déjà ouverte.",
         "imageEdit.unsupported": "Ce type d’image ne peut être modifié que dans un autre programme",
+        "shortcut.restoreTab": "Rouvrir l’onglet fermé",
         "videos.broken": "Le fichier vidéo est incomplet ou endommagé. Il ne contient aucune information vidéo.",
         "videos.rotate": "Tourner la vidéo",
         "videos.size": "La taille de l'image",

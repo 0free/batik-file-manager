@@ -359,6 +359,7 @@ QtObject {
         { "id": "viewCompact", "label": "shortcut.viewCompact", "sequence": "Ctrl+4" },
         { "id": "newTab", "label": "shortcut.newTab", "sequence": "Ctrl+T" },
         { "id": "closeTab", "label": "shortcut.closeTab", "sequence": "Ctrl+W" },
+        { "id": "restoreTab", "label": "shortcut.restoreTab", "sequence": "Ctrl+Shift+T" },
         { "id": "tab1", "label": "shortcut.tab!1", "sequence": "Alt+1" },
         { "id": "tab2", "label": "shortcut.tab!2", "sequence": "Alt+2" },
         { "id": "tab3", "label": "shortcut.tab!3", "sequence": "Alt+3" },

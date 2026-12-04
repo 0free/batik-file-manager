@@ -15,6 +15,9 @@ FloatingWindow {
     title: Fs.path.length > 0 ? Fs.path + " - Batik" : "Batik"
 
     property var contextEntry: null
+    // The tabs that were closed, the newest last, so that the last one can
+    // be brought back.
+    property var closedTabs: []
     // The column of the details view the menu belongs to.
     property string contextColumn: ""
     // The dialogs of the window of the photo viewer. A question that comes
@@ -140,6 +143,28 @@ FloatingWindow {
         saveActiveTab();
         var tabs = Config.openTabs.slice();
         var closed = tabs[index];
+        // Remember the tab and what was picked out in it before it is
+        // forgotten, so that it can be brought back afterwards.
+        if (closed) {
+            var remembered = {
+                "index": index,
+                "path": closed.path || "",
+                "search": closed.search || "",
+                "filters": closed.filters ? closed.filters.slice() : [],
+                "selection": Config.tabSelection(closed.id)
+            };
+            if (closed.showTree !== undefined)
+                remembered.showTree = closed.showTree;
+            if (closed.showMainPanel !== undefined)
+                remembered.showMainPanel = closed.showMainPanel;
+            var history = closedTabs.slice();
+            history.push(remembered);
+            // Only the newest few are kept, an older tab is soon of no
+            // account.
+            if (history.length > 20)
+                history = history.slice(history.length - 20);
+            closedTabs = history;
+        }
         tabs.splice(index, 1);
         // A tab that is closed takes the files that were picked out in it
         // with it.
@@ -156,6 +181,45 @@ FloatingWindow {
         // The index can stay the same when the active tab itself is closed;
         // load the surviving tab's filters explicitly in that case.
         Config.setFilters(tab.filters ? tab.filters.slice() : []);
+        Config.applyTabView(tab);
+        openTabFolder(tab);
+    }
+
+    // Bring back the tab that was closed last. It comes back at the place
+    // it stood in and picks out the files that were picked out in it.
+    function restoreClosedTab() {
+        if (closedTabs.length === 0)
+            return;
+        if (Config.openTabs.length >= Config.maxTabs) {
+            Fs.notice(I18n.t("tabs.maxReached", Config.maxTabs));
+            return;
+        }
+        var saved = closedTabs[closedTabs.length - 1];
+        // The tab that is shown now keeps its place and its files before
+        // the older one is put beside it.
+        saveActiveTab();
+        var tab = {
+            "id": Config.newTabId(),
+            "path": saved.path || Quickshell.env("HOME"),
+            "search": saved.search || "",
+            "filters": saved.filters ? saved.filters.slice() : []
+        };
+        if (saved.showTree !== undefined)
+            tab.showTree = saved.showTree;
+        if (saved.showMainPanel !== undefined)
+            tab.showMainPanel = saved.showMainPanel;
+        var tabs = Config.openTabs.slice();
+        var at = saved.index !== undefined ? saved.index : tabs.length;
+        at = Math.max(0, Math.min(at, tabs.length));
+        tabs.splice(at, 0, tab);
+        Config.openTabs = tabs;
+        Config.activeTabIndex = at;
+        // The files are put back before the folder is shown, so that the
+        // tab picks them out as it loads.
+        if (saved.selection)
+            Config.setTabSelection(tab.id, saved.selection.paths, saved.selection.anchor);
+        closedTabs = closedTabs.slice(0, closedTabs.length - 1);
+        Config.setFilters(tab.filters.slice());
         Config.applyTabView(tab);
         openTabFolder(tab);
     }
@@ -1446,6 +1510,7 @@ FloatingWindow {
     Shortcut { sequence: Config.shortcutSequence("newFolder"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showNewFolder() }
     Shortcut { sequence: Config.shortcutSequence("newTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.addTab() }
     Shortcut { sequence: Config.shortcutSequence("closeTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.closeTab(Config.activeTabIndex) }
+    Shortcut { sequence: Config.shortcutSequence("restoreTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.restoreClosedTab() }
     Shortcut { sequence: Config.shortcutSequence("search"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: addressBar.focusSearch() }
     Shortcut { sequence: Config.shortcutSequence("copy"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.copySelection() }
     Shortcut { sequence: Config.shortcutSequence("cut"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.cutSelection() }

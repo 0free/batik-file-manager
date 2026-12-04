@@ -373,6 +373,7 @@ QtObject {
         "imageEdit.discard": "Kaydetmeden kapat",
         "imageEdit.unsavedOpen": "Önce açık olan resmi kaydedin veya kapatın.",
         "imageEdit.unsupported": "Bu tür resim yalnızca başka bir programda değiştirilebilir",
+        "shortcut.restoreTab": "Kapatılan sekmeyi geri yükle",
         "videos.broken": "Video dosyası eksik veya bozuk. Video bilgisi içermiyor.",
         "videos.rotate": "Videoyu döndür",
         "videos.size": "Görüntünün boyutu",
