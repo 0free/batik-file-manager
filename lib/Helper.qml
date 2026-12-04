@@ -61,6 +61,47 @@ QtObject {
         onExited: (exitCode, exitStatus) => helper.finish(exitCode)
     }
 
+    // The work that may take a long time: copying, moving, deleting, and
+    // packing or unpacking an archive. It gets a process of its own and a
+    // queue of its own, so that the file manager can still list folders,
+    // open files and answer the mouse while a big file is on its way.
+    //
+    // The commands in this queue never wait for the listing of a folder,
+    // and the listing never waits for them.
+    property var transferQueue: []
+    property bool transferBusy: false
+    property var transferCallback: null
+    // A command that says by itself what went wrong does not let the
+    // helper tell it, so that only one word is shown.
+    property bool transferQuiet: false
+    property string transferInput: ""
+    property var _transferOut: []
+    property var _transferErr: []
+
+    property Process transferProc: Process {
+        stdinEnabled: helper.transferInput.length > 0
+        onStarted: {
+            if (helper.transferInput.length === 0)
+                return;
+            var text = helper.transferInput;
+            helper.transferProc.write(text);
+            helper.transferInput = "";
+        }
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._transferOut.push(data);
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._transferErr.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishTransfer(exitCode)
+    }
+
     // The pictures of the files. They are made one after the other, but they
     // wait in a queue of their own.
     property var pictureQueue: []
@@ -336,9 +377,18 @@ QtObject {
     }
 
     // A command that may take as long as the work needs: a copy, a move, a
-    // deletion, or packing and unpacking a large archive.
+    // deletion, or packing and unpacking a large archive. It runs beside
+    // the commands of the file manager, in a process of its own, so that
+    // the window does not stand still while a big file is on its way.
     function execLong(args, callback, quiet, input) {
-        exec(args, callback, quiet, input, 0);
+        transferQueue.push({
+            "args": args,
+            "cb": callback ? callback : null,
+            "quiet": quiet === true,
+            "input": input === undefined || input === null ? "" : String(input)
+        });
+        if (!transferBusy)
+            pumpTransfer();
     }
 
     // A command that takes its time, it does not wait for the other commands.
@@ -466,6 +516,30 @@ QtObject {
         });
     }
 
+    function pumpTransfer() {
+        if (transferQueue.length === 0) {
+            transferBusy = false;
+            transferCallback = null;
+            transferQuiet = false;
+            transferInput = "";
+            return;
+        }
+        transferBusy = true;
+        var job = transferQueue.shift();
+        transferCallback = job.cb;
+        transferQuiet = job.quiet === true;
+        transferInput = job.input ? job.input : "";
+        _transferOut = [];
+        _transferErr = [];
+        transferProc.command = [binary].concat(job.args);
+        transferProc.running = true;
+        Qt.callLater(function () {
+            // The program did not begin, there is nothing to wait for.
+            if (transferBusy && !transferProc.running)
+                finishTransfer(-1);
+        });
+    }
+
     function pumpIcons() {
         if (iconQueue.length === 0) {
             iconBusy = false;
@@ -586,6 +660,40 @@ QtObject {
             console.warn("helper callback threw:", e);
         } finally {
             pump();
+        }
+    }
+
+    // The copy, move, deletion or archive work is done.
+    function finishTransfer(exitCode) {
+        transferInput = "";
+        if (!transferBusy)
+            return;
+        var text = _transferOut.join("").trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = JSON.parse(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": failureText(exitCode, _transferErr.join(""))
+            };
+        }
+        if (parsed.ok === false && parsed.error && !transferQuiet)
+            failed(parsed.error);
+        var cb = transferCallback;
+        transferCallback = null;
+        try {
+            if (cb)
+                cb(parsed);
+        } catch (e) {
+            // A throwing callback must never stop the work that follows.
+            console.warn("helper transfer callback threw:", e);
+        } finally {
+            pumpTransfer();
         }
     }
 
