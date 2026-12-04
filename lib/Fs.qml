@@ -1123,19 +1123,27 @@ QtObject {
         }, true);
     }
 
-    // The files whose names are free are transferred, the ones that are
-    // already in the folder stay as they are.
-    function skipTransfer(operation, paths, destination, conflicts) {
+    // The files that were chosen are put over the ones that are already
+    // there, the others keep their place. A file whose name is free is
+    // always transferred: it replaces nothing.
+    function applyTransferChoice(operation, paths, destination, conflicts, chosen) {
         if (!paths || paths.length === 0 || !destination)
             return;
         var taken = Object.create(null);
         for (var i = 0; i < conflicts.length; i++)
             taken[conflicts[i]] = true;
+        var wanted = Object.create(null);
+        var picked = chosen || [];
+        for (var k = 0; k < picked.length; k++)
+            wanted[picked[k]] = true;
         var rest = [];
         for (var j = 0; j < paths.length; j++) {
             var name = String(paths[j]).replace(/\/+$/, "").split("/").pop();
-            if (!taken[joinPath(destination, name)])
-                rest.push(paths[j]);
+            var target = joinPath(destination, name);
+            // A file that is already there stays only when it was picked.
+            if (taken[target] && !wanted[target])
+                continue;
+            rest.push(paths[j]);
         }
         if (rest.length === 0) {
             notice(I18n.t("op.nothingDone"));

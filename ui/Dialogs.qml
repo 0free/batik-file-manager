@@ -18,6 +18,9 @@ Item {
     property var overwritePaths: []
     property string overwriteDestination: ""
     property var overwriteConflicts: []
+    // Which of the files that are already there are to be replaced. The
+    // place in the list is the place in overwriteConflicts.
+    property var overwriteChecked: []
     // Paths queued for permanent deletion after the user confirms.
     property var deletePaths: []
     // The paths a copy or a move works on. They are not always the selection
@@ -96,6 +99,8 @@ Item {
             // window when the window is made wider or narrower.
             if (dialogs.type === "rename")
                 return Math.max(420, dialogs.width - 32);
+            if (dialogs.type === "overwrite")
+                return Math.min(dialogs.width - 32, 620);
             var base = Math.max(420, actionButtons.implicitWidth + 40);
             return Math.min(dialogs.width - 32, base);
         }
@@ -410,6 +415,139 @@ Item {
                 }
             }
 
+            // The files that are already there. Every one of them can be
+            // kept or replaced on its own.
+            Column {
+                width: parent.width
+                visible: dialogs.type === "overwrite"
+                spacing: 4
+
+                Rectangle {
+                    width: parent.width
+                    height: 34
+                    radius: Theme.radiusSmall
+                    color: allOverwriteMouse.containsMouse
+                        ? Theme.surfaceHover : "transparent"
+
+                    Row {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        LayoutMirroring.enabled: I18n.rtl
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: 3
+                            color: dialogs.allOverwriteChecked()
+                                ? Theme.accent : "transparent"
+                            border.width: 1
+                            border.color: dialogs.allOverwriteChecked()
+                                ? Theme.accent : Theme.border
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: dialogs.allOverwriteChecked()
+                                text: "✓"
+                                color: Theme.accentText
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.t("dialog.overwriteSelectAll")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSize
+                        }
+                    }
+
+                    MouseArea {
+                        id: allOverwriteMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dialogs.toggleAllOverwrite()
+                    }
+                }
+
+                ListView {
+                    id: overwriteList
+                    width: parent.width
+                    height: Math.min(180, Math.max(34,
+                        dialogs.overwriteConflicts.length * 32))
+                    clip: true
+                    model: dialogs.overwriteConflicts
+
+                    delegate: Rectangle {
+                        id: overwriteRow
+                        required property string modelData
+                        required property int index
+                        width: overwriteList.width
+                        height: 32
+                        radius: Theme.radiusSmall
+                        color: rowMouse.containsMouse
+                            ? Theme.surfaceHover : "transparent"
+
+                        Row {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            LayoutMirroring.enabled: I18n.rtl
+
+                            Rectangle {
+                                width: 18
+                                height: 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 3
+                                color: dialogs.overwriteChecked[index] === true
+                                    ? Theme.accent : "transparent"
+                                border.width: 1
+                                border.color: dialogs.overwriteChecked[index] === true
+                                    ? Theme.accent : Theme.border
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: dialogs.overwriteChecked[index] === true
+                                    text: "✓"
+                                    color: Theme.accentText
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                }
+                            }
+
+                            Text {
+                                width: Math.max(40, overwriteList.width - 48)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: overwriteRow.modelData
+                                color: Theme.textDim
+                                font.pixelSize: Theme.fontSizeSmall
+                                elide: Text.ElideMiddle
+                                horizontalAlignment: I18n.alignment
+                            }
+                        }
+
+                        MouseArea {
+                            id: rowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: dialogs.setOverwriteChecked(
+                                overwriteRow.index,
+                                dialogs.overwriteChecked[overwriteRow.index] !== true)
+                        }
+                    }
+                }
+            }
+
             // Buttons ---------------------------------------------------------
             Row {
                 id: actionButtons
@@ -638,7 +776,7 @@ Item {
     function message() {
         switch (type) {
         case "overwrite":
-            return I18n.t("dialog.overwriteMessage", overwriteConflicts.join("\n"));
+            return I18n.t("dialog.overwriteChoose");
         case "rename":
             return target ? I18n.t("dialog.renameMessage", target.name) : "";
         case "newfolder":
@@ -783,10 +921,9 @@ Item {
                 Fs.copyEntries(transferPaths, value);
             break;
         case "overwrite":
-            if (overwriteOperation === "move")
-                Fs.moveEntries(overwritePaths, overwriteDestination, true);
-            else
-                Fs.copyEntries(overwritePaths, overwriteDestination, true);
+            Fs.applyTransferChoice(overwriteOperation, overwritePaths,
+                overwriteDestination, overwriteConflicts,
+                chosenOverwriteTargets());
             break;
         case "openwith":
             if (openWithApp)
@@ -843,9 +980,43 @@ Item {
 
     // Take only the files whose names are free, leave the others alone.
     function skipOverwrite() {
-        Fs.skipTransfer(overwriteOperation, overwritePaths,
-            overwriteDestination, overwriteConflicts);
+        Fs.applyTransferChoice(overwriteOperation, overwritePaths,
+            overwriteDestination, overwriteConflicts, []);
         close();
+    }
+
+    // The marks of the files that are to be replaced.
+    function setOverwriteChecked(index, value) {
+        var list = overwriteChecked.slice();
+        list[index] = value === true;
+        overwriteChecked = list;
+    }
+
+    function allOverwriteChecked() {
+        if (overwriteChecked.length === 0)
+            return false;
+        for (var i = 0; i < overwriteChecked.length; i++) {
+            if (overwriteChecked[i] !== true)
+                return false;
+        }
+        return true;
+    }
+
+    function toggleAllOverwrite() {
+        var value = !allOverwriteChecked();
+        var list = [];
+        for (var i = 0; i < overwriteConflicts.length; i++)
+            list.push(value);
+        overwriteChecked = list;
+    }
+
+    function chosenOverwriteTargets() {
+        var paths = [];
+        for (var i = 0; i < overwriteConflicts.length; i++) {
+            if (overwriteChecked[i] === true)
+                paths.push(overwriteConflicts[i]);
+        }
+        return paths;
     }
 
     // The questions the windows ask -------------------------------------------
@@ -907,6 +1078,10 @@ Item {
         overwritePaths = paths;
         overwriteDestination = destination;
         overwriteConflicts = conflicts;
+        var marks = [];
+        for (var i = 0; i < conflicts.length; i++)
+            marks.push(true);
+        overwriteChecked = marks;
         // A fault of an earlier dialog is not shown in this one.
         nameError = "";
         type = "overwrite";
