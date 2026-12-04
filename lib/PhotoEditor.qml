@@ -72,6 +72,7 @@ QtObject {
             Helper.exec(["image-edit-clean", previewPath], function () {}, true);
         previewToken++;
         previewTimer.stop();
+        reloadTimer.stop();
         opened = true;
         path = entry.path;
         name = Format.fileName(entry);
@@ -145,6 +146,17 @@ QtObject {
         onTriggered: photoEditor.requestPreview(photoEditor.pendingToken)
     }
 
+    // After a save the file on the disk is read again. The source is emptied
+    // for a moment, or the viewer would keep the picture it already holds.
+    property Timer reloadTimer: Timer {
+        interval: 60
+        repeat: false
+        onTriggered: {
+            if (photoEditor.opened && photoEditor.path.length > 0)
+                photoEditor.previewSource = Format.fileUrl(photoEditor.path);
+        }
+    }
+
     function schedulePreview() {
         if (!opened)
             return;
@@ -186,20 +198,41 @@ QtObject {
     function save() {
         if (!opened || !dirty || saving)
             return;
+        var savedPath = path;
         saving = true;
+        busy = true;
         previewTimer.stop();
         previewToken++;
         var spec = opsSpec();
         Helper.exec(["image-edit-save", path, spec], function (res) {
-            if (!opened)
+            // The save belongs to the picture that was open when it began.
+            if (!opened || path !== savedPath)
                 return;
             saving = false;
             if (res && res.ok) {
+                var oldPreview = previewPath;
+                var width = Number(res.width) || 0;
+                var height = Number(res.height) || 0;
                 ops = [];
                 errorText = "";
+                busy = false;
+                // The picture on the disk is the picture of the editor now.
+                // No copy has to be made for it.
+                previewPath = "";
+                previewSource = "";
+                if (width > 0) {
+                    previewWidth = width;
+                    sourceWidth = width;
+                }
+                if (height > 0) {
+                    previewHeight = height;
+                    sourceHeight = height;
+                }
                 saved();
                 Fs.refresh();
-                schedulePreview();
+                reloadTimer.restart();
+                if (oldPreview.length > 0)
+                    Helper.exec(["image-edit-clean", oldPreview], function () {}, true);
             } else {
                 busy = false;
                 errorText = I18n.t("imageEdit.saveFailed");
@@ -217,6 +250,7 @@ QtObject {
         var old = previewPath;
         previewToken++;
         previewTimer.stop();
+        reloadTimer.stop();
         opened = false;
         path = "";
         name = "";

@@ -40,6 +40,9 @@ Rectangle {
     property bool stripAllowed: false
     // The picture on the disk was changed: the pictures are read again.
     property bool reloadBlank: false
+    // The one picture that changed. Only its small picture is read again;
+    // the pictures of the other files stay as they are.
+    property string reloadPath: ""
 
     Timer {
         id: reloadTimer
@@ -477,7 +480,8 @@ Rectangle {
             x: Math.max(0, (imageArea.contentWidth - width) / 2)
             y: Math.max(0, (imageArea.contentHeight - height) / 2)
             source: viewer.wantsPictures && Photos.current.length > 0
-                && !viewer.reloadBlank ? Format.fileUrl(Photos.current) : ""
+                && (!viewer.reloadBlank || Photos.current !== viewer.reloadPath)
+                ? Format.fileUrl(Photos.current) : ""
             fillMode: Image.PreserveAspectFit
             sourceSize: Qt.size(viewer.previewSize, viewer.previewSize)
             asynchronous: true
@@ -510,7 +514,8 @@ Rectangle {
             x: Math.max(0, (imageArea.contentWidth - width) / 2)
             y: Math.max(0, (imageArea.contentHeight - height) / 2)
             source: viewer.sharpAsked && Photos.current.length > 0
-                && !viewer.reloadBlank ? Format.fileUrl(Photos.current) : ""
+                && (!viewer.reloadBlank || Photos.current !== viewer.reloadPath)
+                ? Format.fileUrl(Photos.current) : ""
             fillMode: Image.PreserveAspectFit
             sourceSize: Qt.size(viewer.decodeSize, viewer.decodeSize)
             asynchronous: true
@@ -740,7 +745,8 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: 2
                     source: viewer.wantsPictures && viewer.stripAllowed
-                        && !viewer.reloadBlank ? Format.fileUrl(thumb.path) : ""
+                        && (!viewer.reloadBlank || thumb.path !== viewer.reloadPath)
+                        ? Format.fileUrl(thumb.path) : ""
                     fillMode: Image.PreserveAspectFit
                     sourceSize: Qt.size(160, 160)
                     asynchronous: true
@@ -853,6 +859,7 @@ Rectangle {
     Connections {
         target: PhotoEditor
         function onSaved() {
+            viewer.reloadPath = PhotoEditor.path;
             viewer.reloadBlank = true;
             reloadTimer.restart();
         }

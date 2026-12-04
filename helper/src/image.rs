@@ -7,6 +7,7 @@
 //! only when it is complete.
 
 use std::fs;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{entry_exists, ffmpeg, jstr, last_line, media};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+static LAST_STALE_CHECK: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Op {
@@ -152,6 +154,31 @@ fn our_prefix() -> String {
     "image-edit-".to_string()
 }
 
+/// A picture must be a plain file. A link to one is followed, but a folder or
+/// a pipe is refused: the writer would wait on a pipe for ever and the helper
+/// would not answer again.
+fn plain_file(path: &Path) -> Result<(), String> {
+    let meta = fs::metadata(path).map_err(|error| format!("{}: {}", path.display(), error))?;
+    if !meta.is_file() {
+        return Err("this is not a picture file".into());
+    }
+    Ok(())
+}
+
+/// Make an empty file that only the user may read. A picture that is changed
+/// holds what was in the original, so the working copy must not be open to
+/// others for a moment, and a link that lies in the way must not lead the
+/// writer to another file.
+fn make_private(path: &Path) -> Result<(), String> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map(|_| ())
+        .map_err(|error| format!("the working copy could not be made: {}", error))
+}
+
 /// Remove a preview of this program, when it is really one of ours.
 fn remove_preview(path: &str) {
     let file = Path::new(path);
@@ -170,13 +197,23 @@ fn remove_preview(path: &str) {
 }
 
 /// Remove previews that were left behind by a program that ended without
-/// closing its editor. They are of no use to anyone now.
+/// closing its editor. They are of no use to anyone now. The folder is looked
+/// at a few times an hour at most, so that a picture that is being changed
+/// does not pay for it again and again.
 fn remove_stale_previews() {
+    let now = SystemTime::now();
+    let now_ms = now
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_millis() as u64)
+        .unwrap_or(0);
+    let last = LAST_STALE_CHECK.swap(now_ms, Ordering::Relaxed);
+    if now_ms.saturating_sub(last) < 15 * 60 * 1000 {
+        return;
+    }
     let dir = cache_dir();
     let Ok(list) = fs::read_dir(&dir) else {
         return;
     };
-    let now = SystemTime::now();
     for item in list.flatten() {
         let name = item.file_name().to_string_lossy().to_string();
         if !name.starts_with("image-edit-") {
@@ -223,6 +260,7 @@ fn run_ffmpeg(
         .arg("-hide_banner")
         .arg("-loglevel")
         .arg("error")
+        .arg("-nostdin")
         .arg("-y")
         .arg("-i")
         .arg(source)
@@ -263,6 +301,7 @@ pub fn preview(source: &str, spec: &str, before: &str) -> Result<String, String>
     if !entry_exists(Path::new(source)) {
         return Err(crate::missing_message(Path::new(source)));
     }
+    plain_file(Path::new(source))?;
     if !can_edit(source) {
         return Err("this kind of picture cannot be changed here".into());
     }
@@ -281,8 +320,14 @@ pub fn preview(source: &str, spec: &str, before: &str) -> Result<String, String>
     let dir = cache_dir();
     fs::create_dir_all(&dir)
         .map_err(|error| format!("the cache folder could not be made: {}", error))?;
+    // The preview holds what is in the picture, so only the user may read the
+    // folder and the copies in it.
+    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
     remove_stale_previews();
     let output = preview_path();
+    if let Err(error) = make_private(&output) {
+        return Err(error);
+    }
     if let Err(error) = run_ffmpeg(source, &chain, &output, &[], true) {
         let _ = fs::remove_file(&output);
         return Err(error);
@@ -317,6 +362,7 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
     // A link is followed: the picture it points at is the one that changes.
     let target = fs::canonicalize(original)
         .map_err(|error| format!("the picture could not be found: {}", error))?;
+    plain_file(&target)?;
     let parent = target
         .parent()
         .ok_or_else(|| "the picture has no folder".to_string())?;
@@ -338,6 +384,12 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
         "png" => vec!["-compression_level", "6"],
         _ => Vec::new(),
     };
+    // The working copy is made by us, not by the writer, so that it is only
+    // open to the user and so that a link in its place cannot lead the
+    // writer to a file that must not be changed.
+    if let Err(error) = make_private(&temp) {
+        return Err(error);
+    }
     let result = run_ffmpeg(source, &chain, &temp, &quality, false);
     if let Err(error) = result {
         let _ = fs::remove_file(&temp);
@@ -358,9 +410,13 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
             error
         ));
     }
+    let size = fs::metadata(&target).map(|meta| meta.len()).unwrap_or(0);
+    let info = media::probe(&target, &ext, size).unwrap_or_default();
     Ok(format!(
-        "{{\"ok\":true,\"path\":{}}}",
-        jstr(&target.to_string_lossy())
+        "{{\"ok\":true,\"path\":{},\"width\":{},\"height\":{}}}",
+        jstr(&target.to_string_lossy()),
+        info.width,
+        info.height
     ))
 }
 
