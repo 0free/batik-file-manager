@@ -79,11 +79,9 @@ Item {
                     + (Fs.shownCount !== Fs.totalCount ? " " + I18n.t("status.of", Fs.totalCount) : "")
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(220, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             Text {
@@ -92,11 +90,9 @@ Item {
                 text: I18n.t("status.selected", Fs.selectedCount)
                 color: Theme.accent
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(180, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             // What the selection holds: how many files, how many folders
@@ -109,11 +105,9 @@ Item {
                 text: I18n.t(Fs.selectionFiles === 1 ? "status.file" : "status.files", Fs.selectionFiles)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(120, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             Text {
@@ -122,11 +116,9 @@ Item {
                 text: I18n.t(Fs.selectionFolders === 1 ? "status.folder" : "status.folders", Fs.selectionFolders)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(120, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             Text {
@@ -135,11 +127,9 @@ Item {
                 text: I18n.t("status.selectionSize", Format.size(Fs.selectionSize))
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(160, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             Text {
@@ -151,11 +141,9 @@ Item {
                 text: I18n.t("status.folderFileCounts", Fs.folderCount, Fs.fileCount)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(200, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
 
             // What the clipboard of the program holds. It is told here, so
@@ -170,11 +158,9 @@ Item {
                              Fs.clipboard.length)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(160, implicitWidth)
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: implicitWidth
             }
         }
 
@@ -199,14 +185,10 @@ Item {
                 Text {
                     id: totalSizeText
                     visible: Fs.path.length > 0
-                    Layout.preferredWidth: 140
-                    Layout.minimumWidth: 60
-                    Layout.maximumWidth: 140
-                    Layout.fillWidth: true
+                    Layout.minimumWidth: implicitWidth
                     text: I18n.t("status.totalSize", Format.size(Fs.totalSize))
                     color: Theme.textDim
                     font.pixelSize: Config.statusBarFontSize
-                    elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     horizontalAlignment: I18n.rtl ? Text.AlignLeft : Text.AlignRight
                     Layout.alignment: Qt.AlignVCenter
                 }
@@ -256,12 +238,8 @@ Item {
 
                 Text {
                     id: diskText
-                    Layout.preferredWidth: 150
-                    Layout.minimumWidth: 60
-                    Layout.maximumWidth: 150
-                    Layout.fillWidth: true
+                    Layout.minimumWidth: implicitWidth
                     Layout.alignment: Qt.AlignVCenter
-                    elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
                     text: diskBox.sizeText + " / " + diskBox.totalText
                     color: Theme.textDim
                     font.pixelSize: Config.statusBarFontSize
