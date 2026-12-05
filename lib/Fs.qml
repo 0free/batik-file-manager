@@ -838,11 +838,39 @@ QtObject {
     // comparison the sort does.
     readonly property var nameCompareOptions: ({ "sensitivity": "base" })
 
+    // Compare two texts the same way everywhere. Type, ending, place and
+    // permissions used to compare case-sensitively while the name was
+    // compared without case, so entries that looked the same could stand
+    // apart or in a different order than the names beside them.
+    function compareText(a, b) {
+        return String(a).localeCompare(String(b), undefined, nameCompareOptions);
+    }
+
+    // The type of an entry as the Type column shows it. Sorting by type
+    // follows this text, so the order in the view is the order of the
+    // words that are seen there.
+    function typeText(entry) {
+        if (!entry)
+            return "";
+        if (entry.dir)
+            return I18n.t("column.folder");
+        var category = Config.categoryOf(entry);
+        return category ? Config.categoryLabel(category) : I18n.t("column.file");
+    }
+
     function sortEntries(list) {
         var key = Config.sortKey;
         var dir = Config.sortOrder === "desc" ? -1 : 1;
-        var options = nameCompareOptions;
         var arr = list.slice();
+        // The type of an entry is looked at once for every entry, not once
+        // for every comparison: the category of an entry is found by
+        // walking the categories and their endings.
+        var typeTexts = null;
+        if (key === "type") {
+            typeTexts = Object.create(null);
+            for (var t = 0; t < arr.length; t++)
+                typeTexts[arr[t].path] = typeText(arr[t]);
+        }
         arr.sort(function (a, b) {
             // Folders come before the files when the folders are put first.
             // Hidden files come before the other ones when they are put
@@ -858,13 +886,16 @@ QtObject {
                 r = num(a.mtime) - num(b.mtime);
             else if (key === "ctime")
                 r = num(a.ctime) - num(b.ctime);
-            else if (key === "type")
-                r = txt(a.cat).localeCompare(txt(b.cat)) || txt(a.ext).localeCompare(txt(b.ext));
-            else if (key === "ext")
-                r = txt(a.ext).localeCompare(txt(b.ext)) || txt(a.name).localeCompare(txt(b.name));
+            else if (key === "type") {
+                r = compareText(typeTexts[a.path] || "", typeTexts[b.path] || "");
+                if (r === 0)
+                    r = compareText(txt(a.ext), txt(b.ext));
+            } else if (key === "ext")
+                r = compareText(txt(a.ext), txt(b.ext));
             else if (key === "location")
-                r = txt(a.parent !== undefined ? a.parent : parentOf(a.path))
-                    .localeCompare(txt(b.parent !== undefined ? b.parent : parentOf(b.path)));
+                r = compareText(
+                    txt(a.parent !== undefined ? a.parent : parentOf(a.path)),
+                    txt(b.parent !== undefined ? b.parent : parentOf(b.path)));
             else if (key === "dimensions")
                 r = (num(a.width) * num(a.height)) - (num(b.width) * num(b.height));
             else if (key === "width")
@@ -876,11 +907,16 @@ QtObject {
             else if (key === "duration")
                 r = num(a.duration) - num(b.duration);
             else if (key === "perms")
-                r = txt(a.mode).localeCompare(txt(b.mode));
+                r = compareText(txt(a.mode), txt(b.mode));
             else
-                r = txt(a.name).localeCompare(txt(b.name), undefined, options);
+                r = compareText(txt(a.name), txt(b.name));
+            // Entries that are equal by the chosen key are put in the order
+            // of their names. Files that have the same name in different
+            // folders of a search are kept apart by their whole path.
             if (r === 0)
-                r = txt(a.name).localeCompare(txt(b.name), undefined, options);
+                r = compareText(txt(a.name), txt(b.name));
+            if (r === 0)
+                r = compareText(txt(a.path), txt(b.path));
             return r * dir;
         });
         return arr;

@@ -373,8 +373,10 @@ Item {
             // root instead of an empty string.
             return Fs.parentOf(entry.path);
         case "type":
-            return entry.dir ? I18n.t("column.folder")
-                : (entry.ext.length > 0 ? entry.ext.toUpperCase() : I18n.t("column.file"));
+            if (entry.dir)
+                return I18n.t("column.folder");
+            var category = Config.categoryOf(entry);
+            return category ? Config.categoryLabel(category) : I18n.t("column.file");
         case "dimensions":
             return entry.dir ? "—" : Format.dimensions(entry);
         case "width":

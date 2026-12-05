@@ -33,17 +33,33 @@ QtObject {
     property bool sortAscending: true
     // The names of the files that are chosen.
     property var selected: []
+    // The options of the name comparison, so that names that differ only in
+    // their case stand next to each other.
+    readonly property var nameCompareOptions: ({ "sensitivity": "base" })
+
+    function compareText(a, b) {
+        return String(a).localeCompare(String(b), undefined, archive.nameCompareOptions);
+    }
+
     // The files of the archive in the order they are shown.
     property var sortedEntries: {
         var list = archive.entries.slice();
         var key = archive.sortKey;
         var sign = archive.sortAscending ? 1 : -1;
         list.sort(function (a, b) {
+            var r = 0;
             if (key === "size")
-                return sign * ((a.size || 0) - (b.size || 0));
-            if (key === "date")
-                return sign * String(a.date || "").localeCompare(String(b.date || ""));
-            return sign * String(a.name || "").localeCompare(String(b.name || ""));
+                r = (a.size || 0) - (b.size || 0);
+            else if (key === "date")
+                r = archive.compareText(a.date || "", b.date || "");
+            else
+                r = archive.compareText(a.name || "", b.name || "");
+            // Two files that look alike are put in a stable order.
+            if (r === 0)
+                r = archive.compareText(a.name || "", b.name || "");
+            if (r === 0)
+                r = archive.compareText(a.path || "", b.path || "");
+            return sign * r;
         });
         return list;
     }
