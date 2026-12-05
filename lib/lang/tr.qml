@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "Video aracı indiriliyor…",
         "ffmpeg.failed": "Video aracı bu makineye getirilemedi.",
         "info.target": "Şuraya işaret eder",
-        "menu.openInTab": "Sekmede aç",
+        "menu.openInTab": "Yeni sekmede aç",
         "op.nothingDone": "Yapılacak bir şey yok, her şey zaten oradaydı",
         "op.folderNoPermission": "\"{0}\" içinde klasör oluşturulamıyor, orada izniniz yok",
         "op.folderMissing": "\"{0}\" klasörü artık yok",

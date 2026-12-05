@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "Downloading the tool for the videos…",
         "ffmpeg.failed": "The tool for the videos could not be brought onto this machine.",
         "info.target": "Points to",
-        "menu.openInTab": "Open in tab",
+        "menu.openInTab": "Open in new tab",
         "op.nothingDone": "Nothing to do, everything was already there",
         "op.folderNoPermission": "A folder cannot be created in \"{0}\", you have no permission there",
         "op.folderMissing": "The folder \"{0}\" is no longer there",

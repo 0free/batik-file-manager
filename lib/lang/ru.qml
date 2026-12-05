@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "Скачивается инструмент для видео…",
         "ffmpeg.failed": "Инструмент для видео не удалось принести на эту машину.",
         "info.target": "Указывает на",
-        "menu.openInTab": "Открыть во вкладке",
+        "menu.openInTab": "Открыть в новой вкладке",
         "op.nothingDone": "Делать нечего, всё уже было на месте",
         "op.folderNoPermission": "Нельзя создать папку в «{0}»: нет прав",
         "op.folderMissing": "Папки «{0}» больше нет",

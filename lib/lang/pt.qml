@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "A descarregar a ferramenta para os vídeos…",
         "ffmpeg.failed": "A ferramenta para os vídeos não pôde ser trazida para esta máquina.",
         "info.target": "Aponta para",
-        "menu.openInTab": "Abrir num separador",
+        "menu.openInTab": "Abrir num novo separador",
         "op.nothingDone": "Nada a fazer, tudo já estava lá",
         "op.folderNoPermission": "Não é possível criar uma pasta em \"{0}\", você não tem permissão aí",
         "op.folderMissing": "A pasta \"{0}\" não existe mais",

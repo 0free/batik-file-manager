@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "Das Werkzeug für die Videos wird geladen…",
         "ffmpeg.failed": "Das Werkzeug für die Videos konnte nicht auf diese Maschine gebracht werden.",
         "info.target": "Zeigt auf",
-        "menu.openInTab": "In Tab öffnen",
+        "menu.openInTab": "In neuem Tab öffnen",
         "op.nothingDone": "Nichts zu tun, alles war schon da",
         "op.folderNoPermission": "In \"{0}\" kann kein Ordner erstellt werden, du hast dort keine Berechtigung",
         "op.folderMissing": "Der Ordner \"{0}\" ist nicht mehr da",

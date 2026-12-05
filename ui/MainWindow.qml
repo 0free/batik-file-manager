@@ -419,8 +419,8 @@ FloatingWindow {
         // that is shown: the menu offers to go to the folder that holds it.
         if (Fs.searchText.trim().length > 0 && contextEntry && !contextEntry.dir)
             items.push({ "id": "openfolder", "label": I18n.t("menu.openFolder"), "icon": "folderopen" });
-        // A folder can be opened in a tab of its own, a file has no use for
-        // it.
+        // A folder can be opened in a new tab of its own, a file has no use
+        // for it.
         if (contextEntry && contextEntry.dir)
             items.push({ "id": "openintab", "label": I18n.t("menu.openInTab"), "icon": "foldernew" });
         if (!contextEntry || !contextEntry.dir) {

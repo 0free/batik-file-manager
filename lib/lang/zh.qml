@@ -276,7 +276,7 @@ QtObject {
         "ffmpeg.downloading": "正在下载视频工具…",
         "ffmpeg.failed": "无法把视频工具带到这台机器上。",
         "info.target": "指向",
-        "menu.openInTab": "在标签页中打开",
+        "menu.openInTab": "在新标签页中打开",
         "op.nothingDone": "无事可做，一切都已存在",
         "op.folderNoPermission": "无法在“{0}”中创建文件夹，您在那里没有权限",
         "op.folderMissing": "文件夹“{0}”已不存在",
