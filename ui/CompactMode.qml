@@ -120,6 +120,22 @@ Item {
         Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(next * 100) / 100));
     }
 
+    // The place the view is scrolled to. It is kept for the tab, so that the
+    // tab comes back to the same place when it is shown again.
+    function viewPosition() {
+        return { "x": scroller.contentX, "y": scroller.contentY };
+    }
+
+    function setViewPosition(position) {
+        if (!position)
+            return;
+        // The place that is put back is the place that was chosen, the
+        // right-to-left start must not move it again.
+        mode.userScrolled = true;
+        scroller.contentX = isFinite(Number(position.x)) ? Number(position.x) : 0;
+        scroller.contentY = isFinite(Number(position.y)) ? Number(position.y) : 0;
+    }
+
     // Scroll to the entry at the given index in Fs.visible. When center is
     // true the column of the entry comes into the middle of the view, that
     // is what a click on an entry does.

@@ -70,8 +70,12 @@ FloatingWindow {
         // The files that are picked out belong to the tab they were picked
         // out in, so that the tab shows them again when it is shown.
         var tab = Config.openTabs[Config.activeTabIndex];
-        if (tab && tab.id)
+        if (tab && tab.id) {
             Config.setTabSelection(tab.id, Fs.selected, Fs.anchorPath);
+            // Keep the place the view stands at, so that the tab comes back
+            // to it when it is shown again.
+            Config.setTabPosition(tab.id, viewArea.viewPosition());
+        }
     }
 
     function activateTab(index, saveCurrent) {
@@ -102,6 +106,9 @@ FloatingWindow {
         // The files are picked out when the folder has been read, so that
         // only the files that are still there are picked out.
         Fs.pickOutAfterLoad(saved.paths, saved.anchor);
+        // The view returns to the place it was left at, after the entries
+        // of the tab have been read.
+        viewArea.restoreViewPosition(Config.tabPosition(tab.id));
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
     }
@@ -151,7 +158,8 @@ FloatingWindow {
                 "path": closed.path || "",
                 "search": closed.search || "",
                 "filters": closed.filters ? closed.filters.slice() : [],
-                "selection": Config.tabSelection(closed.id)
+                "selection": Config.tabSelection(closed.id),
+                "position": Config.tabPosition(closed.id)
             };
             if (closed.showTree !== undefined)
                 remembered.showTree = closed.showTree;
@@ -168,8 +176,10 @@ FloatingWindow {
         tabs.splice(index, 1);
         // A tab that is closed takes the files that were picked out in it
         // with it.
-        if (closed && closed.id)
+        if (closed && closed.id) {
             Config.forgetTabSelection(closed.id);
+            Config.forgetTabPosition(closed.id);
+        }
         Config.openTabs = tabs;
         var next = Config.activeTabIndex;
         if (index < next)
@@ -218,6 +228,8 @@ FloatingWindow {
         // tab picks them out as it loads.
         if (saved.selection)
             Config.setTabSelection(tab.id, saved.selection.paths, saved.selection.anchor);
+        if (saved.position)
+            Config.setTabPosition(tab.id, saved.position);
         closedTabs = closedTabs.slice(0, closedTabs.length - 1);
         Config.setFilters(tab.filters.slice());
         Config.applyTabView(tab);

@@ -154,6 +154,49 @@ Item {
         return null;
     }
 
+    // The place the view is scrolled to. A tab keeps it, so that switching
+    // from one tab to another does not take the view back to the top.
+    function viewPosition() {
+        var view = area.activeView();
+        return view && typeof view.viewPosition === "function"
+            ? view.viewPosition() : { "x": 0, "y": 0 };
+    }
+
+    // Put the view at a place that was kept for a tab. The listing may still
+    // be running when the tab is shown, so the place is put back once the
+    // entries have arrived. It is deferred by one event loop turn so the
+    // view has laid out the new entries already.
+    property var pendingViewPosition: null
+    function restoreViewPosition(position) {
+        pendingViewPosition = position ? {
+            "x": isFinite(Number(position.x)) ? Number(position.x) : 0,
+            "y": isFinite(Number(position.y)) ? Number(position.y) : 0
+        } : null;
+        restorePositionTimer.restart();
+    }
+
+    function applyPendingViewPosition() {
+        if (!pendingViewPosition)
+            return;
+        if (Fs.loading) {
+            restorePositionTimer.restart();
+            return;
+        }
+        var view = area.activeView();
+        if (!view || typeof view.setViewPosition !== "function")
+            return;
+        var position = pendingViewPosition;
+        pendingViewPosition = null;
+        view.setViewPosition(position);
+    }
+
+    Timer {
+        id: restorePositionTimer
+        interval: 25
+        repeat: false
+        onTriggered: area.applyPendingViewPosition()
+    }
+
     // A row that was picked out after the listing (the row of a deleted
     // entry) comes into sight once the view has taken the new entries. It is
     // deferred by one event loop turn so the delegates are laid out already.
@@ -176,6 +219,16 @@ Item {
         function onSelectionIndexRequested(index) {
             area.pendingRow = index;
             rowTimer.restart();
+        }
+        // The view can take the place that was kept only after the entries
+        // of the tab have been read and shown.
+        function onLoadingChanged() {
+            if (!Fs.loading)
+                restorePositionTimer.restart();
+        }
+        function onVisibleChanged() {
+            if (!Fs.loading)
+                restorePositionTimer.restart();
         }
     }
 

@@ -273,6 +273,22 @@ Item {
         Config.viewScale = Math.max(0.5, Math.min(2.0, Math.round(next * 100) / 100));
     }
 
+    // The place the view is scrolled to. It is kept for the tab, so that the
+    // tab comes back to the same place when it is shown again.
+    function viewPosition() {
+        return { "x": list.contentX, "y": list.contentY };
+    }
+
+    function setViewPosition(position) {
+        if (!position)
+            return;
+        // The place that is put back is the place that was chosen, the
+        // right-to-left start must not move it again.
+        mode.userScrolled = true;
+        list.contentX = isFinite(Number(position.x)) ? Number(position.x) : 0;
+        list.contentY = isFinite(Number(position.y)) ? Number(position.y) : 0;
+    }
+
     // Scroll to the entry at the given index in Fs.visible.
     function scrollToIndex(index) {
         // Only scroll when the row is not on the page: a click that moves

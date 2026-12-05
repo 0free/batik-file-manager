@@ -71,6 +71,9 @@ QtObject {
     property string defaultViewMode: "compact"
     property string defaultSortKey: "type"
     property string defaultSortOrder: "asc"
+    // The size of the thumbnails that a folder uses when it has no size of
+    // its own. Every folder may keep a size of its own, like its view mode.
+    property int defaultThumbnailSize: 256
 
     property string viewMode: "list"
     property string sortKey: "type"
@@ -135,6 +138,11 @@ QtObject {
     // out.
     property var tabSelections: ({})
 
+    // Where the view of every tab was scrolled to. It is kept while the
+    // program runs, so that a tab comes back to the place it was left at.
+    // It is not written into the settings file.
+    property var tabPositions: ({})
+
     // The number that keeps the names of new tabs apart. Two tabs that are
     // made in the same moment would otherwise have the same name.
     property int tabCounter: 0
@@ -172,6 +180,46 @@ QtObject {
             "anchor": anchor ? String(anchor) : ""
         };
         tabSelections = map;
+    }
+
+    // Where the view of a tab was scrolled to. A tab that has not been
+    // shown yet begins at the top.
+    function tabPosition(id) {
+        var empty = { "x": 0, "y": 0 };
+        if (!id || !Object.prototype.hasOwnProperty.call(tabPositions, id))
+            return empty;
+        var entry = tabPositions[id];
+        if (!entry)
+            return empty;
+        return {
+            "x": isFinite(Number(entry.x)) ? Number(entry.x) : 0,
+            "y": isFinite(Number(entry.y)) ? Number(entry.y) : 0
+        };
+    }
+
+    // Remember where the view of a tab is scrolled to.
+    function setTabPosition(id, position) {
+        if (!id)
+            return;
+        var map = {};
+        for (var key in tabPositions)
+            map[key] = tabPositions[key];
+        map[id] = {
+            "x": position && isFinite(Number(position.x)) ? Number(position.x) : 0,
+            "y": position && isFinite(Number(position.y)) ? Number(position.y) : 0
+        };
+        tabPositions = map;
+    }
+
+    // A tab that is closed takes the place its view was scrolled to with it.
+    function forgetTabPosition(id) {
+        if (!id || !Object.prototype.hasOwnProperty.call(tabPositions, id))
+            return;
+        var map = {};
+        for (var key in tabPositions)
+            map[key] = tabPositions[key];
+        delete map[id];
+        tabPositions = map;
     }
 
     // A tab that is closed takes the files that were picked out in it with
@@ -603,7 +651,10 @@ QtObject {
     // bigger thumbnail is shown in a bigger tile.
     onThumbnailSizeChanged: {
         gridTileWidth = tileWidthForThumbnail(thumbnailSize);
-        touch();
+        // The size belongs to the folder that is shown, like its view mode.
+        // While the settings are read there is no folder to remember it in.
+        if (loaded && !applyingFolderSettings)
+            viewChanged();
     }
     onSpacingChanged: touch()
     // The room between the things of every view is a setting of its own.
@@ -652,6 +703,10 @@ QtObject {
     onDefaultViewModeChanged: defaultChanged()
     onDefaultSortKeyChanged: defaultChanged()
     onDefaultSortOrderChanged: defaultChanged()
+    onDefaultThumbnailSizeChanged: {
+        if (loaded && !applyingFolderSettings)
+            defaultChanged();
+    }
     onFoldersFirstChanged: {
         touch();
         if (loaded)
@@ -782,6 +837,7 @@ QtObject {
         rememberFolderSetting("viewMode", viewMode);
         rememberFolderSetting("sortKey", sortKey);
         rememberFolderSetting("sortOrder", sortOrder);
+        rememberFolderSetting("thumbnailSize", thumbnailSize);
         touch();
     }
 
@@ -803,6 +859,8 @@ QtObject {
             return defaultSortKey;
         case "sortOrder":
             return defaultSortOrder;
+        case "thumbnailSize":
+            return defaultThumbnailSize;
         }
         return undefined;
     }
@@ -853,6 +911,11 @@ QtObject {
         viewMode = overrides.viewMode !== undefined ? overrides.viewMode : defaultViewMode;
         sortKey = overrides.sortKey !== undefined ? overrides.sortKey : defaultSortKey;
         sortOrder = overrides.sortOrder !== undefined ? overrides.sortOrder : defaultSortOrder;
+        // A folder that has no size of its own follows the default. A size
+        // that is outside the range of the thumbnails is not used.
+        var size = Number(overrides.thumbnailSize);
+        thumbnailSize = isFinite(size) && size >= 32 && size <= 2048
+            ? size : defaultThumbnailSize;
         applyingFolderSettings = false;
     }
 
@@ -923,7 +986,8 @@ QtObject {
             "videoIconSize": videoIconSize,
             "photoIconSize": photoIconSize,
             "archiveIconSize": archiveIconSize,
-            "thumbnailSize": thumbnailSize,
+            // The old key keeps the value that folders follow by default.
+            "thumbnailSize": defaultThumbnailSize,
             "thumbnailTileWidths": thumbnailTileWidths,
             "detailsSpacing": detailsSpacing,
             "gridSpacing": gridSpacing,
@@ -949,6 +1013,7 @@ QtObject {
             "defaultViewMode": defaultViewMode,
             "defaultSortKey": defaultSortKey,
             "defaultSortOrder": defaultSortOrder,
+            "defaultThumbnailSize": defaultThumbnailSize,
             "openTabs": openTabs,
             "shortcuts": shortcuts,
             "activeTabIndex": activeTabIndex,
@@ -1092,7 +1157,14 @@ QtObject {
             data["photoIconSize"] !== undefined ? data["photoIconSize"] : photoIconSize));
         archiveIconSize = Math.min(48, Math.max(12,
             data["archiveIconSize"] !== undefined ? data["archiveIconSize"] : archiveIconSize));
-        thumbnailSize = Math.min(2048, Math.max(32, data["thumbnailSize"] !== undefined ? data["thumbnailSize"] : thumbnailSize));
+        // The size in the settings file is the size that folders follow
+        // when they have no size of their own. Older files have only this
+        // one size, so it becomes the default.
+        var savedThumbnailSize = data["defaultThumbnailSize"] !== undefined
+            ? data["defaultThumbnailSize"] : data["thumbnailSize"];
+        defaultThumbnailSize = Math.min(2048, Math.max(32,
+            savedThumbnailSize !== undefined ? savedThumbnailSize : defaultThumbnailSize));
+        thumbnailSize = defaultThumbnailSize;
         detailsSpacing = Math.max(2, data["detailsSpacing"] !== undefined ? data["detailsSpacing"] : detailsSpacing);
         gridSpacing = Math.max(8, data["gridSpacing"] !== undefined ? data["gridSpacing"] : gridSpacing);
         listSpacing = Math.max(2, data["listSpacing"] !== undefined ? data["listSpacing"] : listSpacing);

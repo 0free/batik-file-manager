@@ -116,6 +116,19 @@ Item {
         Config.thumbnailSize = sizes[next];
     }
 
+    // The place the view is scrolled to. It is kept for the tab, so that the
+    // tab comes back to the same place when it is shown again.
+    function viewPosition() {
+        return { "x": grid.contentX, "y": grid.contentY };
+    }
+
+    function setViewPosition(position) {
+        if (!position)
+            return;
+        grid.contentX = isFinite(Number(position.x)) ? Number(position.x) : 0;
+        grid.contentY = isFinite(Number(position.y)) ? Number(position.y) : 0;
+    }
+
     // Scroll to the entry at the given index in Fs.visible. The tile comes
     // wholly into view: a tile that is only half in sight is moved the
     // little that is needed, so that it can be seen as a whole. A tile that

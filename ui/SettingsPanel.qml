@@ -744,7 +744,7 @@ Rectangle {
                             width: thumbnailTable.width
                             height: 34
                             radius: Theme.radiusSmall
-                            color: Config.thumbnailSize === modelData
+                            color: Config.defaultThumbnailSize === modelData
                                 ? Theme.accentSoft : "transparent"
 
                             Row {
@@ -760,7 +760,7 @@ Rectangle {
                                     Text {
                                         anchors.fill: parent
                                         text: modelData
-                                        color: Config.thumbnailSize === modelData
+                                        color: Config.defaultThumbnailSize === modelData
                                             ? Theme.accent : Theme.text
                                         font.pixelSize: Theme.fontSize
                                         verticalAlignment: Text.AlignVCenter
@@ -771,7 +771,7 @@ Rectangle {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: Config.thumbnailSize = modelData
+                                        onClicked: Config.defaultThumbnailSize = modelData
                                     }
                                 }
 
@@ -805,7 +805,7 @@ Rectangle {
                                     Text {
                                         anchors.fill: parent
                                         text: Config.tileWidthForThumbnail(modelData)
-                                        color: Config.thumbnailSize === modelData
+                                        color: Config.defaultThumbnailSize === modelData
                                             ? Theme.accent : Theme.textDim
                                         font.pixelSize: Theme.fontSize
                                         font.family: Theme.monoFamily
@@ -816,7 +816,7 @@ Rectangle {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: Config.thumbnailSize = modelData
+                                        onClicked: Config.defaultThumbnailSize = modelData
                                     }
                                 }
 
@@ -843,7 +843,7 @@ Rectangle {
                                             ? I18n.t("settings.gridTextBelow")
                                             : I18n.t("settings.gridTextRight")
                                         onClicked: {
-                                            Config.thumbnailSize = modelData;
+                                            Config.defaultThumbnailSize = modelData;
                                             Config.toggleTextPositionForThumbnail(modelData);
                                         }
                                     }
