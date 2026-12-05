@@ -140,12 +140,14 @@ binary.
   picture, so that the photo of the user comes first.
   When the picture that is shown is thrown away, deleted or moved away, the
   next picture is shown in its place.
-* **The video player** – the size of the frame of the video is changed with one
-  button: the frame is shown as it is (a pixel of the video is a pixel of the
-  screen), twice as big, fitted into the window, or the window takes the whole
-  screen. The window takes the size of the frame with a small border around it
-  and never grows beyond the screen. A video that is over keeps its last
-  picture, without a word about an error; only a video that breaks in the
+* **The video player** – the video before and the video after in the folder are
+  played with the two buttons beside the play button; the videos of the folder
+  are walked through in a circle. The size of the frame of the video is changed
+  with one button: the frame is shown as it is (a pixel of the video is a pixel
+  of the screen), twice as big, fitted into the window, or the window takes the
+  whole screen. The window takes the size of the frame with a small border
+  around it and never grows beyond the screen. A video that is over keeps its
+  last picture, without a word about an error; only a video that breaks in the
   middle says that it does not come any more.
 * **Status bar** – show or hide the item count at the bottom of the view. While
   files are picked out, the bar tells what the selection holds: how many files

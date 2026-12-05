@@ -374,6 +374,8 @@ QtObject {
         "imageEdit.unsavedOpen": "Guarda ou fecha primeiro a imagem que já está aberta.",
         "imageEdit.unsupported": "Este tipo de imagem só pode ser alterado noutro programa",
         "shortcut.restoreTab": "Restaurar separador fechado",
+        "videos.previous": "Vídeo anterior",
+        "videos.next": "Próximo vídeo",
         "videos.broken": "O ficheiro de vídeo está incompleto ou danificado. Não contém informações de vídeo.",
         "videos.rotate": "Girar o vídeo",
         "videos.size": "O tamanho da imagem",

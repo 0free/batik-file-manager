@@ -374,6 +374,8 @@ QtObject {
         "imageEdit.unsavedOpen": "Save or close the picture that is already open first.",
         "imageEdit.unsupported": "This kind of picture can only be changed in another program",
         "shortcut.restoreTab": "Restore closed tab",
+        "videos.previous": "Previous video",
+        "videos.next": "Next video",
         "videos.broken": "The video file is incomplete or damaged. It holds no video information.",
         "videos.rotate": "Turn the video",
         "videos.size": "The size of the picture",

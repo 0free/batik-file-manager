@@ -207,6 +207,49 @@ QtObject {
         return entry.cat === "video";
     }
 
+    // All the videos of the folder that is shown.
+    readonly property var list: {
+        var out = [];
+        var entries = Fs.visible;
+        for (var i = 0; i < entries.length; i++) {
+            if (isVideo(entries[i]))
+                out.push(entries[i]);
+        }
+        return out;
+    }
+
+    // The place of the video that is played in the list of the videos.
+    readonly property int index: {
+        if (current.length === 0)
+            return -1;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].path === current)
+                return i;
+        }
+        return -1;
+    }
+
+    // Play the next video. At the end the list begins again.
+    function next() {
+        if (videos.list.length === 0)
+            return;
+        // The video that is played is not in the list any more, the first
+        // video of the list comes next.
+        var at = videos.index < 0 ? 0 : (videos.index + 1) % videos.list.length;
+        videos.open(videos.list[at]);
+    }
+
+    // Play the video before. At the beginning the list ends.
+    function previous() {
+        if (videos.list.length === 0)
+            return;
+        // The video that is played is not in the list any more, the last
+        // video of the list comes before it.
+        var at = videos.index < 0 ? videos.list.length - 1
+            : (videos.index - 1 + videos.list.length) % videos.list.length;
+        videos.open(videos.list[at]);
+    }
+
     // Play a video in the window of the player.
     function open(entry) {
         if (!isVideo(entry))

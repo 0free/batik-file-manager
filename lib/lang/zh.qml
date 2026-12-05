@@ -374,6 +374,8 @@ QtObject {
         "imageEdit.unsavedOpen": "请先保存或关闭已打开的图片。",
         "imageEdit.unsupported": "这种图片只能在其他程序中更改",
         "shortcut.restoreTab": "恢复关闭的标签页",
+        "videos.previous": "上一个视频",
+        "videos.next": "下一个视频",
         "videos.broken": "视频文件不完整或已损坏。它不包含视频信息。",
         "videos.rotate": "旋转视频",
         "videos.size": "画面大小",

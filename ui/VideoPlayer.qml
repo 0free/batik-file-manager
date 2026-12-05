@@ -291,10 +291,26 @@ Rectangle {
             LayoutMirroring.enabled: I18n.rtl
 
             AppButton {
+                icon: "back"
+                buttonSize: Config.videoIconSize
+                tooltip: I18n.t("videos.previous")
+                enabled: Videos.list.length > 0
+                onClicked: Videos.previous()
+            }
+
+            AppButton {
                 icon: Videos.playing ? "pause" : "play"
                 buttonSize: Config.videoIconSize
                 tooltip: Videos.playing ? I18n.t("videos.pause") : I18n.t("videos.play")
                 onClicked: Videos.toggle()
+            }
+
+            AppButton {
+                icon: "forward"
+                buttonSize: Config.videoIconSize
+                tooltip: I18n.t("videos.next")
+                enabled: Videos.list.length > 0
+                onClicked: Videos.next()
             }
 
             Text {
