@@ -118,6 +118,9 @@ QtObject {
     property bool askingDownload: false
     property bool downloading: false
     property var pendingOpen: null
+    // The opening that is waited for now. A late answer of an older opening
+    // must not show a video that the user has left in the meantime.
+    property int openToken: 0
     property string downloadTarball: Fs.env("HOME") + "/.cache/batik/ffmpeg.tar.xz"
     property string _downloadOut: ""
     property string _downloadErr: ""
@@ -254,12 +257,16 @@ QtObject {
     function open(entry) {
         if (!isVideo(entry))
             return;
+        videos.openToken = videos.openToken + 1;
+        var token = videos.openToken;
         // The tool that reads the videos is asked for on every opening: the
         // private copy can be gone and the system's tool can be brought
         // back in order, and asking costs hardly anything. When it does not
         // run on this system the player offers to bring a private copy of
         // it onto the machine instead of failing darkly.
         Helper.exec(["ffmpeg-status"], function (res) {
+            if (token !== videos.openToken)
+                return;
             if (!res || !res.ok || res.system === "ok" || res.local) {
                 videos.ffmpegState = 1;
                 videos.openNow(entry);
@@ -304,19 +311,25 @@ QtObject {
     // The download is done: the archive is unpacked and the video is
     // opened again.
     function downloadEnded(code) {
+        // The player was closed while the download ran, its answer is not
+        // wanted and the video must not come up again by itself.
+        if (!videos.downloading)
+            return;
         var res = null;
         try {
             res = JSON.parse(videos._downloadOut.trim());
         } catch (e) {
         }
-        if (code !== 0 || !res || !res.ok) {
+        if (code !== 0 || !res || typeof res !== "object" || res.ok !== true) {
             videos.downloading = false;
             videos.error = I18n.t("ffmpeg.failed");
             return;
         }
         Helper.exec(["ffmpeg-install", videos.downloadTarball], function (res2) {
+            if (!videos.downloading)
+                return;
             videos.downloading = false;
-            if (!res2 || !res2.ok) {
+            if (!res2 || res2.ok !== true) {
                 videos.error = I18n.t("ffmpeg.failed");
                 return;
             }
@@ -331,6 +344,10 @@ QtObject {
     function openNow(entry) {
         if (!isVideo(entry))
             return;
+        // A video that is played now takes the place of an offer that was
+        // waiting for a download.
+        videos.askingDownload = false;
+        videos.pendingOpen = null;
         videos.stop();
         videos.current = entry.path;
         videos.entry = entry;
@@ -485,6 +502,14 @@ QtObject {
 
     // Close the player.
     function close() {
+        // A late answer of an opening or a download that is still running
+        // must not bring the player back after it was closed.
+        videos.openToken = videos.openToken + 1;
+        if (videos.downloadProc.running)
+            videos.downloadProc.running = false;
+        videos.downloading = false;
+        videos.askingDownload = false;
+        videos.pendingOpen = null;
         videos.stop();
         videos.windowOpen = false;
         videos.ready = false;

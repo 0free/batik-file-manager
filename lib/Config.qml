@@ -634,6 +634,11 @@ QtObject {
     // must not be written, an empty file would drop the settings of the
     // folders.
     property bool foldersLoaded: false
+    property int folderLoadAttempts: 0
+    property Timer folderLoadTimer: Timer {
+        interval: 400
+        onTriggered: cfg.loadFolderSettings()
+    }
 
     onFontSizeChanged: touch()
     onCompactFontSizeChanged: touch()
@@ -1414,8 +1419,23 @@ QtObject {
     // every folder with a setting of its own is in that one file.
     function loadFolderSettings() {
         Helper.exec(["folders", "get"], function (res) {
-            var stored = res && res.ok && res.folders && typeof res.folders === "object"
-                ? res.folders : {};
+            // A file that could not be read is not treated as an empty one.
+            // Writing the empty settings back would drop every setting of
+            // the user, so the reading is tried again and writing stays
+            // off until it works.
+            var readable = res && res.ok === true && res.folders
+                && typeof res.folders === "object" && !Array.isArray(res.folders);
+            if (!readable) {
+                if (folderLoadAttempts < 6) {
+                    folderLoadAttempts++;
+                    folderLoadTimer.restart();
+                    return;
+                }
+                console.warn("batik: the view settings of the folders could not be read, they are not written");
+                return;
+            }
+            folderLoadAttempts = 0;
+            var stored = res.folders;
             var legacy = legacyFolderSettings && typeof legacyFolderSettings === "object"
                 ? legacyFolderSettings : {};
             var count = Object.keys(stored).length;

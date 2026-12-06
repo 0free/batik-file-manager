@@ -315,8 +315,25 @@ QtObject {
         repeat: false
         running: false
         onTriggered: {
+            if (!helper.searchProc.running) {
+                // The program never began, nothing will tell about its end.
+                helper.finishSearch(-1);
+                return;
+            }
+            helper.searchProc.running = false;
+            helper.searchKillWatchdog.restart();
+        }
+    }
+
+    // A search that does not end when it is asked is killed, so that one
+    // stuck search cannot hold up every search after it.
+    property Timer searchKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
             if (helper.searchProc.running)
-                helper.searchProc.running = false;
+                helper.searchProc.signal(9);
         }
     }
 
@@ -628,6 +645,19 @@ QtObject {
         });
     }
 
+    // A helper answer must be an object. "null", a list or a single value
+    // is not an answer that can be read, and taking it for one would stop
+    // the queue before it is pumped.
+    function answerObject(text) {
+        try {
+            var value = JSON.parse(text);
+            if (value && typeof value === "object" && !Array.isArray(value))
+                return value;
+        } catch (e) {
+        }
+        return { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+    }
+
     function finish(exitCode) {
         watchdog.stop();
         killWatchdog.stop();
@@ -638,7 +668,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }
@@ -672,7 +702,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }
@@ -707,7 +737,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }
@@ -735,6 +765,7 @@ QtObject {
     // nothing, its answer was not wanted.
     function finishSearch(exitCode) {
         searchWatchdog.stop();
+        searchKillWatchdog.stop();
         if (!searchBusy)
             return;
         var stopped = searchStopping;
@@ -743,7 +774,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }
@@ -778,7 +809,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }
@@ -813,7 +844,7 @@ QtObject {
         var parsed = null;
         if (text.length > 0) {
             try {
-                parsed = JSON.parse(text);
+                parsed = answerObject(text);
             } catch (e) {
                 parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
             }

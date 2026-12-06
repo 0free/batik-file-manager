@@ -356,14 +356,15 @@ QtObject {
                 var restoreAnchor = selectAnchorAfterLoad;
                 selectPathsAfterLoad = null;
                 selectAnchorAfterLoad = "";
+                // The files that are still there are looked up in one walk,
+                // not once for every file that was picked out.
+                var present = Object.create(null);
+                for (var e = 0; e < entries.length; e++)
+                    present[entries[e].path] = true;
                 var kept = [];
                 for (var w = 0; w < restorePaths.length; w++) {
-                    for (var e = 0; e < entries.length; e++) {
-                        if (entries[e].path === restorePaths[w]) {
-                            kept.push(restorePaths[w]);
-                            break;
-                        }
-                    }
+                    if (present[restorePaths[w]])
+                        kept.push(restorePaths[w]);
                 }
                 selected = kept;
                 // The file a range of files begins from is only kept when it
