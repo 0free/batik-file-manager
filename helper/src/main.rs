@@ -14,6 +14,7 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1046,10 +1047,13 @@ fn cmd_newfile(target: &str) -> Result<String, String> {
 fn cmd_rename(src: &str, dst: &str) -> Result<String, String> {
     let from = PathBuf::from(src);
     let to = PathBuf::from(dst);
-    if !from.exists() {
+    // A symlink that points nowhere is still an entry that can be renamed.
+    // It must not be taken for a free place either, or renaming over it
+    // would replace the link without a word.
+    if !entry_exists(&from) {
         return Err(missing_message(&from));
     }
-    if to.exists() {
+    if entry_exists(&to) {
         return Err(format!("{} already exists", to.display()));
     }
     if let Some(parent) = to.parent() {
@@ -1162,6 +1166,38 @@ fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String> {
     }
     Err(format!(
         "could not create a temporary path beside {}",
+        target.display()
+    ))
+}
+
+/// A place beside the archive that keeps the ending of the archive. The
+/// tools of the archives know the format from that ending, and the finished
+/// archive is moved over the place the user chose.
+fn archive_temp(target: &Path) -> Result<PathBuf, String> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", target.display()))?
+        .to_string_lossy();
+    let suffix = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".7z", ".rar", ".tar"]
+        .iter()
+        .find(|ending| name.ends_with(**ending))
+        .copied()
+        .unwrap_or("");
+    for _ in 0..100 {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".batik-archive-{}-{}{}",
+            std::process::id(),
+            sequence,
+            suffix
+        ));
+        if !entry_exists(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(format!(
+        "could not create a temporary archive beside {}",
         target.display()
     ))
 }
@@ -1729,21 +1765,33 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     // The archive may not lie inside a folder that is packed, it would pack
     // itself. Both places are compared as the system sees them, so that a
     // way with ".." in it cannot slip past the guard.
-    let out_place = fs::canonicalize(&parent)
-        .map(|place| place.join(base_name(&out_path)))
-        .unwrap_or_else(|_| out_path.clone());
+    let out_place = fs::canonicalize(&out_path).unwrap_or_else(|_| {
+        fs::canonicalize(&parent)
+            .map(|place| place.join(base_name(&out_path)))
+            .unwrap_or_else(|_| out_path.clone())
+    });
     for (full, _, _) in &sources {
-        if !full.is_dir() {
-            continue;
-        }
         let source_place = fs::canonicalize(full).unwrap_or_else(|_| {
             clean_path(&full.to_string_lossy()).unwrap_or_else(|| full.clone())
         });
+        // The archive is written beside the destination first and moved
+        // over it only when it is whole. It may not take the place of a
+        // file that it is packing, or that file would be gone before the
+        // packing begins.
+        if out_place == source_place {
+            return Err("the archive cannot replace a file that is packed".into());
+        }
+        if !fs::symlink_metadata(full).map(|m| m.is_dir()).unwrap_or(false) {
+            continue;
+        }
         if out_place.starts_with(&source_place) {
             return Err("the archive cannot be written inside the folder that is packed".into());
         }
     }
-    let out_name = out_path.to_string_lossy().to_string();
+    // The tools write the new archive beside the old one, so a failure does
+    // not take an archive that is already there away with it.
+    let work_path = archive_temp(&out_path)?;
+    let out_name = work_path.to_string_lossy().to_string();
     // The tools are looked for before an archive that is there is removed,
     // so that a missing tool does not take an old archive away.
     if format == "rar" && !tool_exists("rar") {
@@ -1752,10 +1800,6 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     if format == "zip" && !tool_exists("zip") && !tool_exists("7z") {
         return Err("neither zip nor 7z is installed, the archive cannot be made".into());
     }
-    // An archive that is there already holds the files of the last time,
-    // it is made new.
-    let _ = fs::remove_file(&out_path);
-
     match format {
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
             let flag = match format {
@@ -1832,12 +1876,16 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         _ => unreachable!(),
     }
 
-    if !entry_exists(&out_path) {
+    if !entry_exists(&work_path) {
         return Err(format!("the archive {} was not made", out_path.display()));
     }
+    fs::rename(&work_path, &out_path).map_err(|e| {
+        let _ = fs::remove_file(&work_path);
+        format!("{}: {}", out_path.display(), e)
+    })?;
     Ok(format!(
         "{{\"ok\":true,\"archive\":{},\"files\":{}}}",
-        jstr(&out_name),
+        jstr(&out_path.to_string_lossy()),
         sources.len()
     ))
 }
@@ -1943,10 +1991,23 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
         name = "extracted".to_string();
     }
     let target = dest.join(&name);
+    // An unpacked file does not take the place of a file that is already
+    // there. The user chose the place, the file that is in it is not ours
+    // to replace without a word.
+    if entry_exists(&target) {
+        return Err(format!("{} already exists", target.display()));
+    }
     // The file is written as it comes, not held in memory first: a
-    // compressed file can hold more than the memory of the computer.
-    let part = dest.join(format!(".{}.batik-part", name));
-    let file = fs::File::create(&part).map_err(|e| format!("{}: {}", part.display(), e))?;
+    // compressed file can hold more than the memory of the computer. The
+    // temporary file is opened anew and private, so a link that was put in
+    // its place cannot lead the unpacked data somewhere else.
+    let part = sibling_temp(&target, "extract")?;
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&part)
+        .map_err(|e| format!("{}: {}", part.display(), e))?;
     let output = Command::new(tool)
         .arg("-dc")
         .arg(tool_path(archive))
@@ -2458,53 +2519,74 @@ fn write_config(value: &J) -> Result<(), String> {
     write_config_to(&config_path(), value)
 }
 
-fn write_config_to(path: &Path, value: &J) -> Result<(), String> {
+/// Write a file beside the given one and move it into place only when it
+/// is whole. The temporary file is newly made and private, so it can be
+/// neither an old file that is still there nor a link that leads elsewhere.
+fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
-    let tmp = path.with_extension("json.tmp");
-    let mut file = fs::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    file.write_all(value.render().as_bytes())
-        .map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    file.sync_all().ok();
-    drop(file);
-    // The settings that are there now are kept as a copy before the new
-    // ones replace them, so that one bad write can be undone.
-    if path.exists() {
-        let _ = fs::copy(path, path.with_extension("json.bak"));
+    let tmp = sibling_temp(path, "write")?;
+    let result = (|| -> Result<(), String> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        file.write_all(text.as_bytes())
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        file.sync_all()
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        drop(file);
+        fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    Ok(())
+    result
 }
 
-/// Read the view settings of the folders from the given file.
-fn read_folders_file(path: &Path) -> J {
-    match fs::read_to_string(path) {
-        Ok(text) => json_parse(text.trim()).unwrap_or(J::Obj(Vec::new())),
-        Err(_) => J::Obj(Vec::new()),
+fn write_config_to(path: &Path, value: &J) -> Result<(), String> {
+    // The settings that are there now are kept as a copy before the new
+    // ones replace them, so that one bad write can be undone. A file that
+    // cannot be read is not copied over the last good copy.
+    let readable = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| json_parse(&text))
+        .is_some();
+    if readable {
+        let backup = path.with_extension("json.bak");
+        if fs::copy(path, &backup).is_ok() {
+            let _ = fs::set_permissions(&backup, fs::Permissions::from_mode(0o600));
+        }
     }
+    write_private_file(path, &value.render())
+}
+
+/// Read the view settings of the folders from the given file. A file that
+/// is not there yet holds no settings. A file that is there but cannot be
+/// parsed is an error: it is not taken for an empty one, or writing the
+/// empty settings back would drop every setting of the user.
+fn read_folders_file(path: &Path) -> Result<J, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
+        Err(e) => return Err(format!("{}: {}", path.display(), e)),
+    };
+    json_parse(text.trim()).ok_or_else(|| format!("{} cannot be read", path.display()))
 }
 
 /// Write the view settings of the folders to the given file. The old file
 /// is kept until the new one is complete.
 fn write_folders_file(path: &Path, text: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let mut file = fs::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    file.write_all(text.as_bytes())
-        .map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    file.sync_all().ok();
-    drop(file);
-    fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    Ok(())
+    write_private_file(path, text)
 }
 
 /// The view settings of the folders, as they are stored in the file of the
 /// folders.
 fn cmd_folders_get() -> Result<String, String> {
-    let value = read_folders_file(&folders_path());
+    let value = read_folders_file(&folders_path())?;
     Ok(format!(
         "{{\"ok\":true,\"folders\":{}}}",
         value.render()
@@ -3461,8 +3543,9 @@ fn cmd_clipboard_image(path: &str) -> Result<String, String> {
     }
     let mime = image_mime_for(&file).ok_or("the file does not hold a picture")?;
     // The picture itself is handed over through the pipe: wl-copy takes a
-    // file that is named on the command line for the text to copy.
-    let data = fs::read(&file).map_err(|_| "the file could not be read".to_string())?;
+    // file that is named on the command line for the text to copy. It is
+    // streamed, not held in memory, so a very large picture cannot take the
+    // memory of the computer.
     let tools = clipboard_tools(
         vec!["wl-copy", "--type", mime],
         vec!["xclip", "-selection", "clipboard", "-t", mime],
@@ -3486,7 +3569,14 @@ fn cmd_clipboard_image(path: &str) -> Result<String, String> {
                     continue;
                 }
             };
-            if stdin.write_all(&data).is_err() {
+            let copied = fs::File::open(&file)
+                .map_err(|_| "the file could not be read".to_string())
+                .and_then(|mut source| {
+                    std::io::copy(&mut source, &mut stdin)
+                        .map(|_| ())
+                        .map_err(|_| "the file could not be read".to_string())
+                });
+            if copied.is_err() {
                 // The tool did not take the picture: it is given up, and
                 // the next tool of the list is tried.
                 let _ = child.kill();
@@ -3620,8 +3710,14 @@ fn split_paths(text: &str) -> Vec<String> {
 /// The names that are written to the helper while it runs. A long list of
 /// files does not fit in a command line, the pipe holds it.
 fn paths_from_stdin() -> Vec<String> {
+    // The words that come through the pipe are read up to a limit, so that
+    // a pipe that never ends cannot take the memory of the computer.
     let mut text = String::new();
-    if std::io::stdin().read_to_string(&mut text).is_err() {
+    if std::io::stdin()
+        .take(16 * 1024 * 1024)
+        .read_to_string(&mut text)
+        .is_err()
+    {
         return Vec::new();
     }
     split_paths(&text)
@@ -3889,7 +3985,11 @@ fn cmd_icon_themes() -> Result<String, String> {
 // --------------------------------------------------------------------- main
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    // Arguments that are not valid UTF-8 (a file name can be any bytes)
+    // must not stop the helper before it says anything.
+    let args: Vec<String> = env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     if args.len() < 2 {
         say("{\"ok\":false,\"error\":\"no command given\"}");
         std::process::exit(2);
@@ -4400,13 +4500,16 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("folders.json");
         // A file that is not there yet holds no settings.
-        assert_eq!(read_folders_file(&file).render(), "{}");
+        assert_eq!(read_folders_file(&file).unwrap().render(), "{}");
         // The settings of the folders are written to it and read back.
         write_folders_file(&file, "{\"/home/linux\":{\"viewMode\":\"list\"}}").unwrap();
-        let value = read_folders_file(&file);
+        let value = read_folders_file(&file).unwrap();
         assert!(value.render().contains("/home/linux"));
         // Nothing is written beside it.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        // A file that is there but cut short is not taken for an empty one.
+        fs::write(&file, "{\"/home/linux\":{\"view").unwrap();
+        assert!(read_folders_file(&file).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4430,6 +4533,30 @@ mod tests {
         fs::remove_file(&file).unwrap();
         let value = read_config_from(&file);
         assert!(value.render().contains("\"fontSize\":15"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_are_private_and_a_broken_file_keeps_the_backup() {
+        let dir = std::env::temp_dir().join("batik-settings-private-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let old = json_parse("{\"settings\":{\"fontSize\":15}}").unwrap();
+        let new = json_parse("{\"settings\":{\"fontSize\":16}}").unwrap();
+        write_config_to(&file, &old).unwrap();
+        write_config_to(&file, &new).unwrap();
+        let backup = file.with_extension("json.bak");
+        for path in [&file, &backup] {
+            let mode = fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{} is not private", path.display());
+        }
+        // A file that cannot be read is not copied over the last good copy.
+        fs::write(&file, "{\"settings\":{\"font").unwrap();
+        let third = json_parse("{\"settings\":{\"fontSize\":17}}").unwrap();
+        write_config_to(&file, &third).unwrap();
+        assert!(read_config_from(&backup).render().contains("\"fontSize\":15"));
+        assert!(read_config_from(&file).render().contains("\"fontSize\":17"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4625,6 +4752,54 @@ mod tests {
         let paths = vec![source.to_string_lossy().to_string()];
         let result = cmd_compress(&paths, "tar.gz", &archive.to_string_lossy());
         assert!(result.is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_archive_may_not_replace_a_file_that_it_packs() {
+        let root = env::temp_dir().join(format!("batik-selfpack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("keep.txt");
+        fs::write(&file, "important").unwrap();
+        let paths = vec![file.to_string_lossy().to_string()];
+        let result = cmd_compress(&paths, "tar.gz", &file.to_string_lossy());
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "important");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_dangling_link_can_be_renamed_but_not_replaced() {
+        let root = env::temp_dir().join(format!("batik-rename-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("source");
+        let moved = root.join("moved");
+        std::os::unix::fs::symlink(root.join("missing"), &source).unwrap();
+        cmd_rename(&source.to_string_lossy(), &moved.to_string_lossy()).unwrap();
+        assert!(fs::symlink_metadata(&moved).unwrap().file_type().is_symlink());
+        let file = root.join("file.txt");
+        fs::write(&file, "keep").unwrap();
+        let result = cmd_rename(&file.to_string_lossy(), &moved.to_string_lossy());
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_unpacked_file_does_not_replace_one_that_is_there() {
+        let root = env::temp_dir().join(format!("batik-extract-existing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let target = dest.join("keep.txt");
+        fs::write(&target, "keep").unwrap();
+        let archive = root.join("keep.txt.gz");
+        fs::write(&archive, "not a real archive").unwrap();
+        let result = extract_one_file(&archive, "gz", &dest);
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
         let _ = fs::remove_dir_all(root);
     }
 

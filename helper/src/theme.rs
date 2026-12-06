@@ -481,7 +481,15 @@ fn find_icon_in(dir: &Path, index: &Ini, name: &str) -> Option<PathBuf> {
             .unwrap_or(REFERENCE_SIZE);
         for extension in extensions.split(',') {
             let extension = extension.trim();
-            if extension.is_empty() {
+            // The ending comes from the file of the theme, which may be any
+            // file below the icon folders of the user. It may only be the
+            // ending of a name, never a way that leads somewhere else.
+            if extension.is_empty()
+                || extension.len() > 8
+                || !extension
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric())
+            {
                 continue;
             }
             let candidate = dir.join(entry).join(format!("{}.{}", name, extension));

@@ -12,6 +12,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::jstr;
@@ -1363,6 +1364,29 @@ fn real_path(file: &Path) -> PathBuf {
     fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
 }
 
+/// The most text the editor takes. A bigger file is not opened: marking
+/// its words would need many times the memory of the file itself.
+const TEXT_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Read a text file that the editor can hold. A file that is not a plain
+/// file (a pipe that never ends, a device) is refused as well, reading it
+/// could wait for ever.
+fn read_text_file(file: &Path) -> Result<String, String> {
+    let meta = fs::metadata(file)
+        .map_err(|e| format!("could not read {}: {}", file.display(), e))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a text file", file.display()));
+    }
+    if meta.len() > TEXT_LIMIT {
+        return Err(format!(
+            "{} is too big for the editor ({} MB at most)",
+            file.display(),
+            TEXT_LIMIT / (1024 * 1024)
+        ));
+    }
+    fs::read_to_string(file).map_err(|e| format!("could not read {}: {}", file.display(), e))
+}
+
 /// Read a text file and tell what is in it.
 pub fn cmd_text_read(path: &str) -> Result<String, String> {
     let file = Path::new(path);
@@ -1371,8 +1395,7 @@ pub fn cmd_text_read(path: &str) -> Result<String, String> {
     if let Some(target) = crate::broken_link_target(file) {
         return Err(format!("{} is a broken link to {}", file.display(), target));
     }
-    let content = fs::read_to_string(file)
-        .map_err(|e| format!("could not read {}: {}", path, e))?;
+    let content = read_text_file(file)?;
     let lang = lang_of(&real);
     let (lines, states) = tokenize_all(lang, &content);
     Ok(format!(
@@ -1592,9 +1615,10 @@ pub fn format(lang: &Lang, content: &str) -> String {
 
 /// Lay a file out again and write it back.
 pub fn cmd_text_format(path: &str, lang_name: &str) -> Result<String, String> {
-    let file = Path::new(path);
-    let content = fs::read_to_string(file)
-        .map_err(|e| format!("could not read {}: {}", path, e))?;
+    // The file that is written is the one a link points at, the link itself
+    // stays where it is.
+    let file = &real_path(Path::new(path));
+    let content = read_text_file(file)?;
     let lang = match lang_for_name(lang_name) {
         Some(l) => l,
         None => lang_of(file),
@@ -1602,17 +1626,30 @@ pub fn cmd_text_format(path: &str, lang_name: &str) -> Result<String, String> {
     let text = format(lang, &content);
     // The file is written beside itself and put in its place only once it
     // is whole: a program that is stopped in the middle of the writing must
-    // not leave the file of the user cut in two.
-    let temporary = PathBuf::from(format!("{}.batik-format-{}", path, std::process::id()));
+    // not leave the file of the user cut in two. The temporary file is made
+    // anew, so a link that is already there cannot lead the text somewhere
+    // else, and it takes the rights of the file it replaces.
+    let rights = fs::metadata(file).ok().map(|meta| meta.permissions());
+    let temporary = crate::sibling_temp(file, "format")?;
     let written = (|| -> Result<(), String> {
-        let mut handle = fs::File::create(&temporary)
+        let mut handle = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
             .map_err(|e| format!("could not write {}: {}", path, e))?;
         handle
             .write_all(text.as_bytes())
             .map_err(|e| format!("could not write {}: {}", path, e))?;
         handle
             .sync_all()
-            .map_err(|e| format!("could not write {}: {}", path, e))
+            .map_err(|e| format!("could not write {}: {}", path, e))?;
+        drop(handle);
+        if let Some(rights) = rights {
+            fs::set_permissions(&temporary, rights)
+                .map_err(|e| format!("could not write {}: {}", path, e))?;
+        }
+        Ok(())
     })();
     if let Err(message) = written {
         let _ = fs::remove_file(&temporary);
@@ -1739,6 +1776,30 @@ mod tests {
         let word = first_word("مرحبا world");
         assert_eq!(word, "مرحبا");
         assert_eq!(first_word("переменная = 1"), "переменная");
+    }
+
+    #[test]
+    fn a_formatted_file_keeps_its_rights_and_nothing_is_left_beside_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("batik-format-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        fs::write(&file, "hello").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        cmd_text_format(&file.to_string_lossy(), "txt").unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // A link that was put where the old temporary file stood is not
+        // written through.
+        let other = dir.join("other.txt");
+        fs::write(&other, "keep").unwrap();
+        let planted = dir.join(format!("a.txt.batik-format-{}", std::process::id()));
+        std::os::unix::fs::symlink(&other, &planted).unwrap();
+        fs::write(&file, "hello again").unwrap();
+        cmd_text_format(&file.to_string_lossy(), "txt").unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

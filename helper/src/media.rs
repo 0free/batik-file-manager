@@ -808,18 +808,20 @@ fn mkv_walk(b: &[u8], mut pos: usize, end: usize, state: &mut MkvState, depth: u
         };
         pos += len;
         let start = pos;
+        // A header that reaches past the part that is read leaves no room
+        // for its element. Taking the end for its start would underflow
+        // every length below and walk over the memory of the process.
+        if start > end {
+            return;
+        }
         let stop = if unknown {
             end
         } else {
-            let s = start.saturating_add(size as usize);
-            if s > end {
-                // The element is bigger than the part of the file that was
-                // read: it is walked with the part of it that is there.
-                end
-            } else {
-                s
-            }
+            start.saturating_add(size as usize).min(end)
         };
+        if stop < start {
+            return;
+        }
         match id {
             MKV_INFO | MKV_TRACKS | MKV_TRACK_ENTRY | MKV_VIDEO | MKV_SEGMENT => {
                 mkv_walk(b, start, stop, state, depth + 1)
