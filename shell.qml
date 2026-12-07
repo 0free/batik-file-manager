@@ -7,6 +7,8 @@ ShellRoot {
     id: root
     MainWindow {
         id: main
+        // A second Batik never shows a window, it leaves at once.
+        visible: Instance.held
     }
 
     // The photo viewer in a window of its own.

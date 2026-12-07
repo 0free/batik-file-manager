@@ -16,6 +16,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1145,7 +1146,7 @@ fn ensure_not_inside_source(from: &Path, target: &Path) -> Result<(), String> {
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String> {
+pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     let name = target
         .file_name()
@@ -2055,6 +2056,156 @@ fn check_names_can_be_given(names: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Does the archive hold a link? A link can lead out of the place where the
+/// files are unpacked, so an archive with one is not unpacked without a word.
+pub(crate) fn archive_has_links(archive: &Path, kind: &str) -> Result<bool, String> {
+    let argument = match kind {
+        "tar" => "-tvf",
+        "tar.gz" => "-tzvf",
+        "tar.bz2" => "-tjvf",
+        "tar.xz" => "-tJvf",
+        _ => "",
+    };
+    if !argument.is_empty() {
+        let output = Command::new("tar")
+            .arg(argument)
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("tar is not available: {}", e))?;
+        if !output.status.success() {
+            let why = last_line(&String::from_utf8_lossy(&output.stderr));
+            return Err(if why.is_empty() {
+                "tar failed".into()
+            } else {
+                why
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let mode = line.trim_start().as_bytes().first().copied();
+            if mode == Some(b'l') || mode == Some(b'h') {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
+    if tool_exists("7z") {
+        let output = Command::new("7z")
+            .arg("l")
+            .arg("-slt")
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("7z is not available: {}", e))?;
+        if !output.status.success() {
+            let why = last_line(&String::from_utf8_lossy(&output.stderr));
+            return Err(if why.is_empty() {
+                "7z failed".into()
+            } else {
+                why
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let line = line.trim();
+            if let Some(mode) = line.strip_prefix("Mode = ") {
+                if mode.trim_start().starts_with('l') {
+                    return Ok(true);
+                }
+            }
+            for field in ["Symbolic Link =", "Hard Link ="] {
+                if let Some(target) = line.strip_prefix(field) {
+                    if !target.trim().is_empty() {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        return Ok(false);
+    }
+    if kind == "zip" {
+        let output = Command::new("unzip")
+            .arg("-Z")
+            .arg("-l")
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("unzip is not available: {}", e))?;
+        if !output.status.success() {
+            let why = last_line(&String::from_utf8_lossy(&output.stderr));
+            return Err(if why.is_empty() {
+                "unzip failed".into()
+            } else {
+                why
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let bytes = line.trim_start().as_bytes();
+            if bytes.first() == Some(&b'l')
+                && bytes.len() > 10
+                && bytes[10] == b' '
+                && bytes[1..10]
+                    .iter()
+                    .all(|b| matches!(*b, b'r' | b'w' | b'x' | b's' | b't' | b'-'))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Unpack into a private folder beside the destination and put the files in
+/// their place only when none of them would replace a file that is there.
+fn extract_safely(
+    archive: &Path,
+    kind: &str,
+    dest_dir: &Path,
+    names: &[String],
+) -> Result<(), String> {
+    if archive_has_links(archive, kind)? {
+        return Err("the archive holds a link, it is not unpacked".into());
+    }
+    let seed = dest_dir.join(".batik-extract");
+    let staging = sibling_temp(&seed, "dir")?;
+    fs::create_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
+    let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700));
+    let result = (|| -> Result<(), String> {
+        extract_entries(archive, kind, &staging, names)?;
+        let mut entries: Vec<PathBuf> = Vec::new();
+        let read = fs::read_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
+        for entry in read {
+            let entry = entry.map_err(|e| format!("{}: {}", staging.display(), e))?;
+            entries.push(entry.path());
+        }
+        // Nothing is moved when one of the names is already in the place.
+        for entry in &entries {
+            let name = entry.file_name().unwrap_or_default();
+            let target = dest_dir.join(name);
+            if entry_exists(&target) {
+                return Err(format!("{} already exists", target.display()));
+            }
+        }
+        let mut moved: Vec<PathBuf> = Vec::new();
+        for entry in &entries {
+            let name = entry.file_name().unwrap_or_default();
+            let target = dest_dir.join(name);
+            if let Err(error) = fs::rename(entry, &target) {
+                // A failure in the middle puts back what was moved, so that
+                // no half of the archive is left in the place.
+                for done in moved.iter().rev() {
+                    let done_name = done.file_name().unwrap_or_default();
+                    let _ = fs::rename(dest_dir.join(done_name), done);
+                }
+                return Err(format!("{}: {}", target.display(), error));
+            }
+            moved.push(entry.clone());
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
 fn extract_entries(
     archive: &Path,
     kind: &str,
@@ -2086,7 +2237,8 @@ fn extract_entries(
                 .arg(tool_path(archive))
                 .arg("-C")
                 .arg(dest_dir)
-                .arg("--no-same-owner");
+                .arg("--no-same-owner")
+                .arg("--no-same-permissions");
             for name in names {
                 command.arg(name);
             }
@@ -2138,7 +2290,7 @@ fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
         }
     }
 
-    extract_entries(&archive, kind, &dest_dir, &[])?;
+    extract_safely(&archive, kind, &dest_dir, &[])?;
 
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
@@ -2257,7 +2409,7 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
             ));
         }
     }
-    if let Err(message) = extract_entries(&archive, kind, &dest, names) {
+    if let Err(message) = extract_safely(&archive, kind, &dest, names) {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
@@ -2581,6 +2733,56 @@ fn read_folders_file(path: &Path) -> Result<J, String> {
 /// is kept until the new one is complete.
 fn write_folders_file(path: &Path, text: &str) -> Result<(), String> {
     write_private_file(path, text)
+}
+
+// The lock of the one instance. The standard library has no file lock, so
+// the call of the system is used directly. LOCK_EX | LOCK_NB.
+extern "C" {
+    fn flock(fd: i32, operation: i32) -> i32;
+}
+
+/// Hold the lock of the one running instance. The first instance keeps the
+/// answer and lives on until its input is closed; a second one is told that
+/// the place is taken and leaves.
+fn cmd_instance_lock(path: &str) -> Result<String, String> {
+    let path = PathBuf::from(path);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| format!("{}: {}", path.display(), e))?;
+    let locked = unsafe { flock(file.as_raw_fd(), 2 | 4) };
+    if locked != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            return Ok("{\"ok\":true,\"locked\":false}".into());
+        }
+        return Err(format!("{}: {}", path.display(), error));
+    }
+    // The answer is written before the wait, the interface needs it to show
+    // the window. The lock is held as long as this process lives; the input
+    // is closed when the app leaves.
+    {
+        let mut out = std::io::stdout();
+        let _ = out.write_all(b"{\"ok\":true,\"locked\":true}\n");
+        let _ = out.flush();
+    }
+    let mut input = std::io::stdin();
+    let mut byte = [0u8; 1];
+    loop {
+        match input.read(&mut byte) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    std::process::exit(0);
 }
 
 /// The view settings of the folders, as they are stored in the file of the
@@ -4189,6 +4391,13 @@ fn main() {
             }
             _ => Err("config requires get|set".into()),
         },
+        "instance-lock" => {
+            if rest.is_empty() {
+                Err("instance-lock requires a path".into())
+            } else {
+                cmd_instance_lock(&rest[0])
+            }
+        }
         "folders" => match rest.first().map(|s| s.as_str()) {
             Some("get") => cmd_folders_get(),
             Some("set") => {
@@ -4733,12 +4942,63 @@ mod tests {
         let archive = root.join("out.tar.gz");
         let paths = vec![source.to_string_lossy().to_string()];
         cmd_compress(&paths, "tar.gz", &archive.to_string_lossy()).unwrap();
+        // The folder that was packed is still there: unpacking beside the
+        // archive would replace it. It is taken away first.
+        fs::remove_dir_all(&source).unwrap();
         // "Extract here" puts the files beside the archive.
         cmd_extract_here(&archive.to_string_lossy()).unwrap();
         assert_eq!(
             fs::read_to_string(root.join("source").join("a.txt")).unwrap(),
             "hello"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_archive_does_not_replace_files_that_are_there() {
+        let root = env::temp_dir().join(format!("batik-no-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("a.txt"), "from archive").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[source.to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("keep.txt"), "keep").unwrap();
+        let result = cmd_extract_here(&archive.to_string_lossy());
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(source.join("keep.txt")).unwrap(), "keep");
+        assert!(!source.join("a.txt").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_archive_with_a_link_is_not_unpacked() {
+        let root = env::temp_dir().join(format!("batik-link-archive-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", source.join("link")).unwrap();
+        let archive = root.join("links.tar");
+        let status = Command::new("tar")
+            .arg("-cf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&source)
+            .arg("link")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let dest = root.join("dest");
+        let result = cmd_extract_to(&archive.to_string_lossy(), &dest.to_string_lossy());
+        assert!(result.is_err());
+        assert!(!dest.join("link").exists());
         let _ = fs::remove_dir_all(root);
     }
 

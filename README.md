@@ -156,8 +156,10 @@ binary.
   that is in it.
 * **Progress bar** – while files are copied, moved or deleted, and while
   archives are packed or unpacked, a bar above the status bar shows how far
-  the work has come. The bar is as high as the words that stand in it, so
-  that a big font is not cut off.
+  the work has come. The work can be stopped at the cross on the bar; the
+  file that is being written is ended and what is already done stays done.
+  The bar is as high as the words that stand in it, so that a big font is not
+  cut off.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
   used instead of one of the nine colours, and the icon theme of the desktop
@@ -202,7 +204,9 @@ binary.
   *Extract to* of the menu only stand there for a file that is an archive; a
   file that cannot be unpacked does not offer them. *Extract to a new folder*
   makes a folder beside the archive that has the name of the archive and puts
-  the files of the archive into it. Beside the zips, the tars and the 7z
+  the files of the archive into it. Files that are already in the place are
+  not replaced, and an archive that holds symbolic or hard links is refused.
+  Beside the zips, the tars and the 7z
   archives, the rar archives are read as well. A rar archive can be made too,
   when the `rar` program is installed; the other formats are made with the
   tools the system already has.

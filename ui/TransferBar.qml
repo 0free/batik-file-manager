@@ -49,6 +49,40 @@ Rectangle {
             color: Theme.textDim
             font.pixelSize: Theme.fontSizeSmall
         }
+
+        // The work can be stopped. The file that is being written is
+        // ended; what is already done stays done.
+        Rectangle {
+            id: cancelButton
+
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: Math.max(24, cancelText.implicitWidth + Theme.spacing)
+            implicitHeight: Math.max(24, cancelText.implicitHeight + Theme.spacingSmall)
+            radius: Theme.radiusSmall
+            color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.t("common.cancel")
+            Accessible.onPressAction: Helper.cancelTransfers()
+
+            Text {
+                id: cancelText
+
+                anchors.centerIn: parent
+                text: "×"
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSizeSmall
+            }
+
+            MouseArea {
+                id: cancelMouse
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Helper.cancelTransfers()
+            }
+        }
     }
 
     // The line that grows with the work.

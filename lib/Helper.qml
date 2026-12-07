@@ -70,6 +70,7 @@ QtObject {
     // and the listing never waits for them.
     property var transferQueue: []
     property bool transferBusy: false
+    property bool transferCanceled: false
     property var transferCallback: null
     // A command that says by itself what went wrong does not let the
     // helper tell it, so that only one word is shown.
@@ -100,6 +101,19 @@ QtObject {
             }
         }
         onExited: (exitCode, exitStatus) => helper.finishTransfer(exitCode)
+    }
+
+    // A transfer that does not end when it is asked is killed after a short
+    // while. The work may take as long as it needs, but a cancel must not
+    // leave a process of the helper behind.
+    property Timer transferKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.transferProc.running)
+                helper.transferProc.signal(9);
+        }
     }
 
     // The pictures of the files. They are made one after the other, but they
@@ -391,6 +405,33 @@ QtObject {
         });
         if (!busy)
             pump();
+    }
+
+    // Stop the work that is on its way and the work that waits behind it.
+    // Every command still gets its answer, so that the caller that counts
+    // the files can finish its own count instead of waiting for ever.
+    function cancelTransfers() {
+        if (!transferBusy && transferQueue.length === 0)
+            return;
+        transferCanceled = true;
+        var pending = transferQueue;
+        transferQueue = [];
+        for (var i = 0; i < pending.length; i++) {
+            var job = pending[i];
+            if (job.cb) {
+                try {
+                    job.cb({ "ok": false, "error": "the work was canceled", "canceled": true });
+                } catch (e) {
+                    console.warn("canceled transfer callback threw:", e);
+                }
+            }
+        }
+        if (transferProc.running) {
+            transferProc.running = false;
+            transferKillWatchdog.restart();
+        } else {
+            finishTransfer(-1);
+        }
     }
 
     // A command that may take as long as the work needs: a copy, a move, a
@@ -695,12 +736,17 @@ QtObject {
 
     // The copy, move, deletion or archive work is done.
     function finishTransfer(exitCode) {
+        transferKillWatchdog.stop();
         transferInput = "";
         if (!transferBusy)
             return;
+        var canceled = transferCanceled;
+        transferCanceled = false;
         var text = _transferOut.join("").trim();
         var parsed = null;
-        if (text.length > 0) {
+        if (canceled) {
+            parsed = { "ok": false, "error": "the work was canceled", "canceled": true };
+        } else if (text.length > 0) {
             try {
                 parsed = answerObject(text);
             } catch (e) {

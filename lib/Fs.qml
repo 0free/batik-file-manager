@@ -1305,6 +1305,7 @@ QtObject {
         var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
+        var canceled = false;
         var lastError = "";
         progressOperation = I18n.t("progress.trashing");
         progressCurrent = 0;
@@ -1317,7 +1318,9 @@ QtObject {
             Helper.execLong(["trash", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
-                if (res && !res.ok) {
+                if (res && res.canceled) {
+                    canceled = true;
+                } else if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotTrash");
                 } else if (res && res.ok) {
@@ -1327,7 +1330,10 @@ QtObject {
                 }
                 if (done === paths.length) {
                     progressActive = false;
-                    if (failed > 0)
+                    if (canceled) {
+                        // The user stopped the work, the files that are
+                        // still there stay as they are.
+                    } else if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
@@ -1351,6 +1357,7 @@ QtObject {
         var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
+        var canceled = false;
         var lastError = "";
         progressOperation = I18n.t("progress.deleting");
         progressCurrent = 0;
@@ -1363,7 +1370,9 @@ QtObject {
             Helper.execLong(["delete", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
-                if (res && !res.ok) {
+                if (res && res.canceled) {
+                    canceled = true;
+                } else if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotDelete");
                 } else if (res && res.ok) {
@@ -1373,7 +1382,9 @@ QtObject {
                 }
                 if (done === paths.length) {
                     progressActive = false;
-                    if (failed > 0)
+                    if (canceled) {
+                        // The user stopped the work.
+                    } else if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
@@ -1401,6 +1412,7 @@ QtObject {
         var row = visibleRowOfAny(paths);
         var done = 0;
         var failed = 0;
+        var canceled = false;
         var lastError = "";
         progressOperation = I18n.t("progress.moving");
         progressCurrent = 0;
@@ -1413,7 +1425,9 @@ QtObject {
             Helper.execLong(["move", item, destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
-                if (res && !res.ok) {
+                if (res && res.canceled) {
+                    canceled = true;
+                } else if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotMove");
                 } else if (res && res.ok) {
@@ -1429,7 +1443,10 @@ QtObject {
                 }
                 if (done === paths.length) {
                     progressActive = false;
-                    if (failed > 0)
+                    if (canceled) {
+                        // The user stopped the work, the files that were
+                        // moved already stay where they are.
+                    } else if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(I18n.t("op.moved", destination));
@@ -1459,6 +1476,7 @@ QtObject {
             return;
         var done = 0;
         var failed = 0;
+        var canceled = false;
         var lastError = "";
         progressOperation = I18n.t("progress.copying");
         progressCurrent = 0;
@@ -1468,13 +1486,17 @@ QtObject {
             Helper.execLong(["copy", paths[i], destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
-                if (res && !res.ok) {
+                if (res && res.canceled) {
+                    canceled = true;
+                } else if (res && !res.ok) {
                     failed = failed + 1;
                     lastError = res && res.error ? res.error : I18n.t("op.cannotCopy");
                 }
                 if (done === paths.length) {
                     progressActive = false;
-                    if (failed > 0)
+                    if (canceled) {
+                        // The user stopped the work.
+                    } else if (failed > 0)
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(I18n.t("op.copied", destination));

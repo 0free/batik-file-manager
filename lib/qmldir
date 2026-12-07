@@ -1,5 +1,6 @@
 module BatikLib
 singleton Theme 1.0 Theme.qml
+singleton Instance 1.0 Instance.qml
 singleton Config 1.0 Config.qml
 singleton Helper 1.0 Helper.qml
 singleton Fs 1.0 Fs.qml

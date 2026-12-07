@@ -106,19 +106,92 @@ pub fn status_json() -> String {
 /// program that also brings the packages of the system). The file is big,
 /// so the interface runs this command in a process of its own.
 pub fn download(dest: &str) -> Result<String, String> {
-    let result = Command::new("curl")
-        .args(["-fL", "--retry", "2", "-o", dest])
-        .arg(DOWNLOAD_URL)
-        .output()
-        .map_err(|e| format!("curl error: {}", e))?;
-    if !result.status.success() || !fs::metadata(dest).is_ok() {
-        let why = crate::last_line(&String::from_utf8_lossy(&result.stderr));
-        return Err(if why.is_empty() {
-            "the download did not come through".to_string()
-        } else {
-            why
-        });
-    }
+    let destination = PathBuf::from(dest);
+    let parent = destination.parent().unwrap_or_else(|| std::path::Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    let temp = crate::sibling_temp(&destination, "download")?;
+    let md5_temp = crate::sibling_temp(&destination.with_extension("md5"), "download")?;
+    let result = (|| -> Result<(), String> {
+        let fetched = Command::new("curl")
+            .args([
+                "-fL",
+                "--retry",
+                "2",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "-o",
+            ])
+            .arg(&temp)
+            .arg(DOWNLOAD_URL)
+            .output()
+            .map_err(|e| format!("curl error: {}", e))?;
+        if !fetched.status.success() || fs::metadata(&temp).is_err() {
+            let why = crate::last_line(&String::from_utf8_lossy(&fetched.stderr));
+            return Err(if why.is_empty() {
+                "the download did not come through".to_string()
+            } else {
+                why
+            });
+        }
+        // The address of the build is HTTPS, but the file that comes over it
+        // must still be the one that was published. The site gives an MD5
+        // for its builds; it is fetched over the same connection and the
+        // downloaded file is checked against it before it is kept.
+        let md5_url = format!("{}.md5", DOWNLOAD_URL);
+        let sums = Command::new("curl")
+            .args([
+                "-fL",
+                "--retry",
+                "2",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "-o",
+            ])
+            .arg(&md5_temp)
+            .arg(&md5_url)
+            .output()
+            .map_err(|e| format!("curl error: {}", e))?;
+        if !sums.status.success() {
+            let why = crate::last_line(&String::from_utf8_lossy(&sums.stderr));
+            return Err(if why.is_empty() {
+                "the checksum of the build did not come through".to_string()
+            } else {
+                why
+            });
+        }
+        let expected = fs::read_to_string(&md5_temp)
+            .map_err(|e| format!("{}: {}", md5_temp.display(), e))?
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if expected.len() != 32 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the published checksum of the build cannot be read".into());
+        }
+        let checked = Command::new("md5sum")
+            .arg(&temp)
+            .output()
+            .map_err(|e| format!("md5sum error: {}", e))?;
+        if !checked.status.success() {
+            return Err("the checksum of the build cannot be made".into());
+        }
+        let actual = String::from_utf8_lossy(&checked.stdout)
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if actual != expected {
+            return Err("the downloaded build does not have the published checksum".into());
+        }
+        fs::rename(&temp, &destination).map_err(|e| format!("{}: {}", destination.display(), e))
+    })();
+    let _ = fs::remove_file(&temp);
+    let _ = fs::remove_file(&md5_temp);
+    result?;
     Ok(format!("{{\"ok\":true,\"path\":{}}}", crate::jstr(dest)))
 }
 
@@ -135,8 +208,18 @@ pub fn install(tarball: &str) -> Result<String, String> {
     let incoming = room.join("incoming");
     let _ = fs::remove_dir_all(&incoming);
     fs::create_dir_all(&incoming).map_err(|e| format!("{}: {}", incoming.display(), e))?;
+    if crate::archive_has_links(&archive, "tar.xz")? {
+        let _ = fs::remove_dir_all(&incoming);
+        return Err("the downloaded build holds a link, it is not unpacked".into());
+    }
     let unpack = Command::new("tar")
-        .args(["-xJf", tarball, "-C"])
+        .args([
+            "-xJf",
+            tarball,
+            "--no-same-owner",
+            "--no-same-permissions",
+            "-C",
+        ])
         .arg(&incoming)
         .output()
         .map_err(|e| format!("tar error: {}", e))?;
@@ -197,13 +280,12 @@ fn walk_for_tools_at(dir: &PathBuf, out: &mut Vec<PathBuf>, depth: usize) {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            let is_dir = entry
-                .file_type()
-                .map(|kind| kind.is_dir())
-                .unwrap_or(false);
+            let kind = entry.file_type();
+            let is_dir = kind.as_ref().map(|kind| kind.is_dir()).unwrap_or(false);
+            let is_file = kind.as_ref().map(|kind| kind.is_file()).unwrap_or(false);
             if is_dir {
                 walk_for_tools_at(&path, out, depth + 1);
-            } else {
+            } else if is_file {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if name == "ffmpeg" || name == "ffprobe" {
                     out.push(path);
