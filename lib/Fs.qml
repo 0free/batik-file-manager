@@ -1229,6 +1229,9 @@ QtObject {
             Helper.exec(["mkdir", target], function (res) {
                 if (res && res.ok) {
                     notice(I18n.t("op.folderCreated", value));
+                    // The folder that was made is picked out, so that it can
+                    // be renamed or filled without looking for it first.
+                    selectAfterLoad = target;
                     refresh();
                     treeChanged();
                     return;
