@@ -1242,10 +1242,52 @@ fn install_staged(
     Ok(backup)
 }
 
+/// Put the contents of a folder into a folder that is already there. Files
+/// with the same name are replaced one by one; the files that only the
+/// destination holds stay.
+fn merge_directory(from: &Path, target: &Path) -> Result<(), String> {
+    let entries = fs::read_dir(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+    for item in entries {
+        let item = item.map_err(|e| format!("{}: {}", from.display(), e))?;
+        let src = item.path();
+        let dst = target.join(item.file_name());
+        let src_is_dir = fs::symlink_metadata(&src)
+            .map(|m| m.is_dir())
+            .unwrap_or(false);
+        let dst_is_dir = fs::symlink_metadata(&dst)
+            .map(|m| m.is_dir())
+            .unwrap_or(false);
+        if src_is_dir && dst_is_dir {
+            merge_directory(&src, &dst)?;
+            continue;
+        }
+        let backup = copy_to_target(&src, &dst, true)?;
+        if let Some(backup) = backup {
+            // The file is in its place. A backup that cannot be removed is
+            // a leftover only, it must not stop the merge.
+            let _ = remove_entry(&backup);
+        }
+    }
+    Ok(())
+}
+
 fn copy_to_target(from: &Path, target: &Path, overwrite: bool) -> Result<Option<PathBuf>, String> {
     ensure_not_inside_source(from, target)?;
     if entry_exists(target) && !overwrite {
         return Err(format!("{} already exists", target.display()));
+    }
+    // Two real folders with the same name are merged, not replaced as a
+    // whole. A link that points at a folder is not a folder here: it is
+    // replaced as before, so that it cannot lead the merge elsewhere.
+    let from_is_dir = fs::symlink_metadata(from)
+        .map(|m| m.is_dir())
+        .unwrap_or(false);
+    let target_is_dir = fs::symlink_metadata(target)
+        .map(|m| m.is_dir())
+        .unwrap_or(false);
+    if entry_exists(target) && overwrite && from_is_dir && target_is_dir {
+        merge_directory(from, target)?;
+        return Ok(None);
     }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
@@ -5173,6 +5215,107 @@ mod tests {
         let result = extract_one_file(&archive, "gz", &dest);
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn copying_a_folder_into_the_same_name_merges_the_contents() {
+        let root = env::temp_dir().join(format!("batik-merge-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("source").join("shared");
+        let dest = root.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(dest.join("shared")).unwrap();
+        fs::write(src.join("same.txt"), "new").unwrap();
+        fs::write(src.join("only-source.txt"), "new").unwrap();
+        fs::write(dest.join("shared").join("same.txt"), "old").unwrap();
+        fs::write(dest.join("shared").join("only-dest.txt"), "keep").unwrap();
+        cmd_copy(
+            &src.to_string_lossy(),
+            &dest.to_string_lossy(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("same.txt")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("only-source.txt")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("only-dest.txt")).unwrap(),
+            "keep"
+        );
+        assert!(src.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn moving_a_folder_into_the_same_name_merges_and_removes_the_source() {
+        let root = env::temp_dir().join(format!("batik-merge-move-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("source").join("shared");
+        let dest = root.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(dest.join("shared")).unwrap();
+        fs::write(src.join("same.txt"), "moved").unwrap();
+        fs::write(dest.join("shared").join("same.txt"), "old").unwrap();
+        fs::write(dest.join("shared").join("only-dest.txt"), "keep").unwrap();
+        cmd_move(
+            &src.to_string_lossy(),
+            &dest.to_string_lossy(),
+            true,
+        )
+        .unwrap();
+        assert!(!src.exists());
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("same.txt")).unwrap(),
+            "moved"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("only-dest.txt")).unwrap(),
+            "keep"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_link_to_a_folder_is_replaced_and_not_merged_through() {
+        let root = env::temp_dir().join(format!("batik-merge-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("source").join("shared");
+        let dest = root.join("dest");
+        let outside = root.join("outside");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(src.join("new.txt"), "new").unwrap();
+        fs::write(outside.join("keep.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(&outside, dest.join("shared")).unwrap();
+        cmd_copy(
+            &src.to_string_lossy(),
+            &dest.to_string_lossy(),
+            true,
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(dest.join("shared"))
+            .unwrap()
+            .is_dir());
+        assert!(!fs::symlink_metadata(dest.join("shared"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(
+            fs::read_to_string(dest.join("shared").join("new.txt")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join("keep.txt")).unwrap(),
+            "keep"
+        );
+        assert!(!outside.join("new.txt").exists());
         let _ = fs::remove_dir_all(root);
     }
 
