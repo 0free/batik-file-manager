@@ -222,6 +222,11 @@ Item {
     // The cache of the thumbnails may grow without end. The oldest pictures
     // are removed when the cache is bigger than this.
     readonly property int thumbnailCacheLimit: 512 * 1024 * 1024
+    // The map of the thumbnail paths is small, but a long walk through many
+    // folders would still keep every path in memory. The oldest ones are
+    // dropped; a picture that is needed again is simply asked for again.
+    readonly property int thumbnailMemoryLimit: 2000
+    readonly property int thumbnailFailedMemoryLimit: 500
 
     Component.onCompleted: {
         thumbnailCache = {};
@@ -274,6 +279,18 @@ Item {
         return (hash >>> 0).toString(16);
     }
 
+    // The maps of the thumbnails keep the oldest entries out. The keys are
+    // in the order they were added, which is close enough to the order they
+    // were last wanted in for a picture that can be made again.
+    function trimThumbnailMap(map, limit) {
+        var keys = Object.keys(map);
+        if (keys.length <= limit)
+            return;
+        var drop = keys.length - limit;
+        for (var i = 0; i < drop; i++)
+            delete map[keys[i]];
+    }
+
     function thumbnailKey(entry) {
         return entry.path + "\u001f" + entry.size + "\u001f" + entry.mtime
             + "\u001f" + Config.thumbnailSize;
@@ -317,12 +334,14 @@ Item {
             delete thumbnailPending[key];
             if (res && res.ok && res.thumb) {
                 thumbnailCache[key] = res.thumb;
-                thumbnailVersion++;
                 delete thumbnailFailed[key];
+                trimThumbnailMap(thumbnailCache, thumbnailMemoryLimit);
+                thumbnailVersion++;
             } else if (res && res.error !== "cancelled") {
                 // A picture that was dropped is not a failure, it is asked
                 // for again the next time.
                 thumbnailFailed[key] = Date.now();
+                trimThumbnailMap(thumbnailFailed, thumbnailFailedMemoryLimit);
             }
             // A place is free now, the pictures that waited may be made.
             mode.pumpThumbnails();
@@ -599,7 +618,10 @@ Item {
                         asynchronous: true
                         smooth: true
                         mipmap: true
-                        cache: true
+                        // A grid can walk through thousands of pictures. Qt's
+                        // picture cache would keep them after their tile is
+                        // gone; every other viewer already turns it off.
+                        cache: false
                         onStatusChanged: {
                             if (status === Image.Error)
                                 tile.imageLoadFailed = true;
