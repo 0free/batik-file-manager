@@ -1174,17 +1174,21 @@ pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String
 /// A place beside the archive that keeps the ending of the archive. The
 /// tools of the archives know the format from that ending, and the finished
 /// archive is moved over the place the user chose.
-fn archive_temp(target: &Path) -> Result<PathBuf, String> {
+fn archive_temp(target: &Path, format: &str) -> Result<PathBuf, String> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    let name = target
-        .file_name()
-        .ok_or_else(|| format!("{} has no file name", target.display()))?
-        .to_string_lossy();
-    let suffix = [".tar.gz", ".tar.bz2", ".tar.xz", ".zip", ".7z", ".rar", ".tar"]
-        .iter()
-        .find(|ending| name.ends_with(**ending))
-        .copied()
-        .unwrap_or("");
+    // The ending follows the chosen format, not the name the user typed.
+    // The tools add their own ending to a name that has none, and then the
+    // finished archive would not be at the place this work expects.
+    let suffix = match format {
+        "tar" => ".tar",
+        "tar.gz" => ".tar.gz",
+        "tar.bz2" => ".tar.bz2",
+        "tar.xz" => ".tar.xz",
+        "zip" => ".zip",
+        "7z" => ".7z",
+        "rar" => ".rar",
+        _ => "",
+    };
     for _ in 0..100 {
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let candidate = parent.join(format!(
@@ -1751,6 +1755,10 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     }
     // The files that are packed, with the name they have in the archive.
     let mut sources: Vec<(PathBuf, PathBuf, String)> = Vec::new();
+    // Two files from different folders can have the same name. An archive
+    // holds only one of them under that name, and unpacking would write
+    // both to the same place, so the second one would be lost.
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
     for path in paths {
         let full = PathBuf::from(path);
         if !entry_exists(&full) {
@@ -1760,6 +1768,13 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         if base.is_empty() {
             return Err(format!("{} has no name", path));
         }
+        if let Some(first) = names.get(&base) {
+            return Err(format!(
+                "two files are both named {}: {} and {}",
+                base, first, path
+            ));
+        }
+        names.insert(base.clone(), path.to_string());
         sources.push((full.clone(), parent_dir(&full), base));
     }
     // The place of the archive is worked out first: a place that is written
@@ -1802,7 +1817,7 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     }
     // The tools write the new archive beside the old one, so a failure does
     // not take an archive that is already there away with it.
-    let work_path = archive_temp(&out_path)?;
+    let work_path = archive_temp(&out_path, format)?;
     let _temporary = TemporaryArchive(work_path.clone());
     let out_name = work_path.to_string_lossy().to_string();
     // The tools are looked for before an archive that is there is removed,
@@ -2015,6 +2030,9 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     // temporary file is opened anew and private, so a link that was put in
     // its place cannot lead the unpacked data somewhere else.
     let part = sibling_temp(&target, "extract")?;
+    // The half-written file is taken away when the work ends, even when the
+    // tool cannot be started and the function returns before the rename.
+    let _temporary = TemporaryArchive(part.clone());
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -2121,6 +2139,16 @@ pub(crate) fn archive_has_links(archive: &Path, kind: &str) -> Result<bool, Stri
             let line = line.trim();
             if let Some(mode) = line.strip_prefix("Mode = ") {
                 if mode.trim_start().starts_with('l') {
+                    return Ok(true);
+                }
+            }
+            // A zip is listed by 7z with an "Attributes =" line that holds
+            // the Unix mode after a letter of its own, e.g.
+            // "Attributes =  lrwxrwxrwx". Without this, a zip symlink
+            // would slip past the check and be unpacked as a link.
+            if let Some(attributes) = line.strip_prefix("Attributes =") {
+                let mode = attributes.trim_start();
+                if mode.starts_with('l') || mode.starts_with('h') {
                     return Ok(true);
                 }
             }
@@ -5068,6 +5096,49 @@ mod tests {
             .filter(|name| name.starts_with(".batik-archive-"))
             .collect();
         assert!(leftovers.is_empty(), "temporary files left: {:?}", leftovers);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn two_files_with_the_same_name_are_not_packed() {
+        let root = env::temp_dir().join(format!("batik-same-name-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::write(root.join("a/x.txt"), "a").unwrap();
+        fs::write(root.join("b/x.txt"), "b").unwrap();
+        let archive = root.join("out.tar.gz");
+        let paths = vec![
+            root.join("a/x.txt").to_string_lossy().to_string(),
+            root.join("b/x.txt").to_string_lossy().to_string(),
+        ];
+        let result = cmd_compress(&paths, "tar.gz", &archive.to_string_lossy());
+        assert!(result.is_err());
+        assert!(!entry_exists(&archive));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_zip_with_a_link_is_seen_before_it_is_unpacked() {
+        if !tool_exists("7z") {
+            return;
+        }
+        let root = env::temp_dir().join(format!("batik-zip-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("d")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", root.join("d/link")).unwrap();
+        let archive = root.join("z.zip");
+        let status = Command::new("7z")
+            .arg("a")
+            .arg("-tzip")
+            .arg("-snl")
+            .arg(&archive)
+            .arg("d")
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(archive_has_links(&archive, "zip").unwrap());
         let _ = fs::remove_dir_all(root);
     }
 
