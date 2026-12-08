@@ -62,7 +62,11 @@ FloatingWindow {
     property bool windowUsed: false
 
     function requestClose() {
+        // Closing the window ends the program. A window that is only hidden
+        // keeps the instance lock, so a new launch would wait behind a window
+        // that is not there.
         window.visible = false;
+        Qt.quit();
     }
 
     function saveActiveTab() {
