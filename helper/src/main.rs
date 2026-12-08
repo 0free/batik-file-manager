@@ -1203,6 +1203,17 @@ fn archive_temp(target: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+/// A temporary archive that is taken away when the work ends, whether the
+/// tool failed or the function returned early. After a successful rename
+/// the temporary name no longer exists, so this stays quiet then.
+struct TemporaryArchive(PathBuf);
+
+impl Drop for TemporaryArchive {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 fn install_staged(
     staged: &Path,
     target: &Path,
@@ -1792,6 +1803,7 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
     // The tools write the new archive beside the old one, so a failure does
     // not take an archive that is already there away with it.
     let work_path = archive_temp(&out_path)?;
+    let _temporary = TemporaryArchive(work_path.clone());
     let out_name = work_path.to_string_lossy().to_string();
     // The tools are looked for before an archive that is there is removed,
     // so that a missing tool does not take an old archive away.
@@ -5026,6 +5038,36 @@ mod tests {
         let result = cmd_compress(&paths, "tar.gz", &file.to_string_lossy());
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "important");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_failed_archive_does_not_leave_its_temporary_behind() {
+        let root = env::temp_dir().join(format!("batik-failed-pack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("folder");
+        fs::create_dir_all(&source).unwrap();
+        let secret = source.join("secret.txt");
+        fs::write(&secret, "secret").unwrap();
+        fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
+        // A test that runs as root can still read the file, so it cannot
+        // make the tool fail.
+        if fs::read(&secret).is_ok() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        let archive = root.join("folder.zip");
+        let paths = vec![source.to_string_lossy().to_string()];
+        let result = cmd_compress(&paths, "zip", &archive.to_string_lossy());
+        assert!(result.is_err());
+        assert!(!entry_exists(&archive));
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|item| item.ok())
+            .map(|item| item.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".batik-archive-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files left: {:?}", leftovers);
         let _ = fs::remove_dir_all(root);
     }
 
