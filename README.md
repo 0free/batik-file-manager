@@ -154,12 +154,14 @@ binary.
   and how many folders are in it and how big they are together. The folders are
   counted through, so a folder that is picked out is counted with everything
   that is in it.
-* **Progress bar** – while files are copied, moved or deleted, and while
-  archives are packed or unpacked, a bar above the status bar shows how far
-  the work has come. The work can be stopped at the cross on the bar; the
-  file that is being written is ended and what is already done stays done.
-  The bar is as high as the words that stand in it, so that a big font is not
-  cut off.
+* **Progress** – while files are copied, moved or deleted, and while archives
+  are packed or unpacked, a small picture floats over the files at the lower
+  right corner and a line around it shows how far the work has come. When the
+  mouse rests on the picture, a window opens with the name of the work and the
+  number of files that are done. The work can be stopped at the cross in that
+  window; the file that is being written is ended and what is already done
+  stays done. The picture takes no room from the files and goes away when the
+  work is over.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
   used instead of one of the nine colours, and the icon theme of the desktop

@@ -163,7 +163,7 @@ Rectangle {
         id: view
 
         anchors.top: head.bottom
-        anchors.bottom: transferBar.top
+        anchors.bottom: status.top
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
@@ -265,14 +265,17 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
     }
 
-    // The bar that shows the progress of a work above the state bar.
+    // The picture of a work floats above the state bar. The words of the
+    // work come when the mouse rests on it.
     TransferBar {
         id: transferBar
         anchors.bottom: status.top
-        anchors.left: parent.left
         anchors.right: parent.right
+        anchors.rightMargin: Theme.spacing
+        anchors.bottomMargin: Theme.spacingSmall
         visible: Fs.progressActive
-        // The bar takes no room when there is no work.
+        width: implicitWidth
+        // The picture takes no room when there is no work.
         height: visible ? implicitHeight : 0
     }
 

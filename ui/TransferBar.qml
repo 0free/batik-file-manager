@@ -2,104 +2,204 @@ import QtQuick
 import QtQuick.Layouts
 import "../lib"
 
-// The bar that stands above the status bar while files are copied, moved,
-// deleted, compressed or unpacked. It tells what is done and how much of it
-// is done.
-Rectangle {
+// The work of the file manager that takes a while: a small floating picture
+// with the progress around it. The words stand in a window that comes when
+// the mouse rests on the picture, so that the files keep the room.
+Item {
     id: bar
+    visible: Fs.progressActive
+    implicitWidth: bubbleSize
+    implicitHeight: bubbleSize
+    z: 10
 
-    color: Theme.bgAlt
+    readonly property int bubbleSize: 42
+    readonly property real ratio: Fs.progressTotal > 0
+        ? Math.max(0, Math.min(1, Fs.progressCurrent / Fs.progressTotal)) : 0
+    readonly property color ringBack: Theme.borderSoft
+    readonly property color ringFront: Theme.accent
+    readonly property bool hovered: iconHover.hovered || popupHover.hovered
+    // The words stay a little while after the mouse leaves, so that the way
+    // from the picture to the words does not close them.
+    property bool popupShown: false
 
-    // The room the bar takes. The bar is as high as the words that stand in
-    // it, so that a big font is not cut off.
-    implicitHeight: Math.max(26, row.implicitHeight + Theme.spacingSmall * 2)
+    Rectangle {
+        id: bubble
+        anchors.fill: parent
+        radius: width / 2
+        color: bar.hovered ? Theme.surfaceHover : Theme.bgAlt
+        border.width: 1
+        border.color: Theme.borderSoft
 
-    // The words of the bar: the name of the work and the number of the
-    // files that are done.
-    RowLayout {
-        id: row
+        Canvas {
+            id: ring
+            anchors.fill: parent
+            anchors.margins: 3
+            rotation: 0
 
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: Theme.spacing
-        anchors.rightMargin: Theme.spacing
-        spacing: Theme.spacing
-        // In a right to left language the name of the work stands on the
-        // right, the number on the left.
-        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
-
-        // The name of the work.
-        Text {
-            id: label
-
-            Layout.fillWidth: true
-            text: Fs.progressOperation
-            color: Theme.textDim
-            font.pixelSize: Theme.fontSizeSmall
-            horizontalAlignment: I18n.alignment
-            elide: Text.ElideRight
-        }
-
-        // The number of the files that are done.
-        Text {
-            id: count
-
-            text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
-            color: Theme.textDim
-            font.pixelSize: Theme.fontSizeSmall
-        }
-
-        // The work can be stopped. The file that is being written is
-        // ended; what is already done stays done.
-        Rectangle {
-            id: cancelButton
-
-            Layout.alignment: Qt.AlignVCenter
-            implicitWidth: Math.max(24, cancelText.implicitWidth + Theme.spacing)
-            implicitHeight: Math.max(24, cancelText.implicitHeight + Theme.spacingSmall)
-            radius: Theme.radiusSmall
-            color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
-
-            Accessible.role: Accessible.Button
-            Accessible.name: I18n.t("common.cancel")
-            Accessible.onPressAction: Helper.cancelTransfers()
-
-            Text {
-                id: cancelText
-
-                anchors.centerIn: parent
-                text: "×"
-                color: Theme.textDim
-                font.pixelSize: Theme.fontSizeSmall
+            // The place in the work is a line around the picture. While the
+            // work does not say how far it is, a part of the line turns.
+            function colour(c, alpha) {
+                return "rgba(" + Math.round(c.r * 255) + ", " + Math.round(c.g * 255)
+                    + ", " + Math.round(c.b * 255) + ", " + alpha + ")";
             }
 
-            MouseArea {
-                id: cancelMouse
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Helper.cancelTransfers()
+            onPaint: {
+                var ctx = getContext("2d");
+                ctx.reset();
+                var middle = Math.min(width, height) / 2;
+                var lineRadius = Math.max(1, middle - 2);
+                ctx.lineWidth = 3;
+                ctx.lineCap = "round";
+                ctx.strokeStyle = colour(bar.ringBack, 1);
+                ctx.beginPath();
+                ctx.arc(middle, middle, lineRadius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.strokeStyle = colour(bar.ringFront, 1);
+                var span = bar.ratio > 0
+                    ? Math.PI * 2 * bar.ratio : Math.PI * 0.65;
+                ctx.beginPath();
+                ctx.arc(middle, middle, lineRadius, -Math.PI / 2,
+                    -Math.PI / 2 + span);
+                ctx.stroke();
             }
+
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+
+            RotationAnimator on rotation {
+                from: 0
+                to: 360
+                duration: 1200
+                loops: Animation.Infinite
+                running: Fs.progressActive && bar.ratio <= 0
+            }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: "⇅"
+            color: Theme.text
+            font.pixelSize: Math.round(parent.height * 0.4)
         }
     }
 
-    // The line that grows with the work.
-    Rectangle {
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 3
-        color: Theme.borderSoft
+    HoverHandler {
+        id: iconHover
+    }
 
-        Rectangle {
-            width: parent.width * (Fs.progressTotal > 0
-                ? Math.min(1, Fs.progressCurrent / Fs.progressTotal) : 0)
-            height: parent.height
-            color: Theme.accent
-            // In a right to left language the line grows to the left.
-            x: I18n.rtl ? parent.width - width : 0
+    onHoveredChanged: {
+        if (hovered) {
+            hideTimer.stop();
+            popupShown = true;
+        } else {
+            hideTimer.restart();
+        }
+    }
+
+    // When the work ends, the words go at once. When it starts again they
+    // wait for the mouse, as they did the first time.
+    onVisibleChanged: {
+        if (!visible) {
+            hideTimer.stop();
+            popupShown = false;
+        }
+    }
+
+    onRatioChanged: {
+        if (ratio > 0)
+            ring.rotation = 0;
+    }
+
+    Timer {
+        id: hideTimer
+        interval: 250
+        onTriggered: bar.popupShown = false
+    }
+
+    Connections {
+        target: Fs
+        function onProgressCurrentChanged() { ring.requestPaint() }
+        function onProgressTotalChanged() { ring.requestPaint() }
+        function onProgressActiveChanged() { ring.requestPaint() }
+    }
+
+    Component.onCompleted: ring.requestPaint()
+
+    // The words that belong to the work. They are only in the way when the
+    // mouse asks for them.
+    Rectangle {
+        id: popup
+        visible: bar.popupShown
+        width: 260
+        height: words.implicitHeight + Theme.spacing * 2
+        anchors.right: parent.right
+        anchors.bottom: parent.top
+        radius: Theme.radiusSmall
+        color: Theme.bgAlt
+        border.width: 1
+        border.color: Theme.borderSoft
+        z: 11
+
+        HoverHandler {
+            id: popupHover
+        }
+
+        RowLayout {
+            id: words
+            anchors.fill: parent
+            anchors.margins: Theme.spacing
+            spacing: Theme.spacing
+            layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Fs.progressOperation
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+            }
+
+            Rectangle {
+                id: cancelButton
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Math.max(24, cancelText.implicitWidth + Theme.spacing)
+                implicitHeight: Math.max(24, cancelText.implicitHeight + Theme.spacingSmall)
+                radius: Theme.radiusSmall
+                color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                Accessible.role: Accessible.Button
+                Accessible.name: I18n.t("common.cancel")
+                Accessible.onPressAction: Helper.cancelTransfers()
+
+                Text {
+                    id: cancelText
+                    anchors.centerIn: parent
+                    text: "×"
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                }
+
+                MouseArea {
+                    id: cancelMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Helper.cancelTransfers()
+                }
+            }
         }
     }
 }

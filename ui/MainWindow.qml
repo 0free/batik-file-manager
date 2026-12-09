@@ -1091,18 +1091,24 @@ FloatingWindow {
             away: Config.toolbarAway
         }
 
-        // The bar that shows the progress of a work above the status bar.
-        TransferBar {
-            Layout.fillWidth: true
-            visible: Fs.progressActive
-        }
-
         StatusBar {
             id: statusBar
             Layout.fillWidth: true
             Layout.preferredHeight: Config.statusBarHeight
             visible: Config.showStatusBar
         }
+    }
+
+    // The picture of a work floats over the files, so that it takes no room
+    // from them. The words of the work come when the mouse rests on it.
+    TransferBar {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: Theme.spacing
+        anchors.bottomMargin: (Config.showStatusBar ? Config.statusBarHeight : 0)
+            + (Config.toolbarPosition === "aboveStatusBar" && !Config.toolbarAway
+                ? Theme.toolbarSize : 0)
+            + Theme.spacingSmall
     }
 
     // The strip of icons goes away when the window is not used any more. It
