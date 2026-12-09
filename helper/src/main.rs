@@ -1981,7 +1981,10 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                 // the other tool of the system can make them too.
                 for (dir, names) in groups {
                     let mut command = Command::new("7z");
-                    command.arg("a").arg("-tzip").arg(&out_name);
+                    // Links are stored as links. Following them would walk
+                    // into the same folder again and find the socket under
+                    // another name, past the name that was left out.
+                    command.arg("a").arg("-tzip").arg("-snl").arg(&out_name);
                     for name in &names {
                         command.arg(member_name(name));
                     }
@@ -2000,7 +2003,7 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         "7z" => {
             for (dir, names) in group_by_parent(&sources) {
                 let mut command = Command::new("7z");
-                command.arg("a").arg("-t7z").arg(&out_name);
+                command.arg("a").arg("-t7z").arg("-snl").arg(&out_name);
                 for name in &names {
                     command.arg(member_name(name));
                 }
