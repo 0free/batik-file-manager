@@ -1794,6 +1794,46 @@ fn archive_kind(path: &Path) -> &'static str {
     }
 }
 
+/// Walk a file that is packed and note the places of the special files in
+/// it that an archive cannot hold: sockets, pipes and devices. They are
+/// runtime things of the system, not files the user wants in an archive.
+fn collect_special_members(path: &Path, relative: &Path, out: &mut Vec<String>) {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return,
+    };
+    let kind = meta.file_type();
+    if kind.is_socket() || kind.is_fifo() || kind.is_char_device() || kind.is_block_device() {
+        out.push(relative.to_string_lossy().to_string());
+        return;
+    }
+    if kind.is_dir() {
+        if let Ok(items) = fs::read_dir(path) {
+            for item in items.flatten() {
+                collect_special_members(
+                    &item.path(),
+                    &relative.join(item.file_name()),
+                    out,
+                );
+            }
+        }
+    }
+}
+
+/// The names, relative to the folder the tool stands in, of the special
+/// files that are to be left out of the archive.
+fn special_members_in(dir: &Path, names: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in names {
+        collect_special_members(
+            &dir.join(name),
+            Path::new(name),
+            &mut out,
+        );
+    }
+    out
+}
+
 /// The files that are packed, gathered by the folder that holds them.
 fn group_by_parent(sources: &[(PathBuf, PathBuf, String)]) -> Vec<(PathBuf, Vec<String>)> {
     let mut groups: Vec<(PathBuf, Vec<String>)> = Vec::new();
@@ -1930,6 +1970,9 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                     for name in &names {
                         command.arg(member_name(name));
                     }
+                    for relative in special_members_in(&dir, &names) {
+                        command.arg("-x").arg(relative);
+                    }
                     command.current_dir(&dir);
                     run_tool(&mut command, "zip")?;
                 }
@@ -1941,6 +1984,9 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                     command.arg("a").arg("-tzip").arg(&out_name);
                     for name in &names {
                         command.arg(member_name(name));
+                    }
+                    for relative in special_members_in(&dir, &names) {
+                        command.arg(format!("-x!{}", relative));
                     }
                     command.current_dir(&dir);
                     run_tool(&mut command, "7z")?;
@@ -1957,6 +2003,9 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                 command.arg("a").arg("-t7z").arg(&out_name);
                 for name in &names {
                     command.arg(member_name(name));
+                }
+                for relative in special_members_in(&dir, &names) {
+                    command.arg(format!("-x!{}", relative));
                 }
                 command.current_dir(&dir);
                 run_tool(&mut command, "7z")?;
@@ -5349,6 +5398,36 @@ mod tests {
         );
         assert!(!outside.join("new.txt").exists());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_socket_in_a_folder_does_not_stop_the_archive() {
+        if !tool_exists("7z") {
+            return;
+        }
+        let root = env::temp_dir().join(format!("batik-socket-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("d");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("keep.txt"), "keep").unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(source.join("run.sock")).unwrap();
+        let archive = root.join("out.zip");
+        let paths = vec![source.to_string_lossy().to_string()];
+        let result = cmd_compress(&paths, "zip", &archive.to_string_lossy());
+        assert!(result.is_ok(), "{:?}", result.err());
+        assert!(entry_exists(&archive));
+        // The socket is a runtime thing of the system, it is left out and
+        // does not stop the files beside it from being packed.
+        let listing = Command::new("7z")
+            .arg("l")
+            .arg("-ba")
+            .arg(&archive)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&listing.stdout);
+        assert!(text.contains("keep.txt"), "{}", text);
+        assert!(!text.contains("run.sock"), "{}", text);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
