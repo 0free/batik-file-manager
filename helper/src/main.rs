@@ -1174,8 +1174,40 @@ pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String
 /// A place beside the archive that keeps the ending of the archive. The
 /// tools of the archives know the format from that ending, and the finished
 /// archive is moved over the place the user chose.
+/// Remove temporary archives that a process that is no longer there left
+/// behind. A process that was killed cannot take its own half-made archive
+/// away, and the hidden file would otherwise stay in the folder forever.
+fn clean_stale_archive_temps(parent: &Path) {
+    let items = match fs::read_dir(parent) {
+        Ok(items) => items,
+        Err(_) => return,
+    };
+    for item in items.flatten() {
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        let rest = match name.strip_prefix(".batik-archive-") {
+            Some(rest) => rest,
+            None => continue,
+        };
+        let pid = match rest.split_once('-') {
+            Some((pid, _)) => match pid.parse::<u32>() {
+                Ok(pid) => pid,
+                Err(_) => continue,
+            },
+            None => continue,
+        };
+        // The process that made the file is still there, the file may be
+        // its archive in the making. Only the dead are cleaned up.
+        if Path::new("/proc").join(pid.to_string()).exists() {
+            continue;
+        }
+        let _ = fs::remove_file(item.path());
+    }
+}
+
 fn archive_temp(target: &Path, format: &str) -> Result<PathBuf, String> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    clean_stale_archive_temps(parent);
     // The ending follows the chosen format, not the name the user typed.
     // The tools add their own ending to a name that has none, and then the
     // finished archive would not be at the place this work expects.
@@ -5317,6 +5349,23 @@ mod tests {
         );
         assert!(!outside.join("new.txt").exists());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_dead_processes_temporary_archive_is_removed() {
+        let root = env::temp_dir().join(format!("batik-stale-archive-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let dead = root.join(".batik-archive-999999-0.zip");
+        let live = root.join(format!(".batik-archive-{}-0.zip", std::process::id()));
+        fs::write(&dead, "half made").unwrap();
+        fs::write(&live, "being made").unwrap();
+        let _ = archive_temp(&root.join("out.zip"), "zip").unwrap();
+        // A process that is gone cannot finish its archive: the file goes.
+        assert!(!dead.exists());
+        // The archive of a process that is still there is left alone.
+        assert!(live.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

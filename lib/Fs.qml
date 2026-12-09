@@ -759,6 +759,18 @@ QtObject {
                 var e = list[i];
                 if (!e)
                     continue;
+                // The archives and the unpacking are built beside their
+                // place under a name of their own and are moved into place
+                // only when they are whole. Such a half-made file is never
+                // shown, not even with the hidden files turned on.
+                var entryName = String(e.name || "");
+                if (entryName.charAt(0) === "."
+                        && (entryName.indexOf(".batik-archive-") === 0
+                            || entryName.indexOf(".batik-extract") !== -1
+                            || entryName.indexOf(".batik-copy-") !== -1
+                            || entryName.indexOf(".batik-backup-") !== -1
+                            || entryName.indexOf(".batik-write-") !== -1))
+                    continue;
                 // Hidden entries are only hidden when browsing; when searching
                 // they show up in the results so a search can find them.
                 if (e.hidden && !Config.showHidden && needle.length === 0)
