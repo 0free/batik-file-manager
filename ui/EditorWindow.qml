@@ -23,11 +23,225 @@ Item {
     // The width of one letter of the program.
     readonly property real charWidth: metrics.width
 
+    // The search is open, and whether the words that take the place of the
+    // found words are shown as well.
+    property bool searchOpen: false
+    property bool replaceOpen: false
+    property string searchTerm: ""
+    property string replaceTerm: ""
+    // The places of the search and the place that is shown now.
+    property var matches: []
+    property int matchIndex: -1
+    property string matchState: ""
+    // The place from which the search begins when the words are written.
+    property int anchorLine: 0
+    property int anchorColumn: 0
+
     TextMetrics {
         id: metrics
         font.family: Theme.monoFamily
         font.pixelSize: window.fontSize
         text: "0"
+    }
+
+    // The search opens. The keys go to the field of the search, the line
+    // that is written must not take them away.
+    function openSearch(withReplace) {
+        replaceOpen = withReplace;
+        searchOpen = true;
+        Editor.suppressFocus = true;
+        anchorLine = Math.max(0, Editor.activeLine);
+        anchorColumn = Math.max(0, Editor.caretColumn);
+        if (findInput.text !== searchTerm)
+            findInput.setValue(searchTerm);
+        if (replaceInput.text !== replaceTerm)
+            replaceInput.setValue(replaceTerm);
+        if (searchTerm.length > 0)
+            refreshSearch();
+        // The field of the words comes first; when the words are already
+        // there, the hand goes to the field of their place.
+        var toReplace = withReplace && searchTerm.length > 0;
+        Qt.callLater(function () {
+            if (toReplace)
+                replaceInput.focusInput();
+            else
+                findInput.focusInput();
+        });
+    }
+
+    // The search closes and the keys go back to the text.
+    function closeSearch() {
+        if (!searchOpen)
+            return;
+        searchOpen = false;
+        replaceOpen = false;
+        matches = [];
+        matchIndex = -1;
+        matchState = "";
+        Editor.clearMark();
+        Editor.suppressFocus = false;
+        Editor.focusActiveLine();
+    }
+
+    // The words of the search were changed. A new search begins at the place
+    // where the search was opened, so that the writing of the words does not
+    // run away from the reader.
+    function setSearchTerm(value) {
+        if (value.length > 0 && searchTerm.length === 0) {
+            anchorLine = Math.max(0, Editor.activeLine);
+            anchorColumn = Math.max(0, Editor.caretColumn);
+        }
+        searchTerm = value;
+        refreshSearch();
+    }
+
+    function setReplaceTerm(value) {
+        replaceTerm = value;
+    }
+
+    // The keys belong to the search only while one of its fields has them.
+    function updateSuppressFocus() {
+        Editor.suppressFocus = window.searchOpen
+            && (findInput.input.activeFocus || replaceInput.input.activeFocus);
+    }
+
+    // The place of the search that comes first at or after a place of the
+    // text. When there is none, the search begins again at the top.
+    function firstMatchAtOrAfter(line, column) {
+        for (var i = 0; i < matches.length; i++) {
+            var match = matches[i];
+            if (match.line > line || (match.line === line && match.start >= column))
+                return i;
+        }
+        return 0;
+    }
+
+    function showMatch(index) {
+        if (index < 0 || index >= matches.length)
+            return;
+        matchIndex = index;
+        matchState = (index + 1) + " / " + matches.length;
+        Editor.revealMatch(matches[index]);
+    }
+
+    // The places of the search are read again and the first one is shown.
+    function refreshSearch() {
+        if (!searchOpen || searchTerm.length === 0) {
+            matches = [];
+            matchIndex = -1;
+            matchState = "";
+            Editor.clearMark();
+            return;
+        }
+        matches = Editor.findAll(searchTerm, false);
+        if (matches.length === 0) {
+            matchIndex = -1;
+            matchState = I18n.t("editor.noMatch");
+            Editor.clearMark();
+            return;
+        }
+        showMatch(firstMatchAtOrAfter(anchorLine, anchorColumn));
+    }
+
+    // The next place of the search, or the one before it. The search begins
+    // again at the other end when it reaches the end of the file.
+    function stepMatch(direction) {
+        if (!searchOpen) {
+            openSearch(false);
+            if (searchTerm.length === 0)
+                return;
+            // The search has just shown the first place, the key does not
+            // jump over it.
+            return;
+        }
+        if (searchTerm.length === 0)
+            return;
+        if (matches.length === 0) {
+            refreshSearch();
+            return;
+        }
+        var index = matchIndex < 0
+            ? firstMatchAtOrAfter(anchorLine, anchorColumn)
+            : (matchIndex + direction + matches.length) % matches.length;
+        showMatch(index);
+    }
+
+    // The words that are shown are put in place, then the next place is
+    // shown.
+    function replaceCurrent() {
+        if (!searchOpen || searchTerm.length === 0 || matches.length === 0)
+            return;
+        var match = matches[Math.max(0, matchIndex)];
+        Editor.replaceMatches([match], replaceTerm);
+        anchorLine = match.line;
+        anchorColumn = match.start + replaceTerm.length;
+        refreshSearch();
+    }
+
+    // Every place of the search is changed at once.
+    function replaceAll() {
+        if (!searchOpen || searchTerm.length === 0 || matches.length === 0)
+            return;
+        Editor.replaceMatches(matches, replaceTerm);
+        anchorLine = 0;
+        anchorColumn = 0;
+        refreshSearch();
+    }
+
+    // The keys of the editor. The line that is written keeps its own keys
+    // for undo and redo, where the field would otherwise keep them.
+    Shortcut {
+        sequence: "Ctrl+S"
+        context: Qt.WindowShortcut
+        onActivated: Editor.save()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        context: Qt.WindowShortcut
+        onActivated: window.openSearch(false)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+H"
+        context: Qt.WindowShortcut
+        onActivated: window.openSearch(true)
+    }
+
+    Shortcut {
+        sequence: "F3"
+        enabled: Editor.opened
+        context: Qt.WindowShortcut
+        onActivated: window.stepMatch(1)
+    }
+
+    Shortcut {
+        sequence: "Shift+F3"
+        enabled: Editor.opened
+        context: Qt.WindowShortcut
+        onActivated: window.stepMatch(-1)
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.searchOpen
+        context: Qt.WindowShortcut
+        onActivated: window.closeSearch()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+W"
+        context: Qt.WindowShortcut
+        onActivated: window.closeRequested()
+    }
+
+    // Another file comes into the window: the search of the old text closes.
+    Connections {
+        target: Editor
+        function onOpenedChanged() {
+            if (window.searchOpen)
+                window.closeSearch();
+        }
     }
 
     // ------------------------------------------------------------- the header
@@ -73,6 +287,18 @@ Item {
             }
 
             AppButton {
+                icon: "search"
+                tooltip: I18n.t("editor.find")
+                onClicked: window.openSearch(false)
+            }
+
+            AppButton {
+                icon: "replace"
+                tooltip: I18n.t("editor.replace")
+                onClicked: window.openSearch(true)
+            }
+
+            AppButton {
                 icon: "undo"
                 tooltip: I18n.t("editor.undo")
                 onClicked: Editor.undo()
@@ -104,11 +330,130 @@ Item {
         }
     }
 
+    // ------------------------------------------------------------- the search
+    Rectangle {
+        id: searchBar
+
+        anchors.top: topBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: window.searchOpen
+        height: visible ? searchBody.implicitHeight + Theme.spacingSmall * 2 : 0
+        color: Theme.bgAlt
+        clip: true
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 1
+            color: Theme.borderSoft
+        }
+
+        Connections {
+            target: findInput.input
+            function onActiveFocusChanged() { window.updateSuppressFocus() }
+        }
+
+        Connections {
+            target: replaceInput.input
+            function onActiveFocusChanged() { window.updateSuppressFocus() }
+        }
+
+        ColumnLayout {
+            id: searchBody
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Theme.spacing
+            anchors.rightMargin: Theme.spacing
+            spacing: Theme.spacingSmall
+            layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingSmall
+                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                AppInput {
+                    id: findInput
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 180
+                    placeholder: I18n.t("editor.find")
+                    showClear: true
+                    onEdited: (value) => window.setSearchTerm(value)
+                    onAccepted: window.stepMatch(1)
+                }
+
+                Text {
+                    visible: window.searchTerm.length > 0
+                    text: window.matchState
+                    color: window.matches.length === 0 ? Theme.danger : Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.family: Theme.monoFamily
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                AppButton {
+                    icon: "up"
+                    tooltip: I18n.t("editor.findPrevious")
+                    enabled: window.matches.length > 0
+                    onClicked: window.stepMatch(-1)
+                }
+
+                AppButton {
+                    icon: "down"
+                    tooltip: I18n.t("editor.findNext")
+                    enabled: window.matches.length > 0
+                    onClicked: window.stepMatch(1)
+                }
+
+                AppButton {
+                    icon: "close"
+                    tooltip: I18n.t("editor.closeFind")
+                    onClicked: window.closeSearch()
+                }
+            }
+
+            RowLayout {
+                visible: window.replaceOpen
+                Layout.fillWidth: true
+                spacing: Theme.spacingSmall
+                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                AppInput {
+                    id: replaceInput
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 180
+                    placeholder: I18n.t("editor.replace")
+                    showClear: true
+                    onEdited: (value) => window.setReplaceTerm(value)
+                    onAccepted: window.replaceCurrent()
+                }
+
+                AppButton {
+                    caption: I18n.t("editor.replaceOne")
+                    enabled: window.matches.length > 0
+                    onClicked: window.replaceCurrent()
+                }
+
+                AppButton {
+                    caption: I18n.t("editor.replaceAll")
+                    enabled: window.matches.length > 0
+                    onClicked: window.replaceAll()
+                }
+            }
+        }
+    }
+
     // --------------------------------------------------------------- the lines
     ListView {
         id: view
 
-        anchors.top: topBar.bottom
+        anchors.top: searchBar.bottom
         anchors.bottom: status.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -208,6 +553,16 @@ Item {
                     lineEdit.text = Editor.richText(row.index);
                     lineEdit.loading = false;
                     lineEdit.cursorPosition = Math.min(Editor.caretColumn, lineEdit.length);
+                    lineEdit.applyMark();
+                }
+
+                // The search has marked a place in this line.
+                function applyMark() {
+                    if (row.index !== Editor.activeLine || Editor.markLine !== row.index)
+                        return;
+                    var from = Math.max(0, Math.min(lineEdit.length, Editor.markFrom));
+                    var to = Math.max(0, Math.min(lineEdit.length, Editor.markTo));
+                    lineEdit.select(from, to);
                 }
 
                 // The line takes the keyboard.
@@ -215,7 +570,9 @@ Item {
                     if (Editor.activeLine !== row.index)
                         return;
                     lineEdit.readText();
-                    lineEdit.forceActiveFocus();
+                    // The field of the search has the keys while it is open.
+                    if (!Editor.suppressFocus)
+                        lineEdit.forceActiveFocus();
                 }
 
                 Component.onCompleted: lineEdit.takeOver()
@@ -224,6 +581,25 @@ Item {
                     target: Editor
                     function onActiveLineChanged() {
                         lineEdit.takeOver();
+                    }
+                }
+
+                // The line that is written is asked to take the keys again.
+                Connections {
+                    target: Editor
+                    function onFocusVersionChanged() {
+                        if (row.index !== Editor.activeLine)
+                            return;
+                        lineEdit.readText();
+                        lineEdit.forceActiveFocus();
+                    }
+                }
+
+                // The search has marked a place in this line.
+                Connections {
+                    target: Editor
+                    function onMarkVersionChanged() {
+                        lineEdit.applyMark();
                     }
                 }
 
@@ -261,6 +637,21 @@ Item {
                 onCursorPositionChanged: Editor.setCaretColumn(lineEdit.cursorPosition)
 
                 Keys.onPressed: (event) => {
+                    if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier)) {
+                        // The field has an undo of its own, but the steps of
+                        // the file are the steps of the editor.
+                        if (event.modifiers & Qt.ShiftModifier)
+                            Editor.redo();
+                        else
+                            Editor.undo();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_Y && (event.modifiers & Qt.ControlModifier)) {
+                        Editor.redo();
+                        event.accepted = true;
+                        return;
+                    }
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         Editor.splitLine();
                         event.accepted = true;
@@ -317,6 +708,9 @@ Item {
                         ? Math.round((mouse.x - window.numberWidth) / window.charWidth)
                         : 0;
                     Editor.setActiveLine(row.index, Math.max(0, column));
+                    // The field of the search may have had the keys; a click
+                    // on the text gives them back to the line.
+                    lineEdit.forceActiveFocus();
                 }
             }
         }

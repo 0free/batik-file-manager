@@ -38,6 +38,21 @@ QtObject {
     // that the user writes is a step of the undo when the line is left.
     property string activeBefore: ""
 
+    // The place that the search marks in the line that is written. The mark
+    // stands in the line itself and is picked out with the colours of the
+    // selection when the line takes the keyboard.
+    property int markLine: -1
+    property int markFrom: 0
+    property int markTo: 0
+    property int markVersion: 0
+
+    // The search field has the keys while the search is open. The line that
+    // is written must not take them away, or the search would lose the focus
+    // on every match.
+    property bool suppressFocus: false
+    // The line that is written is asked to take the keys again.
+    property int focusVersion: 0
+
     // The number of the version of the lines. It is raised every time the
     // program changes a line, so that the field that shows the line knows
     // that the line has changed and that it must not write the text it had
@@ -146,6 +161,8 @@ QtObject {
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
+        editor.markLine = -1;
+        editor.markVersion++;
         editor.undoStack = [];
         editor.redoStack = [];
         editor.opened = false;
@@ -175,6 +192,8 @@ QtObject {
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
+        editor.markLine = -1;
+        editor.markVersion++;
         editor.undoStack = [];
         editor.redoStack = [];
     }
@@ -289,6 +308,9 @@ QtObject {
             return;
         if (String(editor.lines.get(index).text) === text)
             return;
+        // The text of the line is written by the user, the mark of the search
+        // belongs to words that are no longer there.
+        editor.clearMark();
         editor.lines.setProperty(index, "text", text);
         editor.dirty = true;
     }
@@ -476,6 +498,124 @@ QtObject {
         return longest;
     }
 
+    // ---------------------------------------------------------------- search
+
+    // The places of a word in the file. A place is the line, the column where
+    // the word begins and the number of its letters. The search is not
+    // sensible to the case of the letters unless it is asked to be.
+    function findAll(query, caseSensitive) {
+        var found = [];
+        var needle = String(query);
+        if (needle.length === 0)
+            return found;
+        var wanted = caseSensitive ? needle : needle.toLowerCase();
+        for (var i = 0; i < editor.lines.count; i++) {
+            var text = String(editor.lines.get(i).text);
+            var hay = caseSensitive ? text : text.toLowerCase();
+            var at = hay.indexOf(wanted);
+            while (at >= 0) {
+                found.push({ "line": i, "start": at, "length": needle.length });
+                at = hay.indexOf(wanted, at + needle.length);
+            }
+        }
+        return found;
+    }
+
+    // The search marks a place in the line that is written. The mark is
+    // drawn with the colours of the selection and the line takes the view.
+    function revealMatch(match) {
+        if (!match || match.line < 0 || match.line >= editor.lines.count)
+            return;
+        editor.markLine = match.line;
+        editor.markFrom = match.start;
+        editor.markTo = match.start + match.length;
+        editor.markVersion++;
+        editor.setActiveLine(match.line, match.start);
+    }
+
+    // The mark of the search goes away.
+    function clearMark() {
+        if (editor.markLine < 0)
+            return;
+        editor.markLine = -1;
+        editor.markVersion++;
+    }
+
+    // The line that is written takes the keys again.
+    function focusActiveLine() {
+        editor.focusVersion++;
+    }
+
+    // The words of the search are put in the place of the words they found.
+    // All the places are changed in one step of the undo, so that one step
+    // takes the whole change back.
+    function replaceMatches(matches, replacement) {
+        if (!matches || matches.length === 0)
+            return;
+        // The text that the user has just written is a step of the undo of
+        // its own before the words are put in place.
+        editor.commitLine();
+
+        var before = [];
+        for (var i = 0; i < editor.lines.count; i++)
+            before.push(String(editor.lines.get(i).text));
+
+        var places = Object.create(null);
+        for (var m = 0; m < matches.length; m++) {
+            var match = matches[m];
+            if (!match || match.line < 0 || match.line >= before.length)
+                continue;
+            if (!places[match.line])
+                places[match.line] = [];
+            places[match.line].push(match);
+        }
+
+        var after = before.slice();
+        var changed = [];
+        for (var key in places) {
+            var line = Number(key);
+            var text = before[line];
+            // The places are put in from the right, so that a place that was
+            // changed does not move the places before it.
+            var list = places[key];
+            list.sort(function (a, b) { return b.start - a.start; });
+            for (var p = 0; p < list.length; p++) {
+                var start = Math.max(0, Math.min(text.length, list[p].start));
+                var length = Math.max(0, Math.min(text.length - start, list[p].length));
+                text = text.substring(0, start) + replacement
+                    + text.substring(start + length);
+            }
+            if (text !== before[line]) {
+                after[line] = text;
+                changed.push(line);
+            }
+        }
+        if (changed.length === 0)
+            return;
+
+        editor.pushUndo(0, before, after);
+        for (var c = 0; c < changed.length; c++) {
+            var index = changed[c];
+            editor.lines.setProperty(index, "text", after[index]);
+            // The colours of the line belong to words that are no longer
+            // there; the plain colour is right until they are made again.
+            editor.pieces[index] = [];
+        }
+        editor.pieceVersion++;
+        editor.textVersion++;
+        editor.dirty = true;
+        // The text that the line has now is the text it had when it took the
+        // keyboard, the replacement is a step of its own.
+        if (editor.activeLine >= 0 && editor.activeLine < editor.lines.count)
+            editor.activeBefore = String(editor.lines.get(editor.activeLine).text);
+        editor.clearMark();
+        for (var u = 0; u < changed.length; u++) {
+            editor.lineUpdated(changed[u]);
+            editor.refreshPieces(changed[u]);
+        }
+        editor.lineTimer.restart();
+    }
+
     // ------------------------------------------------------------------ undo
 
     // A step of the undo is kept.
@@ -552,6 +692,7 @@ QtObject {
         // The text that the line has now is the text it had when it took
         // the keyboard.
         editor.activeBefore = texts.length > 0 ? String(texts[0]) : "";
+        editor.clearMark();
         // The field that shows the line reads the text again.
         editor.lineUpdated(at);
         editor.lineTimer.restart();

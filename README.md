@@ -212,6 +212,14 @@ binary.
   archives, the rar archives are read as well. A rar archive can be made too,
   when the `rar` program is installed; the other formats are made with the
   tools the system already has.
+* **The text editor** – files are opened in a window of their own with the
+  words of a program picked out in colours. Ctrl+S saves the file, Ctrl+W
+  closes the window, Ctrl+Z takes a step back and Ctrl+Shift+Z or Ctrl+Y a
+  step forward. Ctrl+F opens the search under the header and Ctrl+H opens it
+  with the field for the words that take the place of the found words. Enter
+  goes to the next place, F3 and Shift+F3 walk through the places in either
+  direction, and Escape closes the search. The buttons of the search replace
+  one place or all of them at once.
 * **The viewer of the archives** – opening an archive shows what is in it, the
   files with the whole way they stand in the archive, their size and the date
   they were made, without unpacking it. A field above the list narrows the
