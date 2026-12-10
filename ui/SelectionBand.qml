@@ -63,6 +63,15 @@ Rectangle {
         onTriggered: selection.armed = true
     }
 
+    // Another folder puts another list under the mouse. The press that began
+    // on the old list may never be let go, because the row or the delegate
+    // that held it is gone with the old folder; the band must not wake up
+    // over the new folder and follow a mouse that holds no button.
+    Connections {
+        target: Fs
+        function onPathChanged() { selection.cancel() }
+    }
+
     // The button went down on an entry, or in the empty space of the view.
     // The band in the empty space may be drawn at once, there is no file to
     // be carried away there.
