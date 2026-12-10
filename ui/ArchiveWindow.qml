@@ -29,6 +29,44 @@ Rectangle {
         return Archive.sortAscending ? text + " \u25b2" : text + " \u25bc";
     }
 
+    // The place in the list where a range of files begins.
+    property int anchorIndex: -1
+    // How many rows fit in the view, for the keys that turn a page.
+    readonly property int pageRows: Math.max(1,
+        Math.floor(view.height / rowHeight))
+
+    // Choose a file from the list, with the same ways the views of the files
+    // use: a plain click chooses one file, Ctrl adds or takes one, Shift
+    // chooses the way from the file that was taken before.
+    function chooseRow(index, modifiers) {
+        var list = Archive.sortedEntries;
+        if (index < 0 || index >= list.length)
+            return;
+        view.forceActiveFocus();
+        if ((modifiers & Qt.ShiftModifier) && anchorIndex >= 0) {
+            Archive.selectRange(anchorIndex, index);
+        } else if (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) {
+            Archive.toggleSelect(list[index].name);
+            anchorIndex = index;
+        } else {
+            Archive.selectOnly(list[index].name);
+            anchorIndex = index;
+        }
+        view.currentIndex = index;
+    }
+
+    // Go to another file with the keys and choose it.
+    function moveCurrent(delta) {
+        var list = Archive.sortedEntries;
+        if (list.length === 0)
+            return;
+        var next = Math.max(0, Math.min(list.length - 1, view.currentIndex + delta));
+        view.currentIndex = next;
+        view.positionViewAtIndex(next, ListView.Contain);
+        Archive.selectOnly(list[next].name);
+        anchorIndex = next;
+    }
+
     // The header ------------------------------------------------------------
     Rectangle {
         id: topBar
@@ -55,11 +93,38 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: Archive.name.length > 0 ? Archive.name : I18n.t("archive.window")
                 color: Theme.text
                 font.pixelSize: Theme.fontSize
                 elide: Text.ElideMiddle
                 horizontalAlignment: I18n.alignment
+            }
+
+            // Only the files whose names hold these words are shown.
+            AppInput {
+                id: filterInput
+                Layout.preferredWidth: 170
+                Layout.alignment: Qt.AlignVCenter
+                placeholder: I18n.t("archive.filter")
+                text: Archive.filter
+                onEdited: (value) => Archive.filter = value
+                onAccepted: view.forceActiveFocus()
+
+                Keys.onEscapePressed: (event) => {
+                    Archive.filter = "";
+                    view.forceActiveFocus();
+                    event.accepted = true;
+                }
+            }
+
+            AppButton {
+                icon: "selectall"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("shortcut.selectAll")
+                enabled: Archive.opened && !Archive.busy
+                         && Archive.sortedEntries.length > 0
+                onClicked: Archive.selectAll()
             }
 
             AppButton {
@@ -93,7 +158,7 @@ Rectangle {
         anchors.top: topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 26
+        height: Math.max(26, headRow.implicitHeight + Theme.spacingSmall * 2)
         color: Theme.bgAlt
 
         Rectangle {
@@ -105,6 +170,8 @@ Rectangle {
         }
 
         RowLayout {
+            id: headRow
+
             anchors.fill: parent
             anchors.leftMargin: Theme.spacing
             anchors.rightMargin: Theme.spacing
@@ -114,13 +181,16 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: window.sortLabel("name", I18n.t("archive.name"))
-                color: Theme.textDim
+                color: nameArea.containsMouse ? Theme.text : Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+                elide: Text.ElideRight
 
                 // The files are sorted by the name when the column is taken.
                 MouseArea {
+                    id: nameArea
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: Archive.toggleSort("name")
                 }
@@ -129,13 +199,16 @@ Rectangle {
             Text {
                 Layout.preferredWidth: window.sizeWidth
                 text: window.sortLabel("size", I18n.t("archive.size"))
-                color: Theme.textDim
+                color: sizeArea.containsMouse ? Theme.text : Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+                elide: Text.ElideRight
 
                 // The files are sorted by this column when it is taken.
                 MouseArea {
+                    id: sizeArea
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: Archive.toggleSort("size")
                 }
@@ -144,13 +217,16 @@ Rectangle {
             Text {
                 Layout.preferredWidth: window.dateWidth
                 text: window.sortLabel("date", I18n.t("archive.date"))
-                color: Theme.textDim
+                color: dateArea.containsMouse ? Theme.text : Theme.textDim
                 font.pixelSize: Theme.fontSizeSmall
                 horizontalAlignment: I18n.alignment
+                elide: Text.ElideRight
 
                 // The files are sorted by this column when it is taken.
                 MouseArea {
+                    id: dateArea
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: Archive.toggleSort("date")
                 }
@@ -169,8 +245,55 @@ Rectangle {
         clip: true
         model: Archive.sortedEntries
         boundsBehavior: Flickable.StopAtBounds
+        // The keys of the list work while the archive is open.
+        focus: Archive.opened
+        activeFocusOnTab: true
         // The archive has no files, it says so.
         visible: Archive.sortedEntries.length > 0
+
+        Keys.onPressed: (event) => {
+            var ctrl = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0;
+            var handled = true;
+            if (event.key === Qt.Key_Up) {
+                window.moveCurrent(-1);
+            } else if (event.key === Qt.Key_Down) {
+                window.moveCurrent(1);
+            } else if (event.key === Qt.Key_Home) {
+                window.moveCurrent(-Math.max(0, view.currentIndex));
+            } else if (event.key === Qt.Key_End) {
+                window.moveCurrent(Archive.sortedEntries.length - 1
+                                    - Math.max(0, view.currentIndex));
+            } else if (event.key === Qt.Key_PageUp) {
+                window.moveCurrent(-window.pageRows);
+            } else if (event.key === Qt.Key_PageDown) {
+                window.moveCurrent(window.pageRows);
+            } else if (event.key === Qt.Key_Space) {
+                if (view.currentIndex < 0 && Archive.sortedEntries.length > 0)
+                    view.currentIndex = 0;
+                var current = Archive.sortedEntries[view.currentIndex];
+                if (current)
+                    Archive.toggleSelect(current.name);
+            } else if (event.key === Qt.Key_A && ctrl) {
+                // Ctrl+Shift+A lets every file go, as the views of the files do.
+                if (event.modifiers & Qt.ShiftModifier)
+                    Archive.clearSelection();
+                else
+                    Archive.selectAll();
+            } else if (event.key === Qt.Key_Escape) {
+                if (Archive.filter.length > 0) {
+                    Archive.filter = "";
+                } else {
+                    Archive.clearSelection();
+                }
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (Archive.selected.length > 0)
+                    Archive.extractSelected();
+            } else {
+                handled = false;
+            }
+            if (handled)
+                event.accepted = true;
+        }
 
         delegate: Item {
             id: row
@@ -187,11 +310,30 @@ Rectangle {
                 color: Theme.surfaceAlt
             }
 
+            // The file under the mouse is marked, so that the eye finds it.
+            Rectangle {
+                anchors.fill: parent
+                visible: rowMouse.containsMouse
+                         && !Archive.isSelected(row.modelData.name)
+                color: Theme.surfaceHover
+            }
+
             // The files that are chosen are marked.
             Rectangle {
                 anchors.fill: parent
                 visible: Archive.isSelected(row.modelData.name)
                 color: Theme.selection
+            }
+
+            // The file where the keys stand has a line around it while the
+            // list holds the keys.
+            Rectangle {
+                anchors.fill: parent
+                visible: view.activeFocus && row.index === view.currentIndex
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.accent
+                z: 2
             }
 
             RowLayout {
@@ -207,9 +349,12 @@ Rectangle {
                     source: Archive.iconFor(row.modelData)
                 }
 
+                // The whole way of the file in the archive is told, so that
+                // two files of the same name in different folders can be
+                // told apart.
                 Text {
                     Layout.fillWidth: true
-                    text: Archive.baseName(row.modelData.name)
+                    text: row.modelData.name
                     color: Archive.isSelected(row.modelData.name)
                         ? Theme.selectionText : Theme.text
                     font.pixelSize: Theme.fontSize
@@ -220,37 +365,63 @@ Rectangle {
                 Text {
                     Layout.preferredWidth: window.sizeWidth
                     text: row.modelData.dir ? "" : Format.size(row.modelData.size)
-                    color: Theme.textDim
+                    color: Archive.isSelected(row.modelData.name)
+                        ? Theme.selectionText : Theme.textDim
                     font.pixelSize: Theme.fontSize
                     horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
                 }
 
                 Text {
                     Layout.preferredWidth: window.dateWidth
                     text: row.modelData.date ? row.modelData.date : ""
-                    color: Theme.textDim
+                    color: Archive.isSelected(row.modelData.name)
+                        ? Theme.selectionText : Theme.textDim
                     font.pixelSize: Theme.fontSize
                     horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
                 }
             }
 
-            // The file is chosen or unchosen when it is taken.
+            // The file is chosen when it is taken, with the ways of the
+            // views of the files.
             MouseArea {
+                id: rowMouse
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Archive.toggleSelect(row.modelData.name)
+                onClicked: (event) => window.chooseRow(row.index, event.modifiers)
             }
         }
+    }
+
+    // A ring turns while the archive is read.
+    Spinner {
+        anchors.centerIn: view
+        visible: Archive.busy && Archive.entries.length === 0
     }
 
     // The archive has no files, it says so.
     Text {
         anchors.centerIn: view
-        visible: Archive.opened && Archive.entries.length === 0
+        visible: Archive.opened && !Archive.busy && Archive.entries.length === 0
                  && Archive.errorText.length === 0
         text: I18n.t("archive.empty")
         color: Theme.textDim
         font.pixelSize: Theme.fontSize
+    }
+
+    // No file holds the words of the filter.
+    Text {
+        anchors.centerIn: view
+        width: Math.max(40, view.width - Theme.spacingLarge * 4)
+        visible: Archive.opened && !Archive.busy && Archive.entries.length > 0
+                 && Archive.sortedEntries.length === 0
+        text: I18n.t("archive.noMatch")
+        color: Theme.textDim
+        font.pixelSize: Theme.fontSize
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
     }
 
     // The archive cannot be read, it says so.
@@ -304,16 +475,19 @@ Rectangle {
             layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
             Text {
-                text: I18n.t("archive.items", Archive.count)
+                text: I18n.t("archive.items", Archive.filter.length > 0
+                    ? Archive.sortedEntries.length : Archive.count)
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize - 1
                 Layout.alignment: Qt.AlignVCenter
             }
 
-            // How many files are chosen.
+            // How many files are chosen, and how big they are together.
             Text {
                 visible: Archive.selected.length > 0
                 text: I18n.t("archive.selected", Archive.selected.length)
+                      + (Archive.selectedSize > 0
+                          ? " \u00b7 " + Format.size(Archive.selectedSize) : "")
                 color: Theme.textDim
                 font.pixelSize: Config.statusBarFontSize - 1
                 Layout.alignment: Qt.AlignVCenter
@@ -336,6 +510,41 @@ Rectangle {
                 font.pixelSize: Config.statusBarFontSize - 1
                 font.family: Theme.monoFamily
                 Layout.alignment: Qt.AlignVCenter
+            }
+        }
+    }
+
+    // Ctrl+F goes to the filter, as in the views of the files.
+    Shortcut {
+        sequence: "Ctrl+F"
+        onActivated: filterInput.focusInput()
+    }
+
+    // The field shows what the archive shows, even when the filter is let go
+    // from the keys of the list.
+    Connections {
+        target: Archive
+
+        function onFilterChanged() {
+            if (filterInput.text !== Archive.filter)
+                filterInput.setValue(Archive.filter);
+            window.anchorIndex = -1;
+            view.currentIndex = -1;
+            view.positionViewAtBeginning();
+        }
+
+        function onSortKeyChanged() {
+            window.anchorIndex = -1;
+        }
+
+        function onSortAscendingChanged() {
+            window.anchorIndex = -1;
+        }
+
+        function onOpenedChanged() {
+            if (Archive.opened) {
+                view.currentIndex = Archive.sortedEntries.length > 0 ? 0 : -1;
+                Qt.callLater(function () { view.forceActiveFocus(); });
             }
         }
     }

@@ -297,6 +297,8 @@ QtObject {
         "archive.totalSize": "Tamaño total: {0}",
         "archive.date": "Fecha",
         "archive.items": "{0} elementos",
+        "archive.filter": "Filtrar archivos…",
+        "archive.noMatch": "Ningún archivo coincide con el filtro.",
         "archive.empty": "El archivo comprimido está vacío.",
         "archive.error": "El archivo comprimido no se puede leer.",
         "archive.extract": "Extraer en una carpeta propia",

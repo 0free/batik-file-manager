@@ -31,11 +31,28 @@ QtObject {
     property string sortKey: "name"
     // The files stand the other way round.
     property bool sortAscending: true
+    // The words that the names of the files must hold to be shown. Empty
+    // shows every file.
+    property string filter: ""
     // The names of the files that are chosen.
     property var selected: []
     // The options of the name comparison, so that names that differ only in
     // their case stand next to each other.
     readonly property var nameCompareOptions: ({ "sensitivity": "base" })
+
+    // The room that the chosen files take together.
+    readonly property int selectedSize: {
+        var total = 0;
+        var chosen = archive.selected;
+        if (chosen.length === 0)
+            return 0;
+        for (var i = 0; i < archive.entries.length; i++) {
+            var entry = archive.entries[i];
+            if (!entry.dir && chosen.indexOf(entry.name) !== -1)
+                total += entry.size || 0;
+        }
+        return total;
+    }
 
     function compareText(a, b) {
         return String(a).localeCompare(String(b), undefined, archive.nameCompareOptions);
@@ -43,7 +60,15 @@ QtObject {
 
     // The files of the archive in the order they are shown.
     property var sortedEntries: {
-        var list = archive.entries.slice();
+        var all = archive.entries;
+        var needle = archive.filter.trim().toLowerCase();
+        var list = [];
+        for (var i = 0; i < all.length; i++) {
+            var entry = all[i];
+            if (needle.length === 0
+                    || String(entry.name || "").toLowerCase().indexOf(needle) !== -1)
+                list.push(entry);
+        }
         var key = archive.sortKey;
         var sign = archive.sortAscending ? 1 : -1;
         list.sort(function (a, b) {
@@ -106,6 +131,7 @@ QtObject {
         archive.count = 0;
         archive.files = 0;
         archive.size = 0;
+        archive.filter = "";
         archive.selected = [];
         Helper.exec(["archive-list", entry.path], function (res) {
             archive.busy = false;
@@ -136,6 +162,7 @@ QtObject {
         archive.files = 0;
         archive.size = 0;
         archive.errorText = "";
+        archive.filter = "";
         archive.selected = [];
     }
 
@@ -161,16 +188,34 @@ QtObject {
         archive.selected = list;
     }
 
+    // Choose only this file and let every other file go.
+    function selectOnly(name) {
+        archive.selected = name && name.length > 0 ? [name] : [];
+    }
+
+    // Choose the files from one place in the list to another, both counted
+    // in the list as it is shown.
+    function selectRange(from, to) {
+        var list = archive.sortedEntries;
+        var start = Math.max(0, Math.min(from, to));
+        var end = Math.min(list.length - 1, Math.max(from, to));
+        var names = [];
+        for (var i = start; i <= end; i++)
+            names.push(list[i].name);
+        archive.selected = names;
+    }
+
     // Is the file with this name chosen?
     function isSelected(name) {
         return archive.selected.indexOf(name) !== -1;
     }
 
-    // Choose all the files of the archive.
+    // Choose all the files that are shown of the archive.
     function selectAll() {
         var list = [];
-        for (var i = 0; i < archive.entries.length; i++)
-            list.push(archive.entries[i].name);
+        var shown = archive.sortedEntries;
+        for (var i = 0; i < shown.length; i++)
+            list.push(shown[i].name);
         archive.selected = list;
     }
 

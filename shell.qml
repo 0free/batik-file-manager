@@ -459,7 +459,7 @@ ShellRoot {
         id: archiveWindow
         implicitWidth: 720
         implicitHeight: 520
-        minimumSize: Qt.size(420, 280)
+        minimumSize: Qt.size(480, 300)
         color: Theme.bg
         title: Archive.name.length > 0 ? Archive.name + " - Batik Archive"
             : "Batik Archive"

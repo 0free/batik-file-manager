@@ -213,11 +213,17 @@ binary.
   when the `rar` program is installed; the other formats are made with the
   tools the system already has.
 * **The viewer of the archives** – opening an archive shows what is in it, the
-  files with their size and the date they were made, without unpacking it.
-  The viewer can unpack the archive into a folder of its own as well. The
-  columns of the list can be sorted by clicking on them, the files can be
-  chosen with the mouse, and only the chosen files can be unpacked into a
-  folder of their own.
+  files with the whole way they stand in the archive, their size and the date
+  they were made, without unpacking it. A field above the list narrows the
+  files down to those whose names hold the words that are typed; Ctrl+F goes
+  to it and Escape lets the filter go. The columns of the list can be sorted
+  by clicking on them. A click chooses one file, Ctrl adds or takes one, Shift
+  chooses a range, and the arrow keys, Home, End, Page Up and Page Down walk
+  through the files. Ctrl+A chooses every file that is shown, Ctrl+Shift+A
+  lets them all go, Space chooses the file under the keys, and Return unpacks
+  the chosen files into a folder of their own. The same can be done with the
+  buttons above the list, and the archive as a whole can be unpacked into a
+  folder of its own as well.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
   default. Under *Other* stand the sorts by the frame height, the frame width,

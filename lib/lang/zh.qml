@@ -297,6 +297,8 @@ QtObject {
         "archive.totalSize": "总大小：{0}",
         "archive.date": "日期",
         "archive.items": "{0} 项",
+        "archive.filter": "筛选文件…",
+        "archive.noMatch": "没有文件符合筛选条件。",
         "archive.empty": "压缩文件是空的。",
         "archive.error": "无法读取压缩文件。",
         "archive.extract": "解压到同名文件夹",

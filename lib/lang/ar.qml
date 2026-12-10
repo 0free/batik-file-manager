@@ -297,6 +297,8 @@ QtObject {
         "archive.totalSize": "الحجم الكلي: {0}",
         "archive.date": "التاريخ",
         "archive.items": "{0} عناصر",
+        "archive.filter": "تصفية الملفات…",
+        "archive.noMatch": "لا يوجد ملف يطابق عامل التصفية.",
         "archive.empty": "الأرشيف فارغ.",
         "archive.error": "لا يمكن قراءة الأرشيف.",
         "archive.extract": "استخراج في مجلد خاص",

@@ -297,6 +297,8 @@ QtObject {
         "archive.totalSize": "Toplam boyut: {0}",
         "archive.date": "Tarih",
         "archive.items": "{0} öğeler",
+        "archive.filter": "Dosyaları filtrele…",
+        "archive.noMatch": "Filtreyle eşleşen dosya yok.",
         "archive.empty": "Arşiv boş.",
         "archive.error": "Arşiv okunamıyor.",
         "archive.extract": "Kendi klasörüne çıkart",
