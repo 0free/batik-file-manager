@@ -18,6 +18,9 @@ QtObject {
     property bool opened: false
     property bool busy: false
     property string errorText: ""
+    // The number of the reading that is wanted now. A reading that is no
+    // longer wanted does not write its files into the archive that is open.
+    property int request: 0
 
     // The files of the archive and what is known about them.
     property var entries: []
@@ -118,27 +121,37 @@ QtObject {
         return Icons.type(mapped);
     }
 
-    // Open an archive and read what is in it.
+    // Open an archive and read what is in it. The window comes up at once
+    // and tells that it is reading, so that a big archive does not look
+    // like a slow click.
     function open(entry) {
         if (!entry || entry.dir)
             return;
+        archive.request += 1;
+        var wanted = archive.request;
         archive.path = entry.path;
         archive.name = entry.name;
         archive.kind = "";
         archive.errorText = "";
-        archive.busy = true;
         archive.entries = [];
         archive.count = 0;
         archive.files = 0;
         archive.size = 0;
         archive.filter = "";
         archive.selected = [];
+        // The reading begins before the window comes up, so that the window
+        // does not stand without the ring for a moment.
+        archive.busy = true;
+        archive.opened = true;
         Helper.exec(["archive-list", entry.path], function (res) {
-            archive.busy = false;
+            // Another archive was opened, or this one was closed, while the
+            // reading was on its way. Its answer is no longer wanted.
+            if (wanted !== archive.request)
+                return;
             if (!res || !res.ok) {
                 archive.errorText = res && res.error ? res.error
                     : I18n.t("archive.error");
-                archive.opened = true;
+                archive.busy = false;
                 return;
             }
             archive.kind = res.kind || "";
@@ -146,12 +159,13 @@ QtObject {
             archive.count = res.count || 0;
             archive.files = res.files || 0;
             archive.size = res.size || 0;
-            archive.opened = true;
+            archive.busy = false;
         });
     }
 
     // Close the archive.
     function close() {
+        archive.request += 1;
         archive.opened = false;
         archive.busy = false;
         archive.path = "";
