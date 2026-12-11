@@ -396,6 +396,7 @@ QtObject {
         "audio.unmute": "Ses açık",
         "editor.save": "Dosyayı kaydet",
         "editor.format": "Metni düzene sok",
+        "editor.wrap": "Uzun satırları sar (Alt+Z)",
         "editor.undo": "Bir adım geri",
         "editor.redo": "Bir adım ileri",
         "editor.close": "Düzenleyiciyi kapat",

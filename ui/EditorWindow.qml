@@ -16,6 +16,8 @@ Item {
     // The size of the letters of the program.
     readonly property int fontSize: Config.editorFontSize
     readonly property int lineHeight: Math.round(fontSize * 1.55)
+    // The long lines are broken at the edge of the window.
+    readonly property bool wrapLines: Config.editorWordWrap
     // The room of the numbers of the lines.
     readonly property int numberWidth: 58
     readonly property int gap: 12
@@ -257,6 +259,12 @@ Item {
         onActivated: window.closeRequested()
     }
 
+    Shortcut {
+        sequence: "Alt+Z"
+        context: Qt.WindowShortcut
+        onActivated: Config.editorWordWrap = !Config.editorWordWrap
+    }
+
     // Another file comes into the window: the search of the old text closes.
     Connections {
         target: Editor
@@ -330,6 +338,13 @@ Item {
                 icon: "redo"
                 tooltip: I18n.t("editor.redo")
                 onClicked: Editor.redo()
+            }
+
+            AppButton {
+                icon: "wrap"
+                tooltip: I18n.t("editor.wrap")
+                checked: window.wrapLines
+                onClicked: Config.editorWordWrap = !Config.editorWordWrap
             }
 
             AppButton {
@@ -482,15 +497,26 @@ Item {
         clip: true
         model: Editor.lines
         boundsBehavior: Flickable.StopAtBounds
-        // The long lines can be read by moving the view to the side.
-        contentWidth: Math.max(width, Editor.longestLine() * window.charWidth
-            + window.numberWidth + window.gap * 2)
+        // The long lines can be read by moving the view to the side, unless
+        // they are broken at the edge of the window.
+        contentWidth: window.wrapLines ? width
+            : Math.max(width, Editor.longestLine() * window.charWidth
+                + window.numberWidth + window.gap * 2)
         // The line that is written stays in the view.
         Connections {
             target: Editor
             function onActiveLineChanged() {
                 if (Editor.activeLine >= 0 && Editor.activeLine < view.count)
                     view.positionViewAtIndex(Editor.activeLine, ListView.Contain);
+            }
+        }
+
+        // The view goes back to the left when the lines are broken, so that
+        // the beginning of every line is seen.
+        Connections {
+            target: window
+            function onWrapLinesChanged() {
+                view.contentX = 0;
             }
         }
 
@@ -501,7 +527,70 @@ Item {
             required property string text
 
             width: Math.max(view.width, view.contentWidth)
-            height: window.lineHeight
+            height: window.wrapLines
+                ? Math.max(window.lineHeight, row.index === Editor.activeLine
+                    ? lineEdit.contentHeight : coloured.implicitHeight)
+                : window.lineHeight
+
+            // The places where the words that are picked out are drawn. A
+            // line that is broken has a place of its own on every part.
+            function selectionRects() {
+                var span = window.selectionSpan(row.index);
+                if (!span)
+                    return [];
+                if (!window.wrapLines)
+                    return [{ "x": span.start * window.charWidth, "y": 0,
+                              "width": span.length * window.charWidth,
+                              "height": window.lineHeight }];
+                var text = Editor.lineText(row.index);
+                var start = Math.max(0, Math.min(text.length, span.start));
+                var end = Math.max(start, Math.min(text.length, start + span.length));
+                if (end <= start)
+                    return [];
+                var height = Math.max(1, hit.positionToRectangle(0).height);
+                var count = Math.max(1, hit.lineCount);
+                var rects = [];
+                for (var line = 0; line < count; line++) {
+                    var middle = (line + 0.5) * height;
+                    var rowStart = hit.positionAt(0, middle);
+                    var rowEnd = hit.positionAt(hit.width, middle);
+                    if (rowEnd <= rowStart)
+                        rowEnd = Math.min(text.length, rowStart + 1);
+                    var from = Math.max(start, rowStart);
+                    var to = Math.min(end, rowEnd);
+                    if (to <= from)
+                        continue;
+                    var left = Math.max(0, hit.positionToRectangle(from).x);
+                    var right = to >= rowEnd ? hit.width
+                        : Math.min(hit.width, hit.positionToRectangle(to).x);
+                    if (right <= left)
+                        continue;
+                    rects.push({ "x": left, "y": line * height,
+                                 "width": right - left, "height": height });
+                }
+                return rects;
+            }
+
+            // The place of the pointer in a line. The field that knows where
+            // the line breaks is asked when the line is broken.
+            function columnAtPoint(x, y) {
+                if (!window.wrapLines)
+                    return window.columnAt(row.index, x);
+                var length = Editor.lineText(row.index).length;
+                var place = hit.positionAt(Math.max(0, x - hit.x),
+                    Math.max(0, y));
+                return Math.max(0, Math.min(length, place));
+            }
+
+            // The line that stands under a place of the pointer. The lines
+            // may have a height of their own when they are broken.
+            function lineAtPoint(x, y) {
+                if (!window.wrapLines)
+                    return window.lineAtRow(row.index, y);
+                var point = view.contentItem.mapFromItem(row, x, y);
+                var line = view.indexAt(point.x, point.y);
+                return line >= 0 ? line : row.index;
+            }
 
             // The line that is written is marked.
             Rectangle {
@@ -511,17 +600,28 @@ Item {
             }
 
             // The words that are picked out are shown behind the letters.
-            Rectangle {
+            // A line that is broken has a place of its own on every part.
+            Item {
                 id: selection
 
                 property var span: window.selectionSpan(row.index)
+                property var rects: row.selectionRects()
 
                 visible: span !== null
-                x: window.numberWidth + (span ? span.start * window.charWidth : 0)
-                y: 0
-                width: span ? span.length * window.charWidth : 0
-                height: row.height
-                color: Theme.selection
+
+                Repeater {
+                    model: selection.rects
+
+                    delegate: Rectangle {
+                        required property var modelData
+
+                        x: window.numberWidth + modelData.x
+                        y: modelData.y
+                        width: modelData.width
+                        height: modelData.height
+                        color: Theme.selection
+                    }
+                }
             }
 
             // The number of the line.
@@ -541,14 +641,40 @@ Item {
                 id: coloured
                 x: window.numberWidth
                 width: Math.max(0, row.width - x)
-                height: window.lineHeight
+                height: window.wrapLines
+                    ? Math.max(window.lineHeight, implicitHeight)
+                    : window.lineHeight
                 text: Editor.richText(row.index)
                 textFormat: Text.RichText
-                wrapMode: Text.NoWrap
+                wrapMode: window.wrapLines ? Text.WrapAtWordBoundaryOrAnywhere
+                    : Text.NoWrap
                 color: Theme.text
                 font.pixelSize: window.fontSize
                 font.family: Theme.monoFamily
                 visible: row.index !== Editor.activeLine
+            }
+
+            // The line as plain text. It knows where the broken line is and
+            // where a place of the pointer stands in it.
+            TextEdit {
+                id: hit
+                x: coloured.x
+                y: 0
+                width: coloured.width
+                text: row.text
+                textFormat: TextEdit.PlainText
+                wrapMode: window.wrapLines ? TextEdit.WrapAtWordBoundaryOrAnywhere
+                    : TextEdit.NoWrap
+                color: "transparent"
+                selectionColor: "transparent"
+                font.pixelSize: window.fontSize
+                font.family: Theme.monoFamily
+                readOnly: true
+                selectByMouse: false
+                cursorVisible: false
+                enabled: false
+                visible: window.wrapLines
+                opacity: 0
             }
 
             // The line that is written.
@@ -566,11 +692,14 @@ Item {
 
                 x: coloured.x
                 width: coloured.width
-                height: window.lineHeight
+                height: window.wrapLines
+                    ? Math.max(window.lineHeight, contentHeight)
+                    : window.lineHeight
                 visible: row.index === Editor.activeLine
-                enabled: visible
+                enabled: row.index === Editor.activeLine
                 textFormat: TextEdit.RichText
-                wrapMode: TextEdit.NoWrap
+                wrapMode: window.wrapLines ? TextEdit.WrapAtWordBoundaryOrAnywhere
+                    : TextEdit.NoWrap
                 color: Theme.text
                 font.pixelSize: window.fontSize
                 font.family: Theme.monoFamily
@@ -926,7 +1055,7 @@ Item {
                 property int pressColumn: 0
 
                 onPressed: (mouse) => {
-                    var column = window.columnAt(row.index, mouse.x);
+                    var column = row.columnAtPoint(mouse.x, mouse.y);
                     if (mouse.modifiers & Qt.ShiftModifier) {
                         Editor.extendSelection(row.index, column);
                         selectionStarted = true;
@@ -945,8 +1074,18 @@ Item {
                 onPositionChanged: (mouse) => {
                     if (!pressed || !draggingSelection)
                         return;
-                    var line = window.lineAtRow(row.index, mouse.y);
-                    var column = window.columnAt(line, mouse.x);
+                    var line = row.lineAtPoint(mouse.x, mouse.y);
+                    var column = 0;
+                    var item = view.itemAtIndex(line);
+                    if (window.wrapLines && item && item.columnAtPoint) {
+                        var point = view.contentItem.mapFromItem(row,
+                            mouse.x, mouse.y);
+                        var local = item.mapFromItem(view.contentItem,
+                            point.x, point.y);
+                        column = item.columnAtPoint(local.x, local.y);
+                    } else {
+                        column = window.columnAt(line, mouse.x);
+                    }
                     if (!selectionStarted
                         && (line !== pressLine || column !== pressColumn)) {
                         Editor.startSelection(pressLine, pressColumn);
@@ -960,7 +1099,7 @@ Item {
 
                 onDoubleClicked: (mouse) => {
                     Editor.selectWordAt(row.index,
-                        window.columnAt(row.index, mouse.x));
+                        row.columnAtPoint(mouse.x, mouse.y));
                     lineEdit.forceActiveFocus();
                 }
 

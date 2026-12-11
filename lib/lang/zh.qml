@@ -396,6 +396,7 @@ QtObject {
         "audio.unmute": "声音已开启",
         "editor.save": "保存文件",
         "editor.format": "整理文本",
+        "editor.wrap": "长行自动换行 (Alt+Z)",
         "editor.undo": "撤销一步",
         "editor.redo": "重做一步",
         "editor.close": "关闭编辑器",

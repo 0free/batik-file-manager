@@ -396,6 +396,7 @@ QtObject {
         "audio.unmute": "The sound on",
         "editor.save": "Save the file",
         "editor.format": "Put the text in order",
+        "editor.wrap": "Wrap long lines (Alt+Z)",
         "editor.undo": "Take a step back",
         "editor.redo": "Take a step forward",
         "editor.close": "Close the editor",

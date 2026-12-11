@@ -396,6 +396,7 @@ QtObject {
         "audio.unmute": "الصوت مسموع",
         "editor.save": "حفظ الملف",
         "editor.format": "ترتيب النص",
+        "editor.wrap": "لف الأسطر الطويلة (Alt+Z)",
         "editor.undo": "تراجع خطوة",
         "editor.redo": "إعادة خطوة",
         "editor.close": "إغلاق المحرر",

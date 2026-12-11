@@ -228,7 +228,9 @@ binary.
   the whole file, Ctrl+C and Ctrl+X put the picked words on the clipboard or
   take them out of the file, Ctrl+V writes the clipboard at the cursor, and
   Escape lets the selection go. A letter or Return takes the place of the
-  picked words.
+  picked words. Long lines are broken at the edge of the window; the button
+  beside *Format* in the header or Alt+Z turns this off and on, and a line
+  that is not broken can be read by moving the view to the side.
 * **The viewer of the archives** – opening an archive shows what is in it, the
   files with the whole way they stand in the archive, their size and the date
   they were made, without unpacking it. A field above the list narrows the

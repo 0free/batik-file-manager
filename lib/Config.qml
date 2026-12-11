@@ -17,6 +17,9 @@ QtObject {
     property int listFontSize: 16
     property int detailsFontSize: 16
     property int editorFontSize: 16
+    // The long lines of the editor are broken at the edge of the window. A
+    // line that is not broken can be read by moving the view to the side.
+    property bool editorWordWrap: true
     property int iconSize: 28
     property int toolbarIconSize: 32
     // The size of the marks of the files in the list and in the compact
@@ -649,6 +652,7 @@ QtObject {
     onGridFontSizeChanged: touch()
     onListFontSizeChanged: touch()
     onEditorFontSizeChanged: touch()
+    onEditorWordWrapChanged: touch()
     onIconSizeChanged: touch()
     onToolbarIconSizeChanged: touch()
     onListIconSizeChanged: touch()
@@ -988,6 +992,7 @@ QtObject {
             "gridFontSize": gridFontSize,
             "listFontSize": listFontSize,
             "editorFontSize": editorFontSize,
+            "editorWordWrap": editorWordWrap,
             "detailsFontSize": detailsFontSize,
             "iconSize": iconSize,
             "toolbarIconSize": toolbarIconSize,
@@ -1155,6 +1160,7 @@ QtObject {
         gridFontSize = Math.max(10, data["gridFontSize"] !== undefined ? data["gridFontSize"] : gridFontSize);
         listFontSize = Math.max(10, data["listFontSize"] !== undefined ? data["listFontSize"] : listFontSize);
         editorFontSize = Math.max(8, data["editorFontSize"] !== undefined ? data["editorFontSize"] : editorFontSize);
+        editorWordWrap = data["editorWordWrap"] !== undefined ? data["editorWordWrap"] : editorWordWrap;
         detailsFontSize = Math.max(10, data["detailsFontSize"] !== undefined ? data["detailsFontSize"] : detailsFontSize);
         iconSize = Math.min(48, Math.max(28, data["iconSize"] !== undefined ? data["iconSize"] : iconSize));
         toolbarIconSize = Math.min(48, Math.max(32, data["toolbarIconSize"] !== undefined ? data["toolbarIconSize"] : toolbarIconSize));
