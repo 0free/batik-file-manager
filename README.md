@@ -219,7 +219,13 @@ binary.
   with the field for the words that take the place of the found words. Enter
   goes to the next place, F3 and Shift+F3 walk through the places in either
   direction, and Escape closes the search. The buttons of the search replace
-  one place or all of them at once.
+  one place or all of them at once. Words are picked out with the mouse by
+  dragging over them or with the shift key and the arrow keys; Shift and a
+  click reaches from the cursor to the place of the pointer, Ctrl+A picks out
+  the whole file, Ctrl+C and Ctrl+X put the picked words on the clipboard or
+  take them out of the file, Ctrl+V writes the clipboard at the cursor, and
+  Escape lets the selection go. A letter or Return takes the place of the
+  picked words.
 * **The viewer of the archives** – opening an archive shows what is in it, the
   files with the whole way they stand in the archive, their size and the date
   they were made, without unpacking it. A field above the list narrows the

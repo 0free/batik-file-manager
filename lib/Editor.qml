@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "../lib"
 
@@ -37,6 +38,56 @@ QtObject {
     // The text of the line that is written when the line was taken. The text
     // that the user writes is a step of the undo when the line is left.
     property string activeBefore: ""
+
+    // The other end of the selected words. The cursor is one end and this
+    // place is the other, so that a selection can reach over many lines.
+    property int selectionAnchorLine: -1
+    property int selectionAnchorColumn: 0
+    // It is raised when the selection changes, so that the lines are drawn
+    // again.
+    property int selectionVersion: 0
+
+    readonly property bool hasSelection: selectionAnchorLine >= 0
+        && (selectionAnchorLine !== activeLine
+            || selectionAnchorColumn !== caretColumn)
+
+    // The first end of the selection in the file.
+    readonly property int selectionStartLine: {
+        var version = selectionVersion;
+        return selectionAnchorLine >= 0
+            && (selectionAnchorLine < activeLine
+                || (selectionAnchorLine === activeLine
+                    && selectionAnchorColumn <= caretColumn))
+            ? selectionAnchorLine : activeLine;
+    }
+
+    readonly property int selectionStartColumn: {
+        var version = selectionVersion;
+        if (selectionStartLine !== activeLine
+            || selectionStartLine !== selectionAnchorLine)
+            return selectionStartLine === activeLine ? caretColumn
+                : selectionAnchorColumn;
+        return Math.min(caretColumn, selectionAnchorColumn);
+    }
+
+    // The last end of the selection in the file.
+    readonly property int selectionEndLine: {
+        var version = selectionVersion;
+        return selectionAnchorLine >= 0
+            && (selectionAnchorLine > activeLine
+                || (selectionAnchorLine === activeLine
+                    && selectionAnchorColumn > caretColumn))
+            ? selectionAnchorLine : activeLine;
+    }
+
+    readonly property int selectionEndColumn: {
+        var version = selectionVersion;
+        if (selectionEndLine !== activeLine
+            || selectionEndLine !== selectionAnchorLine)
+            return selectionEndLine === activeLine ? caretColumn
+                : selectionAnchorColumn;
+        return Math.max(caretColumn, selectionAnchorColumn);
+    }
 
     // The place that the search marks in the line that is written. The mark
     // stands in the line itself and is picked out with the colours of the
@@ -161,6 +212,9 @@ QtObject {
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
+        editor.selectionAnchorLine = -1;
+        editor.selectionAnchorColumn = 0;
+        editor.selectionVersion++;
         editor.markLine = -1;
         editor.markVersion++;
         editor.undoStack = [];
@@ -192,6 +246,9 @@ QtObject {
         editor.activeLine = -1;
         editor.caretColumn = 0;
         editor.activeBefore = "";
+        editor.selectionAnchorLine = -1;
+        editor.selectionAnchorColumn = 0;
+        editor.selectionVersion++;
         editor.markLine = -1;
         editor.markVersion++;
         editor.undoStack = [];
@@ -311,6 +368,9 @@ QtObject {
         // The text of the line is written by the user, the mark of the search
         // belongs to words that are no longer there.
         editor.clearMark();
+        // The words that were picked out are no longer the words that are
+        // written; the cursor is the only end that is left.
+        editor.clearSelection();
         editor.lines.setProperty(index, "text", text);
         editor.dirty = true;
     }
@@ -334,8 +394,11 @@ QtObject {
         return String(editor.lines.get(index).text);
     }
 
-    // The line that is written takes the keyboard.
-    function setActiveLine(index, column) {
+    // The line that is written takes the keyboard. A selection is let go
+    // unless the caller asks to keep it, as the mouse does while it drags.
+    function setActiveLine(index, column, keepSelection) {
+        if (!keepSelection)
+            editor.clearSelection();
         if (index === editor.activeLine) {
             editor.caretColumn = column;
             return;
@@ -480,11 +543,12 @@ QtObject {
     }
 
     // The cursor goes to the line above or below.
-    function moveCaret(delta, column) {
+    function moveCaret(delta, column, keepSelection) {
         var index = editor.activeLine + delta;
         if (index < 0 || index >= editor.lines.count)
             return;
-        editor.setActiveLine(index, column > 0 ? column : editor.caretColumn);
+        editor.setActiveLine(index, column > 0 ? column : editor.caretColumn,
+            keepSelection);
     }
 
     // The number of the letters of the longest line.
@@ -496,6 +560,331 @@ QtObject {
                 longest = length;
         }
         return longest;
+    }
+
+    // ------------------------------------------------------------- selection
+
+    // A place in a line, kept inside the letters of the line.
+    function clampedColumn(index, column) {
+        var length = editor.lineText(index).length;
+        return Math.max(0, Math.min(length, Math.round(column)));
+    }
+
+    // The words of a line that belong to the place of the pointer. A word
+    // is a run of letters, numbers and the mark below them.
+    function isWordChar(letter) {
+        return /[A-Za-z0-9_]/.test(letter);
+    }
+
+    // The selection that a line shows. A line at the end of the selection
+    // holds only a part of it.
+    function selectionSpan(index) {
+        var version = editor.selectionVersion;
+        if (!editor.hasSelection || index < 0 || index >= editor.lines.count)
+            return null;
+        var first = editor.selectionStartLine;
+        var last = editor.selectionEndLine;
+        if (index < first || index > last)
+            return null;
+        var text = editor.lineText(index);
+        var from = index === first ? editor.selectionStartColumn : 0;
+        var to = index === last ? editor.selectionEndColumn : text.length;
+        from = Math.max(0, Math.min(text.length, from));
+        to = Math.max(0, Math.min(text.length, to));
+        if (to <= from)
+            return null;
+        return { "start": from, "length": to - from };
+    }
+
+    // The cursor is put at a place and the selection is let go. A simple
+    // click does this; the selection only begins when the pointer moves.
+    function beginSelection(index, column) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        editor.selectionAnchorLine = -1;
+        editor.selectionAnchorColumn = 0;
+        editor.setActiveLine(index, editor.clampedColumn(index, column), true);
+        editor.selectionVersion++;
+    }
+
+    // The selection begins at the place where the pointer was pressed.
+    function startSelection(index, column) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        editor.selectionAnchorLine = index;
+        editor.selectionAnchorColumn = editor.clampedColumn(index, column);
+        editor.selectionVersion++;
+    }
+
+    // The other end of the selection goes to a place. When there is no
+    // selection yet, the cursor is the end it starts from.
+    function extendSelection(index, column) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        if (editor.selectionAnchorLine < 0) {
+            editor.selectionAnchorLine = Math.max(0, editor.activeLine);
+            editor.selectionAnchorColumn = Math.max(0, editor.caretColumn);
+        }
+        editor.setActiveLine(index, editor.clampedColumn(index, column), true);
+        editor.selectionVersion++;
+    }
+
+    // The selection goes away and the cursor stays where it is.
+    function clearSelection() {
+        if (editor.selectionAnchorLine < 0)
+            return;
+        editor.selectionAnchorLine = -1;
+        editor.selectionAnchorColumn = 0;
+        editor.selectionVersion++;
+    }
+
+    // The selection goes away and the cursor stands at one of its ends.
+    function collapseSelection(toStart) {
+        if (!editor.hasSelection)
+            return;
+        var line = toStart ? editor.selectionStartLine : editor.selectionEndLine;
+        var column = toStart ? editor.selectionStartColumn : editor.selectionEndColumn;
+        editor.setActiveLine(line, column);
+    }
+
+    // The other end of the selection goes one line up or down. The column
+    // stays near the place it had, even when the line is shorter.
+    function extendCaret(delta, column) {
+        var index = editor.activeLine + delta;
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        var place = column >= 0 ? Math.min(column, editor.lineText(index).length)
+            : Math.min(editor.caretColumn, editor.lineText(index).length);
+        editor.extendSelection(index, place);
+    }
+
+    // The other end of the selection goes to the beginning or the end of the
+    // line that is written.
+    function extendToLineEdge(toStart) {
+        editor.extendSelection(editor.activeLine, toStart
+            ? 0 : editor.lineText(editor.activeLine).length);
+    }
+
+    // The other end of the selection goes one letter to the left or right,
+    // and over the end of a line when there is no letter left.
+    function extendHorizontally(direction) {
+        var line = editor.activeLine;
+        var column = editor.caretColumn;
+        if (direction < 0) {
+            if (column > 0)
+                column--;
+            else if (line > 0) {
+                line--;
+                column = editor.lineText(line).length;
+            } else
+                return;
+        } else {
+            if (column < editor.lineText(line).length)
+                column++;
+            else if (line < editor.lines.count - 1) {
+                line++;
+                column = 0;
+            } else
+                return;
+        }
+        editor.extendSelection(line, column);
+    }
+
+    // All the words of the file are picked out.
+    function selectAll() {
+        if (editor.lines.count === 0)
+            return;
+        editor.commitLine();
+        var last = editor.lines.count - 1;
+        editor.selectionAnchorLine = 0;
+        editor.selectionAnchorColumn = 0;
+        editor.setActiveLine(last, editor.lineText(last).length, true);
+        editor.selectionVersion++;
+    }
+
+    // The word under the pointer is picked out.
+    function selectWordAt(index, column) {
+        if (index < 0 || index >= editor.lines.count)
+            return;
+        var text = editor.lineText(index);
+        var at = Math.max(0, Math.min(text.length, Math.round(column)));
+        if (at >= text.length && at > 0)
+            at--;
+        if (!editor.isWordChar(text.charAt(at)) && at > 0
+            && editor.isWordChar(text.charAt(at - 1)))
+            at--;
+        if (!editor.isWordChar(text.charAt(at))) {
+            editor.beginSelection(index, column);
+            return;
+        }
+        var from = at;
+        while (from > 0 && editor.isWordChar(text.charAt(from - 1)))
+            from--;
+        var to = at;
+        while (to < text.length && editor.isWordChar(text.charAt(to)))
+            to++;
+        editor.selectionAnchorLine = index;
+        editor.selectionAnchorColumn = from;
+        editor.setActiveLine(index, to, true);
+        editor.selectionVersion++;
+    }
+
+    // The words that the selection holds.
+    function selectionText() {
+        if (!editor.hasSelection)
+            return "";
+        var first = editor.selectionStartLine;
+        var last = editor.selectionEndLine;
+        var parts = [];
+        for (var i = first; i <= last; i++) {
+            var text = editor.lineText(i);
+            if (i === first && i === last)
+                parts.push(text.substring(editor.selectionStartColumn,
+                    editor.selectionEndColumn));
+            else if (i === first)
+                parts.push(text.substring(editor.selectionStartColumn));
+            else if (i === last)
+                parts.push(text.substring(0, editor.selectionEndColumn));
+            else
+                parts.push(text);
+        }
+        return parts.join("\n");
+    }
+
+    // The selection is put on the clipboard of the desktop.
+    function copySelection() {
+        if (!editor.hasSelection)
+            return false;
+        Quickshell.clipboardText = editor.selectionText();
+        return true;
+    }
+
+    // The selection is put on the clipboard and taken out of the file.
+    function cutSelection() {
+        if (!editor.copySelection())
+            return false;
+        editor.replaceSelection("");
+        return true;
+    }
+
+    // The text of the clipboard takes the place of the selection, or stands
+    // at the cursor when nothing is selected.
+    function paste() {
+        var text = String(Quickshell.clipboardText || "");
+        if (text.length === 0)
+            return false;
+        return editor.insertText(text);
+    }
+
+    // Text is written at the cursor, or in the place of the selection.
+    function insertText(text) {
+        return editor.replaceSelection(text);
+    }
+
+    // The selection is changed to a piece of text. Without a selection the
+    // text is put at the cursor.
+    function replaceSelection(text) {
+        if (editor.activeLine < 0 || editor.activeLine >= editor.lines.count)
+            return false;
+        var first;
+        var firstColumn;
+        var last;
+        var lastColumn;
+        if (editor.hasSelection) {
+            first = editor.selectionStartLine;
+            firstColumn = editor.selectionStartColumn;
+            last = editor.selectionEndLine;
+            lastColumn = editor.selectionEndColumn;
+        } else {
+            first = editor.activeLine;
+            firstColumn = editor.caretColumn;
+            last = first;
+            lastColumn = editor.caretColumn;
+        }
+        return editor.replaceRange(first, firstColumn, last, lastColumn,
+            String(text));
+    }
+
+    // The words between two places are changed to a piece of text, which may
+    // hold lines of its own. One step of the undo takes the whole change back.
+    function replaceRange(first, firstColumn, last, lastColumn, text) {
+        if (first < 0 || first >= editor.lines.count
+            || last < 0 || last >= editor.lines.count)
+            return false;
+        if (first > last || (first === last && firstColumn > lastColumn)) {
+            var swapLine = first;
+            var swapColumn = firstColumn;
+            first = last;
+            firstColumn = lastColumn;
+            last = swapLine;
+            lastColumn = swapColumn;
+        }
+        firstColumn = editor.clampedColumn(first, firstColumn);
+        lastColumn = editor.clampedColumn(last, lastColumn);
+
+        // The text that the user has just written is a step of the undo of
+        // its own before the words are changed.
+        editor.commitLine();
+
+        var before = [];
+        for (var i = first; i <= last; i++)
+            before.push(editor.lineText(i));
+
+        var prefix = before[0].substring(0, firstColumn);
+        var suffix = before[before.length - 1].substring(lastColumn);
+        var inserted = String(text).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        var after = inserted.split("\n");
+        after[0] = prefix + after[0];
+        after[after.length - 1] = after[after.length - 1] + suffix;
+
+        var same = before.length === after.length;
+        if (same) {
+            for (var s = 0; s < after.length; s++) {
+                if (before[s] !== after[s]) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (same)
+            return false;
+
+        editor.pushUndo(first, before, after);
+
+        // The lines that stay are filled, the lines that are more are put
+        // after them, the lines that are too many are taken away.
+        for (var line = 0; line < after.length; line++) {
+            if (line < before.length)
+                editor.lines.setProperty(first + line, "text", after[line]);
+            else
+                editor.lines.insert(first + line, { "text": after[line] });
+        }
+        var extra = before.length - after.length;
+        for (var gone = 0; gone < extra; gone++)
+            editor.lines.remove(first + after.length);
+
+        editor.pieces.splice(first, before.length);
+        editor.states.splice(first, before.length);
+        for (var piece = 0; piece < after.length; piece++) {
+            editor.pieces.splice(first + piece, 0, []);
+            editor.states.splice(first + piece, 0, 0);
+        }
+
+        editor.pieceVersion++;
+        editor.textVersion++;
+        editor.dirty = true;
+        var endLine = first + after.length - 1;
+        editor.activeLine = endLine;
+        editor.caretColumn = after[after.length - 1].length - suffix.length;
+        editor.activeBefore = after[after.length - 1];
+        editor.clearSelection();
+        editor.clearMark();
+        for (var changed = 0; changed < after.length; changed++) {
+            editor.lineUpdated(first + changed);
+            editor.refreshPieces(first + changed);
+        }
+        editor.lineTimer.restart();
+        return true;
     }
 
     // ---------------------------------------------------------------- search
@@ -608,6 +997,7 @@ QtObject {
         // keyboard, the replacement is a step of its own.
         if (editor.activeLine >= 0 && editor.activeLine < editor.lines.count)
             editor.activeBefore = String(editor.lines.get(editor.activeLine).text);
+        editor.clearSelection();
         editor.clearMark();
         for (var u = 0; u < changed.length; u++) {
             editor.lineUpdated(changed[u]);
@@ -692,6 +1082,7 @@ QtObject {
         // The text that the line has now is the text it had when it took
         // the keyboard.
         editor.activeBefore = texts.length > 0 ? String(texts[0]) : "";
+        editor.clearSelection();
         editor.clearMark();
         // The field that shows the line reads the text again.
         editor.lineUpdated(at);

@@ -188,6 +188,28 @@ Item {
         refreshSearch();
     }
 
+    // The line that stands under a place of the pointer. The line that is
+    // held begins the count, and the pointer may have left it.
+    function lineAtRow(index, y) {
+        var line = index + Math.floor(y / window.lineHeight);
+        return Math.max(0, Math.min(Editor.lines.count - 1, line));
+    }
+
+    // The place of the pointer in a line. The width of a letter is needed
+    // to know the column; without it the line is taken as a whole.
+    function columnAt(index, x) {
+        var length = Editor.lineText(index).length;
+        if (window.charWidth <= 0)
+            return 0;
+        var place = Math.round((x - window.numberWidth) / window.charWidth);
+        return Math.max(0, Math.min(length, place));
+    }
+
+    // The words of a line that the selection covers, or nothing.
+    function selectionSpan(index) {
+        return Editor.selectionSpan(index);
+    }
+
     // The keys of the editor. The line that is written keeps its own keys
     // for undo and redo, where the field would otherwise keep them.
     Shortcut {
@@ -488,6 +510,20 @@ Item {
                 color: Theme.dark ? "#1b222c" : "#e7edf6"
             }
 
+            // The words that are picked out are shown behind the letters.
+            Rectangle {
+                id: selection
+
+                property var span: window.selectionSpan(row.index)
+
+                visible: span !== null
+                x: window.numberWidth + (span ? span.start * window.charWidth : 0)
+                y: 0
+                width: span ? span.length * window.charWidth : 0
+                height: row.height
+                color: Theme.selection
+            }
+
             // The number of the line.
             Text {
                 id: number
@@ -540,7 +576,10 @@ Item {
                 font.family: Theme.monoFamily
                 selectionColor: Theme.selection
                 selectedTextColor: Theme.selectionText
-                selectByMouse: true
+                // The words are picked out by the editor itself, so that a
+                // selection can reach over many lines. The field only shows
+                // the part that stands in the line that is written.
+                selectByMouse: false
 
                 // The line takes the keyboard and shows the colours of its
                 // pieces.
@@ -558,11 +597,46 @@ Item {
 
                 // The search has marked a place in this line.
                 function applyMark() {
-                    if (row.index !== Editor.activeLine || Editor.markLine !== row.index)
+                    if (row.index !== Editor.activeLine)
                         return;
+                    // The words that the reader picked out are the words that
+                    // are shown now, the mark of the search waits.
+                    if (Editor.hasSelection) {
+                        lineEdit.applySelection();
+                        return;
+                    }
+                    if (Editor.markLine !== row.index) {
+                        lineEdit.deselect();
+                        lineEdit.syncCaret();
+                        return;
+                    }
                     var from = Math.max(0, Math.min(lineEdit.length, Editor.markFrom));
                     var to = Math.max(0, Math.min(lineEdit.length, Editor.markTo));
                     lineEdit.select(from, to);
+                }
+
+                // The place of the writing cursor in the field follows the
+                // place that the editor holds. While words are picked out
+                // the field keeps its own selection.
+                function syncCaret() {
+                    if (Editor.hasSelection)
+                        return;
+                    var place = Math.min(Editor.caretColumn, lineEdit.length);
+                    if (lineEdit.cursorPosition !== place)
+                        lineEdit.cursorPosition = place;
+                }
+
+                // The part of the selection that stands in this line.
+                function applySelection() {
+                    if (row.index !== Editor.activeLine)
+                        return;
+                    var span = Editor.selectionSpan(row.index);
+                    if (!span) {
+                        lineEdit.deselect();
+                        lineEdit.syncCaret();
+                        return;
+                    }
+                    lineEdit.select(span.start, span.start + span.length);
                 }
 
                 // The line takes the keyboard.
@@ -603,6 +677,20 @@ Item {
                     }
                 }
 
+                // The reader has picked out other words.
+                Connections {
+                    target: Editor
+                    function onSelectionVersionChanged() {
+                        lineEdit.applySelection();
+                    }
+
+                    // The cursor has gone to another place without picking
+                    // out words, as a simple click does.
+                    function onCaretColumnChanged() {
+                        lineEdit.syncCaret();
+                    }
+                }
+
                 // The program has changed the text of the line, the field
                 // reads it again.
                 Connections {
@@ -626,6 +714,10 @@ Item {
                 onTextChanged: {
                     if (lineEdit.loading)
                         return;
+                    // A field of a line that is not written any more must not
+                    // write its old words into the line it shows now.
+                    if (row.index !== Editor.activeLine)
+                        return;
                     // The program has changed the line since the field was
                     // filled. The program has the newer text, the field must
                     // read it again and not write its own text into the line.
@@ -634,33 +726,148 @@ Item {
                     Editor.setLineText(row.index, lineEdit.getText(0, lineEdit.length));
                 }
 
-                onCursorPositionChanged: Editor.setCaretColumn(lineEdit.cursorPosition)
+                onCursorPositionChanged: {
+                    // A new text in the field moves the cursor by itself;
+                    // that place is not a place of the editor.
+                    if (lineEdit.loading)
+                        return;
+                    // A line that has just lost the keyboard must not write
+                    // its old place over the place of the new line.
+                    if (row.index === Editor.activeLine)
+                        Editor.setCaretColumn(lineEdit.cursorPosition);
+                }
 
                 Keys.onPressed: (event) => {
-                    if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier)) {
+                    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                    var shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+                    var alt = (event.modifiers & Qt.AltModifier) !== 0;
+                    var meta = (event.modifiers & Qt.MetaModifier) !== 0;
+
+                    if (event.key === Qt.Key_Z && ctrl) {
                         // The field has an undo of its own, but the steps of
                         // the file are the steps of the editor.
-                        if (event.modifiers & Qt.ShiftModifier)
+                        if (shift)
                             Editor.redo();
                         else
                             Editor.undo();
                         event.accepted = true;
                         return;
                     }
-                    if (event.key === Qt.Key_Y && (event.modifiers & Qt.ControlModifier)) {
+                    if (event.key === Qt.Key_Y && ctrl) {
                         Editor.redo();
                         event.accepted = true;
                         return;
                     }
+                    if (event.key === Qt.Key_A && ctrl) {
+                        Editor.selectAll();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_C && ctrl) {
+                        // Without a selection the field copies the mark of
+                        // the search in its own way.
+                        if (Editor.copySelection())
+                            event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_X && ctrl) {
+                        if (Editor.cutSelection())
+                            event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_V && ctrl) {
+                        // The text may hold lines of its own, so it is put
+                        // in the file by the editor and not by the field.
+                        Editor.paste();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_Escape && Editor.hasSelection) {
+                        Editor.clearSelection();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (Editor.hasSelection
+                        && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)) {
+                        Editor.replaceSelection("");
+                        event.accepted = true;
+                        return;
+                    }
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        Editor.splitLine();
+                        if (Editor.hasSelection)
+                            Editor.replaceSelection("\n");
+                        else
+                            Editor.splitLine();
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Tab) {
-                        Editor.indentLine();
+                        if (Editor.hasSelection)
+                            Editor.replaceSelection("    ");
+                        else
+                            Editor.indentLine();
                         event.accepted = true;
                         return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_Left) {
+                        Editor.extendHorizontally(-1);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_Right) {
+                        Editor.extendHorizontally(1);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_Up) {
+                        Editor.extendCaret(-1, -1);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_Down) {
+                        Editor.extendCaret(1, -1);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_Home) {
+                        Editor.extendToLineEdge(true);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_End) {
+                        Editor.extendToLineEdge(false);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_PageUp) {
+                        var up = Math.max(1, Math.floor(view.height / window.lineHeight) - 1);
+                        Editor.extendCaret(-up, -1);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (shift && !ctrl && event.key === Qt.Key_PageDown) {
+                        var down = Math.max(1, Math.floor(view.height / window.lineHeight) - 1);
+                        Editor.extendCaret(down, -1);
+                        event.accepted = true;
+                        return;
+                    }
+                    // A simple arrow lets the selection go; the cursor moves
+                    // from the end it is near.
+                    if (Editor.hasSelection && event.key === Qt.Key_Left) {
+                        Editor.collapseSelection(true);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (Editor.hasSelection && event.key === Qt.Key_Right) {
+                        Editor.collapseSelection(false);
+                        event.accepted = true;
+                        return;
+                    }
+                    if (Editor.hasSelection && event.key === Qt.Key_Up) {
+                        Editor.clearSelection();
+                    }
+                    if (Editor.hasSelection && event.key === Qt.Key_Down) {
+                        Editor.clearSelection();
                     }
                     if (event.key === Qt.Key_Backspace && lineEdit.cursorPosition === 0) {
                         Editor.joinLine();
@@ -674,6 +881,15 @@ Item {
                     }
                     if (event.key === Qt.Key_Down) {
                         Editor.moveCaret(1, 0);
+                        event.accepted = true;
+                        return;
+                    }
+                    // A letter takes the place of the words that are picked
+                    // out. Without a selection the field writes in its own
+                    // way, with the colours of the line.
+                    if (Editor.hasSelection && event.text.length > 0
+                        && !ctrl && !alt && !meta) {
+                        Editor.replaceSelection(event.text);
                         event.accepted = true;
                         return;
                     }
@@ -695,22 +911,62 @@ Item {
                 lineEdit.readText();
             }
 
-            // The click on a line puts the cursor in it.
+            // The pointer puts the cursor in a line and picks out the words
+            // between the place it was pressed and the place it is let go.
             MouseArea {
+                id: textMouse
                 anchors.fill: parent
-                enabled: row.index !== Editor.activeLine
+                hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
-                onClicked: (mouse) => {
-                    // The width of a letter is needed to know the column the
-                    // pointer is in. When the font of the program has no
-                    // width at all, the line simply is taken as a whole.
-                    var column = window.charWidth > 0
-                        ? Math.round((mouse.x - window.numberWidth) / window.charWidth)
-                        : 0;
-                    Editor.setActiveLine(row.index, Math.max(0, column));
+                acceptedButtons: Qt.LeftButton
+                preventStealing: true
+                property bool draggingSelection: false
+                property bool selectionStarted: false
+                property int pressLine: 0
+                property int pressColumn: 0
+
+                onPressed: (mouse) => {
+                    var column = window.columnAt(row.index, mouse.x);
+                    if (mouse.modifiers & Qt.ShiftModifier) {
+                        Editor.extendSelection(row.index, column);
+                        selectionStarted = true;
+                    } else {
+                        Editor.beginSelection(row.index, column);
+                        pressLine = row.index;
+                        pressColumn = column;
+                        selectionStarted = false;
+                    }
+                    draggingSelection = true;
                     // The field of the search may have had the keys; a click
                     // on the text gives them back to the line.
                     lineEdit.forceActiveFocus();
+                }
+
+                onPositionChanged: (mouse) => {
+                    if (!pressed || !draggingSelection)
+                        return;
+                    var line = window.lineAtRow(row.index, mouse.y);
+                    var column = window.columnAt(line, mouse.x);
+                    if (!selectionStarted
+                        && (line !== pressLine || column !== pressColumn)) {
+                        Editor.startSelection(pressLine, pressColumn);
+                        selectionStarted = true;
+                    }
+                    if (selectionStarted)
+                        Editor.extendSelection(line, column);
+                }
+
+                onReleased: draggingSelection = false
+
+                onDoubleClicked: (mouse) => {
+                    Editor.selectWordAt(row.index,
+                        window.columnAt(row.index, mouse.x));
+                    lineEdit.forceActiveFocus();
+                }
+
+                onWheel: (wheel) => {
+                    // The wheel still moves the list under the pointer.
+                    wheel.accepted = false;
                 }
             }
         }
