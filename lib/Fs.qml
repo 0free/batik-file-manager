@@ -581,17 +581,14 @@ QtObject {
     // Whether a file is an archive that can be unpacked. The kind of the
     // archive is told by its name, a file that is not one of them cannot be
     // extracted and the menu does not offer it.
+    function isArchivePath(name) {
+        return Archive.canOpenPath(name);
+    }
+
     function isArchive(entry) {
         if (!entry || entry.dir || entry.link)
             return false;
-        var name = String(entry.name || "").toLowerCase();
-        return name.endsWith(".tar.gz") || name.endsWith(".tgz")
-            || name.endsWith(".tar.bz2") || name.endsWith(".tbz2")
-            || name.endsWith(".tar.xz") || name.endsWith(".txz")
-            || name.endsWith(".tar") || name.endsWith(".zip")
-            || name.endsWith(".gz") || name.endsWith(".bz2")
-            || name.endsWith(".xz") || name.endsWith(".7z")
-            || name.endsWith(".rar");
+        return isArchivePath(entry.name);
     }
 
     function validLeafName(name) {
@@ -1702,6 +1699,38 @@ QtObject {
         }, true, paths.join(end) + end);
     }
 
+    // Open an archive with the application that was chosen for it. Without
+    // a default of its own the viewer of batik shows it. An application of
+    // the desktop may be the default of the kind of file as well, the other
+    // programs of the session name it in the same files.
+    function openArchive(entry) {
+        if (Config.archiveDefaultApp === Archive.viewerId) {
+            Archive.open(entry);
+            return;
+        }
+        Helper.exec(["apps", entry.path], function (res) {
+            if (!res || !res.ok || !res.default
+                    || res.default === Archive.viewerId
+                    || String(res.default).toLowerCase().indexOf("batik") !== -1) {
+                Archive.open(entry);
+                return;
+            }
+            var chosen = null;
+            var list = res.apps || [];
+            for (var i = 0; i < list.length; i++) {
+                if (list[i] && list[i].id === res.default) {
+                    chosen = list[i];
+                    break;
+                }
+            }
+            if (!chosen) {
+                Archive.open(entry);
+                return;
+            }
+            openWith(chosen, [entry.path], false);
+        });
+    }
+
     function openEntry(entry) {
         if (!entry)
             return;
@@ -1715,9 +1744,10 @@ QtObject {
             return;
         }
         // An archive is shown in the viewer of batik, the files it holds
-        // are seen without unpacking it.
+        // are seen without unpacking it, unless another application was
+        // chosen for the archives.
         if (isArchive(entry)) {
-            Archive.open(entry);
+            openArchive(entry);
             return;
         }
         Helper.exec(["open", entry.path], function (res) {
@@ -1755,6 +1785,17 @@ QtObject {
         var list = [];
         for (var i = 0; i < paths.length; i++)
             list.push(paths[i]);
+        var archivePath = isArchivePath(list[0]);
+        // The viewer of batik is not a desktop entry. Its choice is kept in
+        // the settings of batik, the choice opens the archive here.
+        if (typeof app !== "string"
+                && (app.internal === true || app.id === Archive.viewerId)) {
+            if (always && archivePath)
+                Config.archiveDefaultApp = Archive.viewerId;
+            var name = list[0].substring(list[0].lastIndexOf("/") + 1);
+            Archive.open({ "path": list[0], "name": name, "dir": false });
+            return;
+        }
         var command = (typeof app === "string") ? app
             : (app.exec ? app.exec : "");
         if (!command) {
@@ -1771,10 +1812,15 @@ QtObject {
         // the application of the list has an id, a command line has none.
         if (always && typeof app !== "string" && app.id) {
             Helper.exec(["setdefault", app.id, list[0]], function (res) {
-                if (res && res.ok)
+                if (res && res.ok) {
+                    // The desktop application takes the archives again. The
+                    // viewer of batik is no longer the chosen default.
+                    if (archivePath && Config.archiveDefaultApp === Archive.viewerId)
+                        Config.archiveDefaultApp = "";
                     launch();
-                else
+                } else {
                     error(res && res.error ? res.error : I18n.t("openWith.failed"));
+                }
             });
             return;
         }

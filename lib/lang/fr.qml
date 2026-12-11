@@ -417,6 +417,7 @@ QtObject {
         "openWith.open": "Ouvrir",
         "openWith.always": "Toujours",
         "openWith.defaultBadge": "Par défaut",
+        "openWith.archiveViewer": "Visionneuse d’archives Batik",
         "openWith.noMatch": "Aucune application correspond",
         "openWith.failed": "L'application n'a pas pu démarrer",
         "menu.rename": "Renommer",

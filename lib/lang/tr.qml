@@ -417,6 +417,7 @@ QtObject {
         "openWith.open": "Aç",
         "openWith.always": "Her zaman",
         "openWith.defaultBadge": "Varsayılan",
+        "openWith.archiveViewer": "Batik arşiv görüntüleyici",
         "openWith.noMatch": "Eşleşen uygulama yok",
         "openWith.failed": "Uygulama başlatılamadı",
         "menu.rename": "Yeniden adlandır",

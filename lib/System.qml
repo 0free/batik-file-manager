@@ -298,20 +298,47 @@ QtObject {
     // name of the file of the desktop entry, "chromium.desktop".
     property string defaultApplication: ""
 
+    function archiveViewer() {
+        return {
+            "id": Archive.viewerId,
+            "name": I18n.t("openWith.archiveViewer"),
+            "exec": "",
+            "icon": "archive",
+            "iconPath": Icons.type("archive"),
+            "match": true,
+            "internal": true
+        };
+    }
+
     function loadApplications(path) {
         Helper.exec(path ? ["apps", path] : ["apps"], function (res) {
+            var archivePath = !!path && Archive.canOpenPath(path);
             if (!res || !res.ok) {
                 applicationMime = "";
-                defaultApplication = "";
-                applications = [];
+                defaultApplication = archivePath ? Archive.viewerId : "";
+                applications = archivePath ? [archiveViewer()] : [];
                 return;
             }
             // The kind of the file and the application that opens it are set
             // before the list, so that the list already knows them. Otherwise
             // the list would still carry the default of the file of before.
             applicationMime = res.mime || "";
-            defaultApplication = res.default || "";
-            applications = res.apps || [];
+            var list = res.apps || [];
+            var chosen = res.default || "";
+            if (archivePath) {
+                // The viewer of batik stands at the top of the list of the
+                // archives. It is a choice of batik, not a desktop entry.
+                var withoutViewer = [];
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && list[i].id !== Archive.viewerId)
+                        withoutViewer.push(list[i]);
+                }
+                list = [archiveViewer()].concat(withoutViewer);
+                if (Config.archiveDefaultApp === Archive.viewerId || !chosen)
+                    chosen = Archive.viewerId;
+            }
+            defaultApplication = chosen;
+            applications = list;
             loadApplicationIcons();
         });
     }
@@ -352,15 +379,17 @@ QtObject {
             var app = list[i];
             if (!app)
                 continue;
-            var path = app.icon && app.icon.charAt(0) === "/" ? app.icon
-                : (Object.prototype.hasOwnProperty.call(map, app.icon) ? map[app.icon] : "");
+            var path = app.iconPath && app.iconPath.length > 0 ? app.iconPath
+                : (app.icon && app.icon.charAt(0) === "/" ? app.icon
+                : (Object.prototype.hasOwnProperty.call(map, app.icon) ? map[app.icon] : ""));
             result.push({
                 "id": app.id,
                 "name": app.name,
                 "exec": app.exec,
                 "icon": app.icon,
                 "iconPath": path,
-                "match": app.match
+                "match": app.match,
+                "internal": app.internal === true
             });
         }
         return result;

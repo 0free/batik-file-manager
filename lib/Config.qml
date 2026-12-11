@@ -26,6 +26,10 @@ QtObject {
     property int videoIconSize: 32
     property int photoIconSize: 32
     property int archiveIconSize: 28
+    // The viewer that was chosen for the archives with "Always". An empty
+    // value follows the default of the desktop; when the desktop names none,
+    // the viewer of batik shows the archives.
+    property string archiveDefaultApp: ""
     // Thumbnail size in pixels for video/PDF previews.
     property int thumbnailSize: 256
 
@@ -652,6 +656,7 @@ QtObject {
     onVideoIconSizeChanged: touch()
     onPhotoIconSizeChanged: touch()
     onArchiveIconSizeChanged: touch()
+    onArchiveDefaultAppChanged: touch()
     // A thumbnail size always comes with the width of its tile, so that a
     // bigger thumbnail is shown in a bigger tile.
     onThumbnailSizeChanged: {
@@ -991,6 +996,7 @@ QtObject {
             "videoIconSize": videoIconSize,
             "photoIconSize": photoIconSize,
             "archiveIconSize": archiveIconSize,
+            "archiveDefaultApp": archiveDefaultApp,
             // The old key keeps the value that folders follow by default.
             "thumbnailSize": defaultThumbnailSize,
             "thumbnailTileWidths": thumbnailTileWidths,
@@ -1162,6 +1168,8 @@ QtObject {
             data["photoIconSize"] !== undefined ? data["photoIconSize"] : photoIconSize));
         archiveIconSize = Math.min(48, Math.max(12,
             data["archiveIconSize"] !== undefined ? data["archiveIconSize"] : archiveIconSize));
+        archiveDefaultApp = data["archiveDefaultApp"] !== undefined
+            ? String(data["archiveDefaultApp"]) : archiveDefaultApp;
         // The size in the settings file is the size that folders follow
         // when they have no size of their own. Older files have only this
         // one size, so it becomes the default.

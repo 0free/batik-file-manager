@@ -211,7 +211,10 @@ binary.
   Beside the zips, the tars and the 7z
   archives, the rar archives are read as well. A rar archive can be made too,
   when the `rar` program is installed; the other formats are made with the
-  tools the system already has.
+  tools the system already has. *Open with* offers the archive viewer of batik
+  for an archive as well. Picking it with *Always* keeps it as the choice for
+  archives; when another application is the default of the kind of archive,
+  opening the archive is handed to that application instead.
 * **The text editor** – files are opened in a window of their own with the
   words of a program picked out in colours. Ctrl+S saves the file, Ctrl+W
   closes the window, Ctrl+Z takes a step back and Ctrl+Shift+Z or Ctrl+Y a

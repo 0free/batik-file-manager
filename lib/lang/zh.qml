@@ -417,6 +417,7 @@ QtObject {
         "openWith.open": "打开",
         "openWith.always": "始终",
         "openWith.defaultBadge": "默认",
+        "openWith.archiveViewer": "Batik 压缩包查看器",
         "openWith.noMatch": "没有匹配的应用程序",
         "openWith.failed": "无法启动应用程序",
         "menu.rename": "重命名",

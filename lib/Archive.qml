@@ -10,6 +10,10 @@ pragma Singleton
 QtObject {
     id: archive
 
+    // The name of the viewer in the list of applications. It is not a
+    // desktop entry of the session, the choice is kept by batik itself.
+    readonly property string viewerId: "batik-archive-viewer"
+
     // The archive that is open.
     property string path: ""
     property string name: ""
@@ -97,6 +101,20 @@ QtObject {
         var text = String(name);
         var cut = text.lastIndexOf("/");
         return cut === -1 ? text : text.substring(cut + 1);
+    }
+
+    // Whether a name is one of the archives that batik can show. The kind of
+    // the archive is told by its name, the same list is used by the menu,
+    // the viewer and the chooser of the application.
+    function canOpenPath(path) {
+        var name = String(path || "").toLowerCase();
+        return name.endsWith(".tar.gz") || name.endsWith(".tgz")
+            || name.endsWith(".tar.bz2") || name.endsWith(".tbz2")
+            || name.endsWith(".tar.xz") || name.endsWith(".txz")
+            || name.endsWith(".tar") || name.endsWith(".zip")
+            || name.endsWith(".gz") || name.endsWith(".bz2")
+            || name.endsWith(".xz") || name.endsWith(".7z")
+            || name.endsWith(".rar");
     }
 
     // The mark of a file of the archive. The kind of the file is told by its
