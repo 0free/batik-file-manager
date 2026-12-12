@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
@@ -1853,11 +1853,42 @@ fn group_by_parent(sources: &[(PathBuf, PathBuf, String)]) -> Vec<(PathBuf, Vec<
     groups
 }
 
+/// The password that the file manager gives to the helper through its pipe.
+/// An empty pipe means that the archive is not locked.
+fn password_from_stdin() -> Option<String> {
+    // A helper that is run by hand must not wait for a password that no
+    // pipe will bring. In the file manager the pipe is always there.
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        return None;
+    }
+    let text = text.trim_end_matches(['\r', '\n']).to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// Pack the given files into an archive, without a password.
+#[cfg(test)]
+fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, String> {
+    cmd_compress_with_password(paths, format, dest, None)
+}
+
 /// Pack the given files into an archive.
 /// Format: zip|tar|tar.gz|tar.bz2|tar.xz|7z|rar.
 /// The files keep their names in the archive, not the whole path of the
 /// place where they live.
-fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, String> {
+fn cmd_compress_with_password(
+    paths: &[String],
+    format: &str,
+    dest: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
     if paths.is_empty() {
         return Err("compress requires at least one path".into());
     }
@@ -1866,6 +1897,12 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         "zip" | "tar" | "tar.gz" | "tar.bz2" | "tar.xz" | "7z" | "rar"
     ) {
         return Err(format!("unsupported format: {}", format));
+    }
+    // The tar tools of the system have no password of their own.
+    if password.is_some()
+        && matches!(format, "tar" | "tar.gz" | "tar.bz2" | "tar.xz")
+    {
+        return Err("tar archives cannot be locked, choose zip, 7z or rar".into());
     }
     // The files that are packed, with the name they have in the archive.
     let mut sources: Vec<(PathBuf, PathBuf, String)> = Vec::new();
@@ -1966,7 +2003,11 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
             if tool_exists("zip") {
                 for (dir, names) in groups {
                     let mut command = Command::new("zip");
-                    command.arg("-r").arg(&out_name);
+                    command.arg("-r");
+                    if let Some(password) = password {
+                        command.arg("-P").arg(password);
+                    }
+                    command.arg(&out_name);
                     for name in &names {
                         command.arg(member_name(name));
                     }
@@ -1984,7 +2025,11 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
                     // Links are stored as links. Following them would walk
                     // into the same folder again and find the socket under
                     // another name, past the name that was left out.
-                    command.arg("a").arg("-tzip").arg("-snl").arg(&out_name);
+                    command.arg("a").arg("-tzip").arg("-snl");
+                    if let Some(password) = password {
+                        command.arg(format!("-p{}", password));
+                    }
+                    command.arg(&out_name);
                     for name in &names {
                         command.arg(member_name(name));
                     }
@@ -2003,7 +2048,11 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
         "7z" => {
             for (dir, names) in group_by_parent(&sources) {
                 let mut command = Command::new("7z");
-                command.arg("a").arg("-t7z").arg("-snl").arg(&out_name);
+                command.arg("a").arg("-t7z").arg("-snl");
+                if let Some(password) = password {
+                    command.arg(format!("-p{}", password));
+                }
+                command.arg(&out_name);
                 for name in &names {
                     command.arg(member_name(name));
                 }
@@ -2019,7 +2068,11 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
             // tools of the system can read them but not write them.
             for (dir, names) in group_by_parent(&sources) {
                 let mut command = Command::new("rar");
-                command.arg("a").arg("-r").arg(&out_name);
+                command.arg("a").arg("-r");
+                if let Some(password) = password {
+                    command.arg(format!("-p{}", password));
+                }
+                command.arg(&out_name);
                 for name in &names {
                     command.arg(member_name(name));
                 }
@@ -2045,13 +2098,21 @@ fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, St
 }
 
 /// The names of the files that are in an archive.
-fn list_archive(archive: &Path, kind: &str) -> Result<Vec<String>, String> {
+fn list_archive(
+    archive: &Path,
+    kind: &str,
+    password: Option<&str>,
+) -> Result<Vec<String>, String> {
     let output = match kind {
-        "zip" => Command::new("unzip")
-            .arg("-Z1")
-            .arg(tool_path(archive))
-            .output()
-            .map_err(|e| format!("unzip is not available: {}", e))?,
+        "zip" => {
+            // The names of a zip are not locked, the password is only
+            // needed when the files themselves are unpacked.
+            Command::new("unzip")
+                .arg("-Z1")
+                .arg(tool_path(archive))
+                .output()
+                .map_err(|e| format!("unzip is not available: {}", e))?
+        }
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
             let flag = match kind {
                 "tar" => "-tf",
@@ -2069,9 +2130,13 @@ fn list_archive(archive: &Path, kind: &str) -> Result<Vec<String>, String> {
             if !tool_exists("7z") {
                 return Err(format!("unsupported archive format: {}", kind));
             }
-            Command::new("7z")
-                .arg("l")
-                .arg("-slt")
+            let mut command = Command::new("7z");
+            command.arg("l").arg("-slt");
+            // An empty password keeps 7z from asking on its pipe, and it
+            // says that the password is wrong instead of breaking off when
+            // the archive is locked.
+            command.arg(format!("-p{}", password.unwrap_or("")));
+            command
                 .arg(tool_path(archive))
                 .output()
                 .map_err(|e| format!("7z is not available: {}", e))?
@@ -2215,6 +2280,16 @@ fn check_names_can_be_given(names: &[String]) -> Result<(), String> {
 /// Does the archive hold a link? A link can lead out of the place where the
 /// files are unpacked, so an archive with one is not unpacked without a word.
 pub(crate) fn archive_has_links(archive: &Path, kind: &str) -> Result<bool, String> {
+    archive_has_links_with_password(archive, kind, None)
+}
+
+/// Does the archive hold a link? A password is passed to the tool when the
+/// names themselves are locked.
+pub(crate) fn archive_has_links_with_password(
+    archive: &Path,
+    kind: &str,
+    password: Option<&str>,
+) -> Result<bool, String> {
     let argument = match kind {
         "tar" => "-tvf",
         "tar.gz" => "-tzvf",
@@ -2246,9 +2321,12 @@ pub(crate) fn archive_has_links(archive: &Path, kind: &str) -> Result<bool, Stri
         return Ok(false);
     }
     if tool_exists("7z") {
-        let output = Command::new("7z")
-            .arg("l")
-            .arg("-slt")
+        let mut command = Command::new("7z");
+        command.arg("l").arg("-slt");
+        // An empty password keeps 7z from asking on its pipe, and a locked
+        // archive is then told as a wrong password instead of a break.
+        command.arg(format!("-p{}", password.unwrap_or("")));
+        let output = command
             .arg(tool_path(archive))
             .output()
             .map_err(|e| format!("7z is not available: {}", e))?;
@@ -2289,6 +2367,8 @@ pub(crate) fn archive_has_links(archive: &Path, kind: &str) -> Result<bool, Stri
         return Ok(false);
     }
     if kind == "zip" {
+        // The table of a zip can be read without the password: the names
+        // and the link marks stand in the index of the archive.
         let output = Command::new("unzip")
             .arg("-Z")
             .arg("-l")
@@ -2327,8 +2407,9 @@ fn extract_safely(
     kind: &str,
     dest_dir: &Path,
     names: &[String],
+    password: Option<&str>,
 ) -> Result<(), String> {
-    if archive_has_links(archive, kind)? {
+    if archive_has_links_with_password(archive, kind, password)? {
         return Err("the archive holds a link, it is not unpacked".into());
     }
     let seed = dest_dir.join(".batik-extract");
@@ -2336,7 +2417,7 @@ fn extract_safely(
     fs::create_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
     let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700));
     let result = (|| -> Result<(), String> {
-        extract_entries(archive, kind, &staging, names)?;
+        extract_entries(archive, kind, &staging, names, password)?;
         let mut entries: Vec<PathBuf> = Vec::new();
         let read = fs::read_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
         for entry in read {
@@ -2377,12 +2458,21 @@ fn extract_entries(
     kind: &str,
     dest_dir: &Path,
     names: &[String],
+    password: Option<&str>,
 ) -> Result<(), String> {
     check_names_can_be_given(names)?;
     match kind {
         "zip" => {
             let mut command = Command::new("unzip");
-            command.arg("-o").arg(tool_path(archive)).arg("-d").arg(dest_dir);
+            command.arg("-o");
+            if let Some(password) = password {
+                command.arg("-P").arg(password);
+            }
+            command
+                .arg(tool_path(archive))
+                .arg("-d")
+                .arg(dest_dir)
+                .stdin(Stdio::null());
             for name in names {
                 command.arg(name);
             }
@@ -2415,11 +2505,14 @@ fn extract_entries(
                 return Err(format!("unsupported archive format: {}", kind));
             }
             let mut command = Command::new("7z");
+            command.arg("x").arg("-y");
+            // An empty password keeps 7z from asking on its pipe, so a
+            // locked archive fails with a message about its password.
+            command.arg(format!("-p{}", password.unwrap_or("")));
             command
-                .arg("x")
-                .arg("-y")
                 .arg(format!("-o{}", dest_dir.to_string_lossy()))
-                .arg(tool_path(archive));
+                .arg(tool_path(archive))
+                .stdin(Stdio::null());
             for name in names {
                 command.arg(name);
             }
@@ -2430,7 +2523,11 @@ fn extract_entries(
 }
 
 /// Unpack an archive into a folder.
-fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
+fn cmd_extract_to_inner(
+    path: &str,
+    dest: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
@@ -2446,7 +2543,7 @@ fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
 
     // The names of the files are read before anything is written, a file
     // that leaves the place must not be unpacked.
-    let entries = list_archive(&archive, kind)?;
+    let entries = list_archive(&archive, kind, password)?;
     for entry in &entries {
         if entry_leaves_place(entry) {
             return Err(format!(
@@ -2456,7 +2553,7 @@ fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
         }
     }
 
-    extract_safely(&archive, kind, &dest_dir, &[])?;
+    extract_safely(&archive, kind, &dest_dir, &[], password)?;
 
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
@@ -2466,29 +2563,51 @@ fn cmd_extract_to_inner(path: &str, dest: &str) -> Result<String, String> {
     ))
 }
 
-/// Unpack an archive in the folder that holds it.
+/// Unpack an archive in the folder that holds it, without a password.
+#[cfg(test)]
 fn cmd_extract_here(path: &str) -> Result<String, String> {
+    cmd_extract_here_with_password(path, None)
+}
+
+/// Unpack an archive in the folder that holds it.
+fn cmd_extract_here_with_password(
+    path: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
     let dest = parent_dir(&archive);
-    cmd_extract_to_inner(path, &dest.to_string_lossy())
+    cmd_extract_to_inner(path, &dest.to_string_lossy(), password)
+}
+
+/// Unpack an archive in a folder of the user's choice, without a password.
+#[cfg(test)]
+fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
+    cmd_extract_to_with_password(path, dest, None)
 }
 
 /// Unpack an archive in a folder of the user's choice.
-fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
-    cmd_extract_to_inner(path, dest)
+fn cmd_extract_to_with_password(
+    path: &str,
+    dest: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    cmd_extract_to_inner(path, dest, password)
 }
 
 /// The files that are in an archive, with their size and their date.
-fn cmd_archive_list(path: &str) -> Result<String, String> {
+fn cmd_archive_list_with_password(
+    path: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
     let kind = archive_kind(&archive);
-    let entries = archive::entries(&archive, &kind)?;
+    let entries = archive::entries_with_password(&archive, &kind, password)?;
     let files = entries.iter().filter(|e| !e.dir).count();
     let size: u64 = entries.iter().filter(|e| !e.dir).map(|e| e.size).sum();
     let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
@@ -2506,7 +2625,10 @@ fn cmd_archive_list(path: &str) -> Result<String, String> {
 /// Unpack an archive in a new folder that has the name of the archive. When
 /// a folder of that name is there already, the new one gets a number behind
 /// its name, so that nothing is written over.
-fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
+fn cmd_extract_to_folder_with_password(
+    path: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
@@ -2518,7 +2640,7 @@ fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
     // away again when the unpacking fails.
     fs::create_dir(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
     // A folder that stays empty because the unpacking failed is a mess.
-    if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy()) {
+    if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy(), password) {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
@@ -2532,7 +2654,11 @@ fn cmd_extract_to_folder(path: &str) -> Result<String, String> {
 
 /// Unpack the files of an archive that are chosen into a new folder that has
 /// the name of the archive.
-fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
+fn cmd_archive_extract(
+    path: &str,
+    names: &[String],
+    password: Option<&str>,
+) -> Result<String, String> {
     let archive = PathBuf::from(path);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
@@ -2559,7 +2685,7 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
     }
     // The names are read before anything is written, a file that leaves the
     // place must not be unpacked.
-    let entries = match list_archive(&archive, kind) {
+    let entries = match list_archive(&archive, kind, password) {
         Ok(list) => list,
         Err(message) => {
             let _ = fs::remove_dir_all(&dest);
@@ -2575,7 +2701,7 @@ fn cmd_archive_extract(path: &str, names: &[String]) -> Result<String, String> {
             ));
         }
     }
-    if let Err(message) = extract_safely(&archive, kind, &dest, names) {
+    if let Err(message) = extract_safely(&archive, kind, &dest, names, password) {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
@@ -4697,42 +4823,53 @@ fn main() {
             if rest.len() < 3 {
                 Err("compress requires <format> <dest> <path> [<path>...]".into())
             } else {
-                cmd_compress(&rest[2..], &rest[0], &rest[1])
+                let password = password_from_stdin();
+                cmd_compress_with_password(
+                    &rest[2..],
+                    &rest[0],
+                    &rest[1],
+                    password.as_deref(),
+                )
             }
         }
         "extract-here" => {
             if rest.is_empty() {
                 Err("extract-here requires <path>".into())
             } else {
-                cmd_extract_here(&rest[0])
+                let password = password_from_stdin();
+                cmd_extract_here_with_password(&rest[0], password.as_deref())
             }
         }
         "extract-to" => {
             if rest.len() < 2 {
                 Err("extract-to requires <path> <dest>".into())
             } else {
-                cmd_extract_to(&rest[0], &rest[1])
+                let password = password_from_stdin();
+                cmd_extract_to_with_password(&rest[0], &rest[1], password.as_deref())
             }
         }
         "extract-to-folder" => {
             if rest.is_empty() {
                 Err("extract-to-folder requires <path>".into())
             } else {
-                cmd_extract_to_folder(&rest[0])
+                let password = password_from_stdin();
+                cmd_extract_to_folder_with_password(&rest[0], password.as_deref())
             }
         }
         "archive-extract" => {
             if rest.is_empty() {
                 Err("archive-extract requires <path>".into())
             } else {
-                cmd_archive_extract(&rest[0], &rest[1..])
+                let password = password_from_stdin();
+                cmd_archive_extract(&rest[0], &rest[1..], password.as_deref())
             }
         }
         "archive-list" => {
             if rest.is_empty() {
                 Err("archive-list requires <path>".into())
             } else {
-                cmd_archive_list(&rest[0])
+                let password = password_from_stdin();
+                cmd_archive_list_with_password(&rest[0], password.as_deref())
             }
         }
         "image-hash" | "find-similar" => {

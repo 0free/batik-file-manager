@@ -11,6 +11,9 @@ Item {
     property string compressName: ""
     property string compressFormat: "zip"
     property string compressLocation: ""
+    // An archive can be locked with a password. The tar formats cannot
+    // hold one, the other formats can.
+    property string compressPassword: ""
     // The files that are packed, they keep the names they have.
     property var compressSources: []
     property string extractSource: ""
@@ -193,6 +196,17 @@ Item {
                 basePath: Fs.path
                 directoriesOnly: true
                 onEdited: (value) => dialogs.inputValue = value
+                onAccepted: dialogs.accept()
+            }
+
+            // The password of an archive that is locked.
+            AppInput {
+                id: passwordInput
+                width: parent.width
+                height: 32
+                visible: dialogs.type === "password"
+                placeholder: I18n.t("dialog.passwordPlaceholder")
+                echoMode: TextInput.Password
                 onAccepted: dialogs.accept()
             }
 
@@ -394,6 +408,45 @@ Item {
                     function onCompressNameChanged() {
                         if (compressNameInput.text !== dialogs.compressName)
                             compressNameInput.setValue(dialogs.compressName);
+                    }
+                }
+
+                Text {
+                    visible: dialogs.canEncrypt()
+                    text: I18n.t("dialog.passwordOptional")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                AppInput {
+                    id: compressPasswordInput
+                    width: parent.width
+                    height: 32
+                    visible: dialogs.canEncrypt()
+                    placeholder: I18n.t("dialog.passwordPlaceholder")
+                    echoMode: TextInput.Password
+                    onTextChanged: dialogs.compressPassword = text
+                    onAccepted: dialogs.acceptCompress()
+                }
+
+                Text {
+                    visible: !dialogs.canEncrypt()
+                    width: parent.width
+                    text: I18n.t("dialog.noEncryption")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: I18n.alignment
+                }
+
+                // The password is filled by hand, so that the field keeps
+                // what the user types.
+                Connections {
+                    target: dialogs
+                    function onCompressPasswordChanged() {
+                        if (compressPasswordInput.text !== dialogs.compressPassword)
+                            compressPasswordInput.setValue(dialogs.compressPassword);
                     }
                 }
 
@@ -823,6 +876,8 @@ Item {
             return "batik";
         case "compress":
             return I18n.t("dialog.compress");
+        case "password":
+            return I18n.t("dialog.passwordTitle");
         case "extract-to":
             return I18n.t("dialog.extractTo");
         case "details":
@@ -853,6 +908,8 @@ Item {
             return I18n.t("dialog.aboutMessage");
         case "compress":
             return I18n.t("dialog.compressMessage", Fs.path);
+        case "password":
+            return I18n.t("dialog.passwordMessage", Archive.passwordName());
         case "extract-to":
             return I18n.t("dialog.extractToMessage", extractSource);
         case "details":
@@ -893,6 +950,8 @@ Item {
             return I18n.t("openWith.open");
         case "compress":
             return I18n.t("common.create");
+        case "password":
+            return I18n.t("common.ok");
         case "extract-to":
             return I18n.t("dialog.unpack");
         case "details":
@@ -1022,22 +1081,17 @@ Item {
         case "compress":
             ok = dialogs.acceptCompress();
             break;
+        case "password":
+            if (passwordInput.text.length === 0) {
+                nameError = I18n.t("dialog.passwordEmpty");
+                ok = false;
+                break;
+            }
+            Archive.retryPassword(passwordInput.text);
+            break;
         case "extract-to":
             if (value.length > 0) {
-                Fs.progressOperation = I18n.t("progress.extracting");
-                Fs.progressCurrent = 0;
-                Fs.progressTotal = 1;
-                Fs.progressActive = true;
-                Helper.execLong(["extract-to", extractSource, value], function (res) {
-                    Fs.progressActive = false;
-                    if (res && res.ok) {
-                        toast.show(I18n.t("menu.extracted"));
-                        Fs.refresh();
-                    } else {
-                        toast.show(I18n.t("menu.extractFailed") + ": "
-                                   + (res && res.error ? res.error : "unknown error"));
-                    }
-                });
+                Archive.extractTo(extractSource, value, "main");
             } else {
                 // Without a place nothing is unpacked, the dialog stays.
                 ok = false;
@@ -1053,12 +1107,15 @@ Item {
     }
 
     function close() {
+        if (type === "password")
+            Archive.cancelPassword();
         type = "";
         target = null;
         nameError = "";
         compressName = "";
         compressFormat = "zip";
         compressLocation = "";
+        compressPassword = "";
         compressSources = [];
         openWithApp = null;
         openWithSearch = "";
@@ -1330,6 +1387,13 @@ Item {
         openWithApp = list[0];
     }
 
+    // The formats of the archives that can hold a password. The tar tools
+    // of the system have no password of their own.
+    function canEncrypt() {
+        return compressFormat === "zip" || compressFormat === "7z"
+            || compressFormat === "rar";
+    }
+
     // The ending that tells what an archive is, told by the kind of it.
     function archiveExtension(format) {
         if (format === "tar.gz") return ".tar.gz";
@@ -1401,6 +1465,7 @@ Item {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
         Fs.progressActive = true;
+        var password = canEncrypt() ? compressPassword : "";
         Helper.execLong(["compress", compressFormat, targetPath].concat(sources), function (res) {
             Fs.progressActive = false;
             if (res && res.ok) {
@@ -1410,8 +1475,19 @@ Item {
                 toast.show(I18n.t("menu.compressFailed") + ": " + (res && res.error ? res.error : "unknown error"));
             }
             close();
-        });
+        }, false, password || "\n");
         return true;
+    }
+
+    // An archive that is locked waits for its password. The work stands
+    // still until the question is answered or let go.
+    function showPassword() {
+        nameError = Archive.pendingPasswordJob
+            && Archive.pendingPasswordJob.passwordFailed
+            ? I18n.t("dialog.passwordWrong") : "";
+        type = "password";
+        passwordInput.setValue("");
+        Qt.callLater(function () { passwordInput.focusInput(); });
     }
 
     function showCompress(entry) {
@@ -1432,6 +1508,8 @@ Item {
         // only the name of the archive.
         compressName = base;
         compressLocation = Fs.path;
+        compressPassword = "";
+        compressPasswordInput.setValue("");
         nameError = "";
         type = "compress";
     }

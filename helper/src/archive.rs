@@ -36,14 +36,18 @@ impl ArchiveEntry {
     }
 }
 
-/// The files that are in an archive. The kind of the archive is told by its
-/// name, the same way it is told when it is unpacked.
-pub(crate) fn entries(archive: &Path, kind: &str) -> Result<Vec<ArchiveEntry>, String> {
+/// The files that are in an archive. A password is needed when the names
+/// themselves are locked, as with an archive whose header is encrypted.
+pub(crate) fn entries_with_password(
+    archive: &Path,
+    kind: &str,
+    password: Option<&str>,
+) -> Result<Vec<ArchiveEntry>, String> {
     match kind {
-        "zip" => zip_entries(archive),
+        "zip" => zip_entries(archive, password),
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => tar_entries(archive, kind),
         "gz" | "bz2" | "xz" => single_entries(archive),
-        _ => seven_entries(archive),
+        _ => seven_entries(archive, password),
     }
 }
 
@@ -94,7 +98,9 @@ pub(crate) fn unique_folder(parent: &Path, name: &str) -> Result<PathBuf, String
 // --------------------------------------------------------------- the archives
 
 /// The files of an archive of zip, as unzip tells them.
-fn zip_entries(archive: &Path) -> Result<Vec<ArchiveEntry>, String> {
+fn zip_entries(archive: &Path, _password: Option<&str>) -> Result<Vec<ArchiveEntry>, String> {
+    // The names and sizes of a zip are not locked, the password is only
+    // needed when the files themselves are unpacked.
     let output = Command::new("unzip")
         .arg("-l")
         .arg(tool_path(archive))
@@ -239,13 +245,16 @@ fn tar_row(line: &str) -> Option<ArchiveEntry> {
 }
 
 /// The files of an archive of 7z, as 7z tells them.
-fn seven_entries(archive: &Path) -> Result<Vec<ArchiveEntry>, String> {
+fn seven_entries(archive: &Path, password: Option<&str>) -> Result<Vec<ArchiveEntry>, String> {
     if !tool_exists("7z") {
         return Err("unsupported archive format".into());
     }
-    let output = Command::new("7z")
-        .arg("l")
-        .arg("-slt")
+    let mut command = Command::new("7z");
+    command.arg("l").arg("-slt");
+    // An empty password keeps 7z from asking on its pipe, and a locked
+    // archive is then told as a wrong password instead of a break.
+    command.arg(format!("-p{}", password.unwrap_or("")));
+    let output = command
         .arg(tool_path(archive))
         .output()
         .map_err(|e| format!("7z is not available: {}", e))?;

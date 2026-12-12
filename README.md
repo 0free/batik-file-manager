@@ -217,7 +217,10 @@ binary.
   Beside the zips, the tars and the 7z
   archives, the rar archives are read as well. A rar archive can be made too,
   when the `rar` program is installed; the other formats are made with the
-  tools the system already has. *Open with* offers the archive viewer of batik
+  tools the system already has. A zip, 7z or rar archive can be locked with a
+  password when it is made, and an archive that is locked asks for its
+  password when it is read or unpacked; the tar formats cannot hold one.
+  *Open with* offers the archive viewer of batik
   for an archive as well. Picking it with *Always* keeps it as the choice for
   archives; when another application is the default of the kind of archive,
   opening the archive is handed to that application instead.

@@ -22,6 +22,12 @@ QtObject {
     property bool opened: false
     property bool busy: false
     property string errorText: ""
+    // Work that waits for a password. A locked archive cannot be read or
+    // unpacked before the user gives the password, so the work is kept here
+    // and the window that asked for it shows the question.
+    property var pendingPasswordJob: null
+    property string passwordErrorText: ""
+    signal passwordRequired(string origin)
     // The number of the reading that is wanted now. A reading that is no
     // longer wanted does not write its files into the archive that is open.
     property int request: 0
@@ -139,14 +145,36 @@ QtObject {
         return Icons.type(mapped);
     }
 
+    // The tools of the archives say that a password is missing or wrong in
+    // words of their own. They all use the word password or encrypted.
+    function asksForPassword(message) {
+        var text = String(message || "").toLowerCase();
+        return text.indexOf("password") !== -1
+            || text.indexOf("encrypted") !== -1
+            || text.indexOf("decrypt") !== -1
+            // 7z calls a locked list "Headers Error" and a locked unpack
+            // may end with a break when it cannot ask on its pipe.
+            || text.indexOf("headers error") !== -1
+            || text.indexOf("break signaled") !== -1;
+    }
+
+    // The name of the archive that waits for its password.
+    function passwordName() {
+        if (!archive.pendingPasswordJob)
+            return "";
+        return archive.baseName(archive.pendingPasswordJob.path || "");
+    }
+
     // Open an archive and read what is in it. The window comes up at once
     // and tells that it is reading, so that a big archive does not look
     // like a slow click.
-    function open(entry) {
+    function open(entry, password) {
         if (!entry || entry.dir)
             return;
         archive.request += 1;
         var wanted = archive.request;
+        archive.pendingPasswordJob = null;
+        archive.passwordErrorText = "";
         archive.path = entry.path;
         archive.name = entry.name;
         archive.kind = "";
@@ -161,15 +189,32 @@ QtObject {
         // does not stand without the ring for a moment.
         archive.busy = true;
         archive.opened = true;
+        // The helper reads the password from its pipe. A newline is given
+        // when there is none, so that the pipe is closed instead of left
+        // waiting for a password that will not come.
         Helper.exec(["archive-list", entry.path], function (res) {
             // Another archive was opened, or this one was closed, while the
             // reading was on its way. Its answer is no longer wanted.
             if (wanted !== archive.request)
                 return;
             if (!res || !res.ok) {
-                archive.errorText = res && res.error ? res.error
+                var message = res && res.error ? res.error
                     : I18n.t("archive.error");
+                archive.errorText = message;
                 archive.busy = false;
+                // A locked archive is asked for its password, a retry with
+                // a password that is wrong asks again.
+                if (archive.asksForPassword(message)) {
+                    archive.pendingPasswordJob = {
+                        "mode": "open",
+                        "path": entry.path,
+                        "entry": entry,
+                        "origin": "archive",
+                        "passwordFailed": !!password
+                    };
+                    archive.passwordErrorText = message;
+                    archive.passwordRequired("archive");
+                }
                 return;
             }
             archive.kind = res.kind || "";
@@ -178,7 +223,7 @@ QtObject {
             archive.files = res.files || 0;
             archive.size = res.size || 0;
             archive.busy = false;
-        });
+        }, false, password || "\n");
     }
 
     // Close the archive.
@@ -196,6 +241,8 @@ QtObject {
         archive.errorText = "";
         archive.filter = "";
         archive.selected = [];
+        archive.pendingPasswordJob = null;
+        archive.passwordErrorText = "";
     }
 
     // Sort the files by the given column. The second time the same column
@@ -258,53 +305,132 @@ QtObject {
 
     // Unpack an archive into a folder of its own that stands next to it. The
     // folder has the name of the archive without the ending of the archive.
-    function extractToFolder(path) {
+    function extractToFolder(path, origin) {
         var source = path ? path : archive.path;
-        if (!source || source.length === 0 || archive.busy)
+        if (!source || source.length === 0)
             return;
-        archive.busy = true;
-        Fs.progressOperation = I18n.t("progress.extracting");
-        Fs.progressCurrent = 0;
-        Fs.progressTotal = 1;
-        Fs.progressActive = true;
-        Helper.execLong(["extract-to-folder", source], function (res) {
-            Fs.progressActive = false;
-            archive.busy = false;
-            if (res && res.ok) {
-                Fs.notice(I18n.t("archive.extractedToFolder",
-                    res.folder ? res.folder : res.dest ? res.dest : ""));
-                Fs.refresh();
-            } else {
-                Fs.error(I18n.t("menu.extractFailed") + ": "
-                    + (res && res.error ? res.error : "unknown error"));
-            }
+        archive.runExtract({
+            "mode": "folder",
+            "path": source,
+            "origin": origin || "main",
+            "passwordFailed": false
+        });
+    }
+
+    // Unpack an archive in the folder that holds it.
+    function extractHere(path, origin) {
+        if (!path || path.length === 0)
+            return;
+        archive.runExtract({
+            "mode": "here",
+            "path": path,
+            "origin": origin || "main",
+            "passwordFailed": false
+        });
+    }
+
+    // Unpack an archive in a folder that the user picked.
+    function extractTo(path, dest, origin) {
+        if (!path || path.length === 0 || !dest || dest.length === 0)
+            return;
+        archive.runExtract({
+            "mode": "to",
+            "path": path,
+            "dest": dest,
+            "origin": origin || "main",
+            "passwordFailed": false
         });
     }
 
     // Unpack the chosen files of the archive into a folder of its own that
     // stands next to the archive.
-    function extractSelected() {
-        if (archive.busy || archive.selected.length === 0)
+    function extractSelected(origin) {
+        if (archive.selected.length === 0)
             return;
-        var names = archive.selected.slice();
-        var args = ["archive-extract", archive.path].concat(names);
+        archive.runExtract({
+            "mode": "selected",
+            "path": archive.path,
+            "names": archive.selected.slice(),
+            "origin": origin || "archive",
+            "passwordFailed": false
+        });
+    }
+
+    // The work of unpacking, with a password when one was given. A locked
+    // archive puts the work aside and asks for the password instead of
+    // telling that the work failed.
+    function runExtract(job, password) {
+        if (!job || archive.busy)
+            return;
+        var args = [];
+        var total = 1;
+        if (job.mode === "folder") {
+            args = ["extract-to-folder", job.path];
+        } else if (job.mode === "here") {
+            args = ["extract-here", job.path];
+        } else if (job.mode === "to") {
+            args = ["extract-to", job.path, job.dest];
+        } else if (job.mode === "selected") {
+            var names = job.names || [];
+            args = ["archive-extract", job.path].concat(names);
+            total = Math.max(1, names.length);
+        } else {
+            return;
+        }
         archive.busy = true;
         Fs.progressOperation = I18n.t("progress.extracting");
         Fs.progressCurrent = 0;
-        Fs.progressTotal = names.length;
+        Fs.progressTotal = total;
         Fs.progressActive = true;
+        // A newline closes the pipe when there is no password; without it
+        // the helper would wait for words that are never written.
         Helper.execLong(args, function (res) {
             Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
-                Fs.notice(I18n.t("archive.extractedToFolder",
-                    res.folder ? res.folder : res.dest ? res.dest : ""));
-                archive.clearSelection();
+                archive.pendingPasswordJob = null;
+                archive.passwordErrorText = "";
+                if (job.mode === "folder" || job.mode === "selected")
+                    Fs.notice(I18n.t("archive.extractedToFolder",
+                        res.folder ? res.folder : res.dest ? res.dest : ""));
+                else
+                    Fs.notice(I18n.t("menu.extracted"));
+                if (job.mode === "selected")
+                    archive.clearSelection();
                 Fs.refresh();
-            } else {
-                Fs.error(I18n.t("menu.extractFailed") + ": "
-                    + (res && res.error ? res.error : "unknown error"));
+                return;
             }
-        });
+            var message = res && res.error ? res.error : "unknown error";
+            if (archive.asksForPassword(message)) {
+                job.passwordFailed = !!password;
+                archive.pendingPasswordJob = job;
+                archive.passwordErrorText = message;
+                archive.passwordRequired(job.origin || "main");
+                return;
+            }
+            archive.pendingPasswordJob = null;
+            archive.passwordErrorText = "";
+            Fs.error(I18n.t("menu.extractFailed") + ": " + message);
+        }, false, password || "\n");
+    }
+
+    // The password of the work that waits for one is given. The work is
+    // begun again with the password.
+    function retryPassword(password) {
+        var job = archive.pendingPasswordJob;
+        if (!job || !password || password.length === 0)
+            return;
+        archive.pendingPasswordJob = null;
+        archive.passwordErrorText = "";
+        if (job.mode === "open")
+            archive.open(job.entry, password);
+        else
+            archive.runExtract(job, password);
+    }
+
+    // The question for the password is let go.
+    function cancelPassword() {
+        archive.pendingPasswordJob = null;
+        archive.passwordErrorText = "";
     }
 }

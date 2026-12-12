@@ -701,23 +701,10 @@ FloatingWindow {
             dialogs.showCompress(contextEntry);
             break;
         case "extract-to-folder":
-            Archive.extractToFolder(contextEntry.path);
+            Archive.extractToFolder(contextEntry.path, "main");
             break;
         case "extract-here":
-            Fs.progressOperation = I18n.t("progress.extracting");
-            Fs.progressCurrent = 0;
-            Fs.progressTotal = 1;
-            Fs.progressActive = true;
-            Helper.execLong(["extract-here", contextEntry.path], function (res) {
-                Fs.progressActive = false;
-                if (res && res.ok) {
-                    toast.show(I18n.t("menu.extracted"));
-                    Fs.refresh();
-                } else {
-                    toast.show(I18n.t("menu.extractFailed") + ": "
-                               + (res && res.error ? res.error : "unknown error"));
-                }
-            });
+            Archive.extractHere(contextEntry.path, "main");
             break;
         case "extract-to":
             dialogs.inputValue = Fs.path;
@@ -1596,6 +1583,16 @@ FloatingWindow {
         }
         function onError(text) {
             toast.show(text, true);
+        }
+    }
+
+    Connections {
+        target: Archive
+        function onPasswordRequired(origin) {
+            // The viewer asks in its own window, the work of the file view
+            // asks here.
+            if (origin === "main")
+                dialogs.showPassword();
         }
     }
 

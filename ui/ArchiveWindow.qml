@@ -132,7 +132,7 @@ Rectangle {
                 buttonSize: Theme.toolbarIconSize
                 tooltip: I18n.t("archive.extract")
                 enabled: Archive.opened && !Archive.busy
-                onClicked: Archive.extractToFolder("")
+                onClicked: Archive.extractToFolder("", "archive")
             }
 
             AppButton {
@@ -140,7 +140,7 @@ Rectangle {
                 buttonSize: Theme.toolbarIconSize
                 tooltip: I18n.t("archive.extractSelected")
                 enabled: Archive.selected.length > 0 && !Archive.busy
-                onClicked: Archive.extractSelected()
+                onClicked: Archive.extractSelected("archive")
             }
 
             AppButton {
@@ -545,6 +545,8 @@ Rectangle {
             if (Archive.opened) {
                 view.currentIndex = Archive.sortedEntries.length > 0 ? 0 : -1;
                 Qt.callLater(function () { view.forceActiveFocus(); });
+            } else {
+                archiveDialogs.close();
             }
         }
     }
@@ -562,5 +564,21 @@ Rectangle {
         function onError(text) {
             toast.show(text, true);
         }
+    }
+
+    Connections {
+        target: Archive
+        function onPasswordRequired(origin) {
+            if (origin === "archive")
+                archiveDialogs.showPassword();
+        }
+    }
+
+    // The password question of the archive window is asked in the window
+    // that shows the locked archive.
+    Dialogs {
+        id: archiveDialogs
+        anchors.fill: parent
+        z: 800
     }
 }
