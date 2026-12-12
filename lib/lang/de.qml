@@ -39,7 +39,7 @@ QtObject {
         "dialog.extractTo": "Extrahieren nach",
         "dialog.extractToMessage": "Aus \"{0}\":",
         "dialog.archiveName": "Archivname:",
-        "dialog.archiveNamePlaceholder": "archiv.tar.gz",
+        "dialog.archiveNamePlaceholder": "archiv",
         "dialog.format": "Format:",
         "dialog.location": "Speicherort:",
         "format.zip": "ZIP",

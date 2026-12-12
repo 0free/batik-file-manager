@@ -39,7 +39,7 @@ QtObject {
         "dialog.extractTo": "Buraya çıkar",
         "dialog.extractToMessage": "\"{0}\" dosyasından:",
         "dialog.archiveName": "Arşiv adı:",
-        "dialog.archiveNamePlaceholder": "arşiv.tar.gz",
+        "dialog.archiveNamePlaceholder": "arşiv",
         "dialog.format": "Biçim:",
         "dialog.location": "Konum:",
         "format.zip": "ZIP",

@@ -39,7 +39,7 @@ QtObject {
         "dialog.extractTo": "解压到",
         "dialog.extractToMessage": "从 \"{0}\"：",
         "dialog.archiveName": "存档名称:",
-        "dialog.archiveNamePlaceholder": "存档.tar.gz",
+        "dialog.archiveNamePlaceholder": "存档",
         "dialog.format": "格式:",
         "dialog.location": "位置:",
         "format.zip": "ZIP",

@@ -359,9 +359,9 @@ Item {
                         currentValue: dialogs.compressFormat
                         onActivated: (v) => {
                             dialogs.compressFormat = v;
-                            var ext = archiveExtension(v);
+                            // The ending of the archive comes from the format,
+                            // the name keeps only the name of the archive.
                             var name = compressNameInput.text.trim();
-                            // Strip any known archive extension before adding the new one.
                             var known = archiveEndings();
                             for (var i = 0; i < known.length; i++) {
                                 var k = known[i];
@@ -370,7 +370,7 @@ Item {
                                     break;
                                 }
                             }
-                            compressName = name + ext;
+                            compressName = name;
                             compressNameInput.setValue(compressName);
                         }
                     }
@@ -1255,7 +1255,9 @@ Item {
         // files has a name of its own.
         var base = paths.length === 1 ? archiveBaseName(paths[0]) : "archive";
         compressFormat = "zip";
-        compressName = base + archiveExtension(compressFormat);
+        // The ending of the archive comes from the format, so the name holds
+        // only the name of the archive.
+        compressName = base;
         compressLocation = Fs.path;
         nameError = "";
         type = "compress";
