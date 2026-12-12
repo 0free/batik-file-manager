@@ -38,6 +38,14 @@ Item {
     property var openWithPaths: []
     // The text of the field that filters the list of applications.
     property string openWithSearch: ""
+    // What the details of a folder hold. The walk through the folder can
+    // take a while, so the window says that it is counting until the answer
+    // is there.
+    property var detailsUsage: null
+    property bool detailsLoading: false
+    property string detailsError: ""
+    // Only the newest counting belongs to the window.
+    property int detailsQuestion: 0
 
     readonly property bool active: type.length > 0
 
@@ -196,6 +204,64 @@ Item {
                 font.pixelSize: Theme.fontSizeSmall
                 wrapMode: Text.Wrap
                 horizontalAlignment: I18n.alignment
+            }
+
+            // The details of a file or a folder. The size of a folder is the
+            // size of everything in it, the walk through it is done by the
+            // helper while the window is already open.
+            Column {
+                id: detailsColumn
+                width: parent.width
+                visible: dialogs.type === "details"
+                spacing: 6
+
+                Repeater {
+                    model: dialogs.detailsRows()
+
+                    delegate: Item {
+                        required property var modelData
+
+                        width: detailsColumn.width
+                        height: Math.max(detailLabel.implicitHeight,
+                                         detailValue.implicitHeight)
+
+                        Text {
+                            id: detailLabel
+                            anchors.left: I18n.rtl ? undefined : parent.left
+                            anchors.right: I18n.rtl ? parent.right : undefined
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 110
+                            text: modelData.label
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                            horizontalAlignment: I18n.alignment
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            id: detailValue
+                            anchors.left: I18n.rtl ? parent.left : detailLabel.right
+                            anchors.right: I18n.rtl ? detailLabel.left : parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: I18n.rtl ? 0 : 8
+                            anchors.rightMargin: I18n.rtl ? 8 : 0
+                            text: modelData.value
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSizeSmall
+                            wrapMode: Text.WrapAnywhere
+                        }
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    visible: dialogs.detailsError.length > 0
+                    text: I18n.t("detail.failed") + ": " + dialogs.detailsError
+                    color: Theme.danger
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: I18n.alignment
+                }
             }
 
             // The application chooser of "open with".
@@ -547,7 +613,7 @@ Item {
                 LayoutMirroring.enabled: I18n.rtl
 
                 Rectangle {
-                    visible: dialogs.type !== "about"
+                    visible: dialogs.type !== "about" && dialogs.type !== "details"
                     width: Math.max(88, cancelLabel.implicitWidth + 24)
                     height: 32
                     radius: Theme.radiusSmall
@@ -759,6 +825,8 @@ Item {
             return I18n.t("dialog.compress");
         case "extract-to":
             return I18n.t("dialog.extractTo");
+        case "details":
+            return I18n.t("menu.details");
         }
         return "";
     }
@@ -787,6 +855,8 @@ Item {
             return I18n.t("dialog.compressMessage", Fs.path);
         case "extract-to":
             return I18n.t("dialog.extractToMessage", extractSource);
+        case "details":
+            return target ? target.name : "";
         }
         return "";
     }
@@ -825,6 +895,8 @@ Item {
             return I18n.t("common.create");
         case "extract-to":
             return I18n.t("dialog.unpack");
+        case "details":
+            return I18n.t("common.close");
         }
         return "OK";
     }
@@ -836,6 +908,8 @@ Item {
     function cardWidth() {
         if (dialogs.type === "overwrite")
             return Math.min(dialogs.width - 32, 620);
+        if (dialogs.type === "details")
+            return Math.min(dialogs.width - 32, 480);
         var base = Math.max(420, actionButtons.implicitWidth + 40);
         if (dialogs.type === "rename") {
             var dot = extDot.visible ? extDot.width : 0;
@@ -969,6 +1043,8 @@ Item {
                 ok = false;
             }
             break;
+        case "details":
+            break;
         }
         // A name that was refused keeps the dialog open, the text of the
         // user is not lost.
@@ -986,6 +1062,10 @@ Item {
         compressSources = [];
         openWithApp = null;
         openWithSearch = "";
+        detailsQuestion++;
+        detailsUsage = null;
+        detailsLoading = false;
+        detailsError = "";
     }
 
     // Take only the files whose names are free, leave the others alone.
@@ -1032,6 +1112,99 @@ Item {
     // The questions the windows ask -------------------------------------------
     // The windows use these, so that the dialogs can live in more than one
     // window, the window of the photo viewer for example.
+
+    // The lines of the window of the details. Everything that is not known
+    // is left out, so that the window tells only what is true of the entry.
+    function detailsRows() {
+        var rows = [];
+        if (!target)
+            return rows;
+        var e = target;
+        function add(label, value) {
+            if (value === undefined || value === null || value === "")
+                return;
+            rows.push({ "label": label, "value": String(value) });
+        }
+        var kind = I18n.t("column.file");
+        if (e.dir)
+            kind = I18n.t("column.folder");
+        else if (e.ext)
+            kind = String(e.ext).toUpperCase();
+        add(I18n.t("column.type"), kind);
+        if (e.dir) {
+            // The size of a folder is the size of everything in it, the
+            // helper walks through it while the window is open.
+            if (detailsLoading)
+                add(I18n.t("column.size"), I18n.t("detail.counting"));
+            else if (detailsUsage)
+                add(I18n.t("column.size"), Format.size(detailsUsage.size));
+            else if (detailsError.length > 0)
+                add(I18n.t("column.size"), "—");
+            else
+                add(I18n.t("column.size"), Format.size(e.size));
+            if (detailsUsage)
+                add(I18n.t("detail.contents"),
+                    I18n.t(detailsUsage.files === 1 ? "status.file" : "status.files", detailsUsage.files)
+                    + ", "
+                    + I18n.t(detailsUsage.folders === 1 ? "status.folder" : "status.folders", detailsUsage.folders));
+        } else {
+            add(I18n.t("column.size"), Format.size(e.size));
+        }
+        add(I18n.t("column.location"), detailsParentOf(e.path));
+        if (e.width && e.height)
+            add(I18n.t("column.dimensions"), e.width + " × " + e.height);
+        if (e.duration)
+            add(I18n.t("column.duration"), Format.duration(e.duration));
+        if (e.bitrate)
+            add(I18n.t("column.bitrate"), Format.bitrate(e.bitrate));
+        add(I18n.t("column.modified"), Format.dateTime(e.mtime));
+        add(I18n.t("column.created"), Format.dateTime(e.ctime));
+        add(I18n.t("column.permissions"), e.mode);
+        if (e.link && e.target)
+            add(I18n.t("info.target"), e.target);
+        return rows;
+    }
+
+    // The folder that holds the entry.
+    function detailsParentOf(path) {
+        var text = String(path || "");
+        var cut = text.lastIndexOf("/");
+        if (cut <= 0)
+            return "/";
+        return text.substring(0, cut);
+    }
+
+    // The details of a file or a folder are asked for.
+    function showDetails(entry) {
+        if (!entry)
+            return;
+        target = entry;
+        detailsUsage = null;
+        detailsLoading = !!entry.dir;
+        detailsError = "";
+        // A fault of an earlier dialog is not shown in this one.
+        nameError = "";
+        type = "details";
+        var question = ++detailsQuestion;
+        if (!entry.dir)
+            return;
+        Helper.execUsage(["usage", entry.path], function (res) {
+            // The window may have been closed or another entry may be shown
+            // when the walk through the folder is over.
+            if (question !== detailsQuestion || dialogs.type !== "details")
+                return;
+            detailsLoading = false;
+            if (res && res.ok === true) {
+                detailsUsage = {
+                    "files": res.files,
+                    "folders": res.folders,
+                    "size": res.size
+                };
+            } else {
+                detailsError = res && res.error ? res.error : "unknown error";
+            }
+        });
+    }
 
     // The name of a file is asked for.
     function showRename(entry) {

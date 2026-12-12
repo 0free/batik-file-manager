@@ -474,6 +474,7 @@ FloatingWindow {
             );
         }
         items.push(
+            { "id": "details", "label": I18n.t("menu.details"), "icon": "info" },
             { "id": "trash", "label": I18n.t("menu.trash"), "icon": "trash" },
             { "id": "delete", "label": I18n.t("menu.deletePermanently"), "icon": "trash" }
         );
@@ -722,6 +723,9 @@ FloatingWindow {
             dialogs.inputValue = Fs.path;
             dialogs.extractSource = contextEntry.path;
             dialogs.type = "extract-to";
+            break;
+        case "details":
+            dialogs.showDetails(contextEntry);
             break;
         case "trash":
             Fs.trashEntries(window.contextPaths());

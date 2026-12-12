@@ -154,6 +154,12 @@ binary.
   and how many folders are in it and how big they are together. The folders are
   counted through, so a folder that is picked out is counted with everything
   that is in it.
+* **Details** – right click on a folder and choose *Details* to see how big
+  everything in it is together, how many files and folders it holds, where it
+  lies, when it was changed or made and its permissions. The folder is counted
+  through, so the size is the size of the whole tree. The same window shows
+  the details of a file, with its own size and the dimensions, length and data
+  rate of a picture, a video or a sound.
 * **Progress** – while files are copied, moved or deleted, and while archives
   are packed or unpacked, a small picture floats over the files at the lower
   right corner and a line around it shows how far the work has come. When the
