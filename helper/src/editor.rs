@@ -1471,32 +1471,42 @@ fn first_word(line: &str) -> String {
     trimmed[..end].to_string()
 }
 
-/// The character that stands at an offset that counts the units of UTF-16,
-/// which is how the places of the tokens are measured.
-fn char_at_utf16(text: &str, offset: usize) -> Option<char> {
-    let mut units = 0usize;
-    for ch in text.chars() {
-        if units >= offset {
-            return Some(ch);
-        }
-        units += ch.len_utf16();
-    }
-    None
-}
-
 /// Lay the lines of a program out again.
 fn format_code(lang: &Lang, lines: &[&str], out: &mut Vec<String>) {
     let unit = unit_of(lang);
     let mut level: i32 = 0;
     let mut state = STATE_NONE;
     for line in lines {
+        // A line that begins inside a string keeps its text exactly: the
+        // spaces before it are part of the string, not of the layout.
+        let in_string = state == STATE_STRING;
         let trimmed = line.trim();
         if trimmed.is_empty() {
-            out.push(String::new());
+            out.push(if in_string {
+                line.to_string()
+            } else {
+                String::new()
+            });
             continue;
         }
         let (toks, next) = tokenize(lang, line, state);
         state = next;
+        if in_string {
+            out.push(line.to_string());
+            continue;
+        }
+        // The characters of the line with the place of each in units of
+        // UTF-16, which is how the places of the tokens are measured.
+        // Looking them up in this list keeps a long line with many
+        // brackets from being walked through again for every bracket.
+        let mut anchors: Vec<(usize, char)> = Vec::new();
+        {
+            let mut units = 0usize;
+            for ch in line.chars() {
+                anchors.push((units, ch));
+                units += ch.len_utf16();
+            }
+        }
         // A line that ends a block of lines comes out one step less.
         let word = first_word(line);
         if in_list(lang.dedent_words, &word) {
@@ -1508,7 +1518,8 @@ fn format_code(lang: &Lang, lines: &[&str], out: &mut Vec<String>) {
             if t.class != PUNCTUATION {
                 continue;
             }
-            let ch = char_at_utf16(line, t.start).unwrap_or(' ');
+            let at = anchors.partition_point(|(u, _)| *u <= t.start);
+            let ch = if at == 0 { ' ' } else { anchors[at - 1].1 };
             match ch {
                 '{' | '[' | '(' => delta += 1,
                 '}' | ']' | ')' => delta -= 1,
