@@ -1095,7 +1095,120 @@ fn cmd_rename(src: &str, dst: &str) -> Result<String, String> {
     ))
 }
 
-fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
+
+/// Reports how far a copy or removal has come, in bytes. A line of its own
+/// is written to the standard output, ahead of the answer that ends the
+/// command, so the file manager can show the work while it happens. An
+/// empty phase reports nothing, for work that nobody waits on.
+struct ProgressReporter {
+    total: u64,
+    done: u64,
+    phase: &'static str,
+    current: String,
+    last_emit: std::time::Instant,
+}
+
+impl ProgressReporter {
+    fn new(total: u64, phase: &'static str, current: &Path) -> Self {
+        let reporter = ProgressReporter {
+            total,
+            done: 0,
+            phase,
+            current: current.to_string_lossy().to_string(),
+            last_emit: std::time::Instant::now(),
+        };
+        reporter.emit();
+        reporter
+    }
+
+    fn set_phase(&mut self, phase: &'static str, total: u64, current: &Path) {
+        self.phase = phase;
+        self.total = total;
+        self.done = 0;
+        self.current = current.to_string_lossy().to_string();
+        self.emit();
+    }
+
+    fn add(&mut self, amount: u64, current: &Path) {
+        self.done += amount;
+        self.current = current.to_string_lossy().to_string();
+        if self.phase.is_empty() {
+            return;
+        }
+        if self.last_emit.elapsed() >= std::time::Duration::from_millis(100) {
+            self.emit();
+        }
+    }
+
+    fn emit(&self) {
+        if self.phase.is_empty() {
+            return;
+        }
+        println!(
+            "PROGRESS {{\"done\":{},\"total\":{},\"phase\":{},\"current\":{}}}",
+            self.done,
+            self.total,
+            jstr(self.phase),
+            jstr(&self.current)
+        );
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    }
+
+    fn finish(&mut self) {
+        self.emit();
+    }
+}
+
+/// The bytes of every file inside an entry, links counted as nothing: a
+/// link is copied as a link, not by the bytes it points at.
+fn tree_bytes(path: &Path) -> u64 {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return 0,
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_dir() {
+        let mut bytes = 0;
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                bytes += tree_bytes(&entry.path());
+            }
+        }
+        bytes
+    } else if meta.is_file() {
+        meta.len()
+    } else {
+        0
+    }
+}
+
+fn copy_file_counted(from: &Path, to: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let mut input = fs::File::open(from).map_err(|e| format!("{}: {}", from.display(), e))?;
+    let mut output = fs::File::create(to).map_err(|e| format!("{}: {}", to.display(), e))?;
+    let mut buffer = [0u8; 262144];
+    loop {
+        let read = input
+            .read(&mut buffer)
+            .map_err(|e| format!("{}: {}", from.display(), e))?;
+        if read == 0 {
+            break;
+        }
+        output
+            .write_all(&buffer[..read])
+            .map_err(|e| format!("{}: {}", to.display(), e))?;
+        reporter.add(read as u64, from);
+    }
+    let perms = fs::symlink_metadata(from)
+        .map(|m| m.permissions().mode() & 0o7777)
+        .unwrap_or(0o644);
+    let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
+    Ok(())
+}
+
+fn copy_recursive(from: &Path, to: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
     let meta = fs::symlink_metadata(from).map_err(|e| format!("{}: {}", from.display(), e))?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(from).map_err(|e| format!("{}: {}", from.display(), e))?;
@@ -1107,14 +1220,13 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
         let rd = fs::read_dir(from).map_err(|e| format!("{}: {}", from.display(), e))?;
         for item in rd {
             let item = item.map_err(|e| format!("{}: {}", from.display(), e))?;
-            copy_recursive(&item.path(), &to.join(item.file_name()))?;
+            copy_recursive(&item.path(), &to.join(item.file_name()), reporter)?;
         }
         let perms = meta.permissions().mode() & 0o7777;
         let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
         Ok(())
     } else if meta.is_file() {
-        fs::copy(from, to).map_err(|e| format!("{}: {}", from.display(), e))?;
-        Ok(())
+        copy_file_counted(from, to, reporter)
     } else if meta.file_type().is_fifo() {
         // A FIFO holds no bytes of its own: reading one would wait for a
         // writer forever. The pipe itself is made again instead.
@@ -1148,6 +1260,26 @@ fn remove_entry(path: &Path) -> Result<(), String> {
         fs::remove_dir_all(path).map_err(|e| format!("{}: {}", path.display(), e))
     } else {
         fs::remove_file(path).map_err(|e| format!("{}: {}", path.display(), e))
+    }
+}
+
+
+/// Takes an entry away piece by piece, so the bytes that were there can
+/// be counted while it happens.
+fn remove_recursive(path: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        let entries = fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        for item in entries {
+            let item = item.map_err(|e| format!("{}: {}", path.display(), e))?;
+            remove_recursive(&item.path(), reporter)?;
+        }
+        fs::remove_dir(path).map_err(|e| format!("{}: {}", path.display(), e))
+    } else {
+        let length = if meta.is_file() { meta.len() } else { 0 };
+        fs::remove_file(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        reporter.add(length, path);
+        Ok(())
     }
 }
 
@@ -1324,7 +1456,7 @@ fn install_staged(
 /// Put the contents of a folder into a folder that is already there. Files
 /// with the same name are replaced one by one; the files that only the
 /// destination holds stay.
-fn merge_directory(from: &Path, target: &Path) -> Result<(), String> {
+fn merge_directory(from: &Path, target: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
     let entries = fs::read_dir(from).map_err(|e| format!("{}: {}", from.display(), e))?;
     for item in entries {
         let item = item.map_err(|e| format!("{}: {}", from.display(), e))?;
@@ -1337,10 +1469,10 @@ fn merge_directory(from: &Path, target: &Path) -> Result<(), String> {
             .map(|m| m.is_dir())
             .unwrap_or(false);
         if src_is_dir && dst_is_dir {
-            merge_directory(&src, &dst)?;
+            merge_directory(&src, &dst, reporter)?;
             continue;
         }
-        let backup = copy_to_target(&src, &dst, true)?;
+        let backup = copy_to_target(&src, &dst, true, reporter)?;
         if let Some(backup) = backup {
             // The file is in its place. A backup that cannot be removed is
             // a leftover only, it must not stop the merge.
@@ -1350,7 +1482,7 @@ fn merge_directory(from: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_to_target(from: &Path, target: &Path, overwrite: bool) -> Result<Option<PathBuf>, String> {
+fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut ProgressReporter) -> Result<Option<PathBuf>, String> {
     ensure_not_inside_source(from, target)?;
     if entry_exists(target) && !overwrite {
         return Err(format!("{} already exists", target.display()));
@@ -1365,14 +1497,14 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool) -> Result<Option<
         .map(|m| m.is_dir())
         .unwrap_or(false);
     if entry_exists(target) && overwrite && from_is_dir && target_is_dir {
-        merge_directory(from, target)?;
+        merge_directory(from, target, reporter)?;
         return Ok(None);
     }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
     let staged = sibling_temp(target, "copy")?;
-    if let Err(error) = copy_recursive(from, &staged) {
+    if let Err(error) = copy_recursive(from, &staged, reporter) {
         if entry_exists(&staged) {
             let _ = remove_entry(&staged);
         }
@@ -1441,7 +1573,9 @@ fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     if entry_exists(&target) && !overwrite {
         return Err(format!("{} already exists", target.display()));
     }
-    let backup = copy_to_target(&from, &target, overwrite)?;
+    let mut reporter = ProgressReporter::new(tree_bytes(&from), "copy", &from);
+    let backup = copy_to_target(&from, &target, overwrite, &mut reporter)?;
+    reporter.finish();
     if let Some(backup) = backup {
         // The copy is done. A backup that cannot be removed is a leftover
         // only, it must not turn a good copy into a failure.
@@ -1470,43 +1604,35 @@ fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
-    if !overwrite && !entry_exists(&target) {
-        match fs::rename(&from, &target) {
-            Ok(()) => {}
-            Err(error) if error.raw_os_error() == Some(18) => {
-                copy_to_target(&from, &target, false)?;
-                remove_entry(&from).map_err(|remove_error| {
-                    format!(
-                        "copied to {} but could not remove source: {}",
-                        target.display(),
-                        remove_error
-                    )
-                })?;
-            }
-            Err(error) => return Err(format!("{}: {}", from.display(), error)),
+    // A move is a copy that has finished completely before the source is
+    // taken away. There is no shortcut: while the copy runs the source is
+    // still whole, and only a finished copy at the destination earns the
+    // right to remove it.
+    let total = tree_bytes(&from);
+    let mut reporter = ProgressReporter::new(total, "copy", &from);
+    let backup = copy_to_target(&from, &target, overwrite, &mut reporter)?;
+    reporter.finish();
+    reporter.set_phase("remove", total, &from);
+    if let Err(remove_error) = remove_recursive(&from, &mut reporter) {
+        // Only a destination that was replaced as a whole can be put back.
+        // A folder that was merged kept the files that were only there, so
+        // it stays as it is when the source cannot be taken away; the
+        // source is then simply still there.
+        if let Some(backup) = backup.as_ref() {
+            let _ = remove_entry(&target);
+            let _ = fs::rename(backup, &target);
         }
-    } else {
-        let backup = copy_to_target(&from, &target, true)?;
-        if let Err(remove_error) = remove_entry(&from) {
-            // Only a destination that was replaced as a whole can be put
-            // back. A folder that was merged kept the files that were
-            // only there, so it stays as it is when the source cannot be
-            // taken away; the source is then simply still there.
-            if let Some(backup) = backup.as_ref() {
-                let _ = remove_entry(&target);
-                let _ = fs::rename(backup, &target);
-            }
-            return Err(format!(
-                "could not remove moved source {}: {}",
-                from.display(),
-                remove_error
-            ));
-        }
-        if let Some(backup) = backup {
-            // The move is done. A backup that cannot be removed is a
-            // leftover only, it must not turn a good move into a failure.
-            let _ = remove_entry(&backup);
-        }
+        return Err(format!(
+            "could not remove moved source {}: {}",
+            from.display(),
+            remove_error
+        ));
+    }
+    reporter.finish();
+    if let Some(backup) = backup {
+        // The move is done. A backup that cannot be removed is a leftover
+        // only, it must not turn a good move into a failure.
+        let _ = remove_entry(&backup);
     }
     Ok(format!(
         "{{\"ok\":true,\"from\":{},\"to\":{}}}",
@@ -1637,12 +1763,10 @@ fn cmd_delete(target: &str) -> Result<String, String> {
         return Err(format!("{} cannot be deleted: {}", target, why));
     }
     let path = PathBuf::from(target);
-    let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    if meta.is_dir() {
-        fs::remove_dir_all(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    } else {
-        fs::remove_file(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    }
+    let _meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let mut reporter = ProgressReporter::new(tree_bytes(&path), "remove", &path);
+    remove_recursive(&path, &mut reporter)?;
+    reporter.finish();
     Ok(format!(
         "{{\"ok\":true,\"path\":{}}}",
         jstr(&path.to_string_lossy())
@@ -1729,18 +1853,18 @@ fn cmd_trash(target: &str) -> Result<String, String> {
     match fs::rename(&path, &dest) {
         Ok(()) => {}
         Err(_) => {
-            if let Err(copy_error) = copy_recursive(&path, &dest) {
+            let mut reporter = ProgressReporter::new(tree_bytes(&path), "copy", &path);
+            if let Err(copy_error) = copy_recursive(&path, &dest, &mut reporter) {
                 // Nothing was taken, and the half copy is removed so that a
                 // second try does not find it in the way.
                 let _ = fs::remove_file(&dest);
                 let _ = fs::remove_dir_all(&dest);
                 return Err(copy_error);
             }
-            let removed = if path.is_dir() {
-                fs::remove_dir_all(&path)
-            } else {
-                fs::remove_file(&path)
-            };
+            reporter.finish();
+            reporter.set_phase("remove", tree_bytes(&path), &path);
+            let removed = remove_recursive(&path, &mut reporter);
+            reporter.finish();
             if let Err(remove_error) = removed {
                 source_left = Some(remove_error);
             }
