@@ -2007,11 +2007,28 @@ fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
     if output.status.success() {
         return Ok(());
     }
-    let message = last_line(&String::from_utf8_lossy(&output.stderr));
+    Err(tool_error_message(&output, what))
+}
+
+/// The words of a failed tool run: the last line of its error output, or
+/// an "ERROR ..." line of its normal output when the errors went there
+/// (7z tells a missing volume of a split rar in its listing output).
+fn tool_error_message(output: &std::process::Output, what: &str) -> String {
+    let mut message = last_line(&String::from_utf8_lossy(&output.stderr));
     if message.is_empty() {
-        Err(format!("{} failed", what))
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines().rev() {
+            let line = line.trim();
+            if line.starts_with("ERROR") {
+                message = line.to_string();
+                break;
+            }
+        }
+    }
+    if message.is_empty() {
+        format!("{} failed", what)
     } else {
-        Err(format!("{} failed: {}", what, message))
+        format!("{} failed: {}", what, message)
     }
 }
 
@@ -2402,13 +2419,6 @@ fn list_archive(
                 .map_err(|e| format!("7z is not available: {}", e))?
         }
     };
-    if !output.status.success() {
-        let message = last_line(&String::from_utf8_lossy(&output.stderr));
-        if message.is_empty() {
-            return Err("the archive cannot be read".into());
-        }
-        return Err(format!("the archive cannot be read: {}", message));
-    }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut entries: Vec<String> = Vec::new();
     if kind == "zip" || kind.starts_with("tar") {
@@ -2437,6 +2447,16 @@ fn list_archive(
                 }
             }
         }
+    }
+    // As in the listing for the archive window: a missing volume of a
+    // split rar makes the tool leave with an error although the names
+    // came through. An error stands only when nothing was read at all.
+    if !output.status.success() && entries.is_empty() {
+        let message = last_line(&String::from_utf8_lossy(&output.stderr));
+        if message.is_empty() {
+            return Err("the archive cannot be read".into());
+        }
+        return Err(format!("the archive cannot be read: {}", message));
     }
     Ok(entries)
 }
@@ -2597,7 +2617,15 @@ pub(crate) fn archive_has_links_with_password(
             .arg(tool_path(archive))
             .output()
             .map_err(|e| format!("7z is not available: {}", e))?;
-        if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stdout);
+        // As in the listing: a missing volume of a split rar makes 7z
+        // leave with an error although the listing itself came through.
+        // The scan below only needs that text; an error stands when the
+        // listing brought nothing readable (no entry lines at all: a rar
+        // listing has "Path =" lines but no "Mode =" ones).
+        let readable = text.contains("Mode =")
+            || text.lines().filter(|l| l.trim_start().starts_with("Path = ")).count() >= 2;
+        if !output.status.success() && !readable {
             let why = last_line(&String::from_utf8_lossy(&output.stderr));
             return Err(if why.is_empty() {
                 "7z failed".into()
@@ -2605,7 +2633,6 @@ pub(crate) fn archive_has_links_with_password(
                 why
             });
         }
-        let text = String::from_utf8_lossy(&output.stdout);
         for line in text.lines() {
             let line = line.trim();
             if let Some(mode) = line.strip_prefix("Mode = ") {
@@ -2806,7 +2833,33 @@ fn extract_entries(
             for name in names {
                 command.arg(glob_escape(name));
             }
-            run_tool(&mut command, "7z")?;
+            let output = command
+                .output()
+                .map_err(|e| format!("7z is not available: {}", e))?;
+            if !output.status.success() {
+                // A wrong password makes 7z leave empty placeholder
+                // files behind, which the check below would take for a
+                // good unpacking. Say so plainly instead.
+                let report = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                if report.contains("Wrong password") {
+                    return Err(tool_error_message(&output, "7z"));
+                }
+                // 7z leaves with an error over a volume the chosen files
+                // do not need (a missing part of a split rar, say) even
+                // when it unpacked them all. The chosen ones are what
+                // counts; a run that unpacks everything must be whole.
+                let all_there = !names.is_empty()
+                    && names
+                        .iter()
+                        .all(|name| entry_exists(&dest_dir.join(name)));
+                if !all_there {
+                    return Err(tool_error_message(&output, "7z"));
+                }
+            }
         }
     }
     Ok(())

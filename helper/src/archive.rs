@@ -361,11 +361,16 @@ fn seven_entries(archive: &Path, password: Option<&str>) -> Result<Vec<ArchiveEn
         .arg(tool_path(archive))
         .output()
         .map_err(|e| format!("7z is not available: {}", e))?;
-    if !output.status.success() {
-        return Err(read_error(&output.stderr));
-    }
     let text = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_seven(&text))
+    let entries = parse_seven(&text);
+    // A split rar whose middle volume is missing still lists every name,
+    // but 7z leaves with an error over the absent volume. The names are
+    // there to read, so they are used; only a listing that brought no
+    // entries at all (a locked archive, a corrupt one) is an error.
+    if output.status.success() || !entries.is_empty() {
+        return Ok(entries);
+    }
+    Err(read_error(&output.stderr))
 }
 
 /// The blocks of the list of 7z. Every block holds a file and is ended by
