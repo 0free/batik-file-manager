@@ -417,7 +417,6 @@ Rectangle {
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         anchors.top: parent.top
-                        width: parent.width - 16
                         height: 20
                         text: Config.dateScopeLabel(scopeGroup.modelData)
                         color: Theme.textFaint

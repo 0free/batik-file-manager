@@ -276,9 +276,6 @@ Item {
         return true;
     }
 
-    // The height of a row of columns in the stacked layout.
-    readonly property int bandHeight: rowsPerColumn * rowHeight
-
     // Every column is as wide as the longest name it holds, so that the
     // names are not cut off and no column is wider than it needs to be.
     readonly property var columnData: {

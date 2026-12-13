@@ -151,6 +151,10 @@ import "../lib"
 
         function acceptLocationEdit() {
             var path = String(editText || "").trim();
+            // A highlighted suggestion is the one that is wanted.
+            var picked = locationSuggestionsList.currentIndex;
+            if (picked >= 0 && picked < bar.locationSuggestions.length)
+                path = bar.locationSuggestions[picked];
             if (path.length > 0)
                 Fs.navigate(path);
             cancelLocationEdit();
@@ -177,6 +181,7 @@ import "../lib"
                     matches.push(p);
             });
             locationSuggestions = matches.slice(0, 8);
+            locationSuggestionsList.currentIndex = -1;
         }
 
         // The layer the panel and the catcher float in.
@@ -518,6 +523,29 @@ import "../lib"
         Keys.onEscapePressed: bar.cancelLocationEdit()
     }
 
+    // Up and Down walk through the suggestions while the path is written.
+    // They stand here because the focus stays in the field of the path.
+    Shortcut {
+        sequence: "Up"
+        enabled: bar.locationEditing && bar.locationSuggestions.length > 0
+        context: Qt.WindowShortcut
+        onActivated: {
+            var count = bar.locationSuggestions.length;
+            var at = locationSuggestionsList.currentIndex;
+            locationSuggestionsList.currentIndex = at <= 0 ? count - 1 : at - 1;
+        }
+    }
+    Shortcut {
+        sequence: "Down"
+        enabled: bar.locationEditing && bar.locationSuggestions.length > 0
+        context: Qt.WindowShortcut
+        onActivated: {
+            var count = bar.locationSuggestions.length;
+            var at = locationSuggestionsList.currentIndex;
+            locationSuggestionsList.currentIndex = at < 0 || at >= count - 1 ? 0 : at + 1;
+        }
+    }
+
     // The right click in the field of the path opens the menu of the text.
     // It takes the right button only, the text can still be marked with
     // the left button.
@@ -821,47 +849,6 @@ import "../lib"
             model: bar.locationSuggestions
             clip: true
             currentIndex: -1
-            // Keyboard navigation for the suggestion list: Up/Down move the
-            // highlight, Enter accepts, Escape closes the popup.
-            Keys.onPressed: (event) => {
-                // The suggestions are a plain list of paths, so they are
-                // counted and read from the list itself.
-                var count = bar.locationSuggestions.length;
-                if (event.key === Qt.Key_Up) {
-                    if (currentIndex > 0)
-                        currentIndex--;
-                    else if (currentIndex === 0 && count > 0)
-                        currentIndex = count - 1;
-                    event.accepted = true;
-                    return;
-                }
-                if (event.key === Qt.Key_Down) {
-                    if (count === 0) {
-                        event.accepted = true;
-                        return;
-                    }
-                    if (currentIndex < count - 1)
-                        currentIndex++;
-                    else
-                        currentIndex = 0;
-                    event.accepted = true;
-                    return;
-                }
-                if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
-                    if (currentIndex >= 0 && currentIndex < count) {
-                        Fs.navigate(bar.locationSuggestions[currentIndex]);
-                        bar.cancelLocationEdit();
-                    }
-                    event.accepted = true;
-                    return;
-                }
-                if (event.key === Qt.Key_Escape) {
-                    bar.cancelLocationEdit();
-                    Fs.clearSelection();
-                    event.accepted = true;
-                    return;
-                }
-            }
             delegate: Rectangle {
                 width: parent.width
                 height: 26

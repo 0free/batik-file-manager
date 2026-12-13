@@ -19,12 +19,6 @@ Rectangle {
     // two pixels of the screen.
     readonly property bool naturalSize: Videos.frameMode === "actual"
         || Videos.frameMode === "double"
-    // The room that the header and the bar of the controls take. The
-    // window of the player needs it when it takes the size of the video.
-    readonly property int chromeHeight: header.height + controls.height
-    // The room around the picture of the video. The window of the player is
-    // that much bigger than the picture.
-    readonly property int framePadding: 20
     // The name of the way the frame of the video is shown.
     readonly property string frameModeName: {
         if (Videos.frameMode === "double")

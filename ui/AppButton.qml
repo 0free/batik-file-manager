@@ -12,7 +12,6 @@ Item {
     property string caption: ""
     property bool checked: false
     property string tooltip: ""
-    property bool iconOnAccent: false
     property bool mirrorIcon: true
     property bool draggable: false
     property int buttonSize: Theme.toolbarIconSize

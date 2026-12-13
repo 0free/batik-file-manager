@@ -58,7 +58,6 @@ Item {
     readonly property var overlay: bar.Window ? bar.Window.contentItem : null
 
     readonly property bool sortMenuOpen: sortMenu.open
-    readonly property bool addMenuOpen: addMenu.open
 
     function order() {
         return dragging && dragOrder.length > 0 ? dragOrder : Config.toolbarItems();
@@ -310,7 +309,12 @@ Item {
         }
         popup.x = Math.max(4, Math.min(bar.overlay.width - popup.width - 4,
                                        p.x + anchor.width / 2 - popup.width / 2));
-        popup.y = p.y + anchor.height + 4;
+        // A strip at the bottom of the window opens its menus upwards.
+        var below = p.y + anchor.height + 4;
+        var above = p.y - popup.height - 4;
+        popup.y = below + popup.height <= bar.overlay.height - 4 || above < 4
+            ? Math.max(4, Math.min(bar.overlay.height - popup.height - 4, below))
+            : above;
     }
 
     function placeOtherMenu() {
@@ -330,7 +334,6 @@ Item {
     }
 
     function openSortMenu() {
-        closeAddMenu();
         if (Config.toolbarHidden.indexOf("sort") !== -1)
             return;
         var anchor = rep.itemAt(Config.toolbarOrder.indexOf("sort"));
@@ -348,30 +351,9 @@ Item {
         sortMenu.otherOpen = false;
     }
 
-    function openAddMenu() {
-        closeSortMenu();
-        addMenu.open = !addMenu.open;
-        if (addMenu.open)
-            Qt.callLater(function () { if (addMenu.open) placePopup(addMenu, addButton); });
-    }
-
-    function closeAddMenu() {
-        addMenu.open = false;
-    }
-
     function closeMenus() {
         closeSortMenu();
-        closeAddMenu();
         boxOpen = false;
-    }
-
-    // The row of the box that holds the add button and the pencil.
-    readonly property int boxFooterY: {
-        var cells = boxCells();
-        var rows = 0;
-        for (var i = 0; i < cells.length; i++)
-            rows = Math.max(rows, cells[i].y + cells[i].h);
-        return rows * (itemSize + gap);
     }
 
     // The box with all the buttons, it opens under the button of the title
@@ -394,7 +376,11 @@ Item {
             var p = boxButton.mapToItem(box.parent, 0, 0);
             box.x = Math.max(4, Math.min(box.parent.width - box.width - 4,
                                          p.x + boxButton.width / 2 - box.width / 2));
-            box.y = p.y + boxButton.height + 4;
+            var below = p.y + boxButton.height + 4;
+            var above = p.y - box.height - 4;
+            box.y = below + box.height <= box.parent.height - 4 || above < 4
+                ? Math.max(4, Math.min(box.parent.height - box.height - 4, below))
+                : above;
         }
     }
 
@@ -460,7 +446,6 @@ Item {
                     buttonSize: bar.itemSize
                     draggable: !bar.collapsed
                     checked: bar.checkedFor(modelData)
-                    iconOnAccent: modelData === "settings"
                     enabled: {
                         if (modelData === "back")
                             return Fs.canGoBack;
@@ -586,7 +571,6 @@ Item {
                                 checked: modelData.id === "tree"
                                     ? Config.showTree
                                     : Config.viewMode === modelData.id
-                                iconOnAccent: true
                                 buttonSize: bar.itemSize * 0.68
                                 onClicked: {
                                     if (modelData.id === "tree") {
@@ -646,22 +630,6 @@ Item {
         otherSortItems.forEach(function (item) {
             w = Math.max(w, sortMenuMetrics.advanceWidth(item.label) + 34);
         });
-        return w + popupPadding * 2;
-    }
-
-    FontMetrics {
-        id: addMenuMetrics
-        font.pixelSize: Theme.fontSize
-    }
-
-    readonly property int addMenuWidth: {
-        var w = addMenuMetrics.advanceWidth(I18n.t("nav.addButton")) + 16;
-        Config.toolbarHiddenItems().forEach(function (item) {
-            var tw = addMenuMetrics.advanceWidth(item.label) + 40;
-            w = Math.max(w, tw);
-        });
-        var allLabel = I18n.t("types.allInBar");
-        w = Math.max(w, addMenuMetrics.advanceWidth(allLabel) + 16);
         return w + popupPadding * 2;
     }
 
@@ -982,122 +950,6 @@ Item {
         }
     }
 
-    // Add menu --------------------------------------------------------------
-    Item {
-        id: addMenu
-        parent: bar.overlay ? bar.overlay : bar
-        property bool open: false
-        visible: open
-        z: 800
-        width: addMenuWidth
-        height: addColumn.implicitHeight + popupPadding * 2
-
-        Repeater {
-            model: 3
-            delegate: Rectangle {
-                required property int index
-                anchors.fill: parent
-                anchors.margins: -index
-                radius: Theme.radiusSmall + index
-                color: Qt.rgba(0, 0, 0, 0.09)
-                z: -1
-            }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: Theme.radiusSmall
-            color: Theme.surface
-            border.width: 1
-            border.color: Theme.border
-        }
-
-        Column {
-            id: addColumn
-            anchors.left: I18n.rtl ? undefined : parent.left
-            anchors.right: I18n.rtl ? parent.right : undefined
-            anchors.top: parent.top
-            anchors.margins: popupPadding
-            spacing: 1
-            LayoutMirroring.enabled: I18n.rtl
-
-            Text {
-                width: addMenuWidth - popupPadding * 2
-                text: I18n.t("nav.addButton")
-                color: Theme.textFaint
-                font.pixelSize: Theme.fontSizeSmall
-                leftPadding: I18n.rtl ? 0 : 8
-                rightPadding: I18n.rtl ? 8 : 0
-                bottomPadding: 3
-                visible: Config.toolbarHiddenItems().length > 0
-                horizontalAlignment: I18n.alignment
-            }
-
-            Repeater {
-                model: Config.toolbarHiddenItems()
-
-                delegate: Rectangle {
-                    required property var modelData
-                    width: addMenuWidth - popupPadding * 2
-                    height: 30
-                    radius: Theme.radiusSmall
-                    color: itemMouse.containsMouse ? Theme.surfaceHover : "transparent"
-
-                    Icon {
-                        anchors.left: I18n.rtl ? undefined : parent.left
-                        anchors.right: I18n.rtl ? parent.right : undefined
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        iconSize: 16
-                        mirrored: I18n.rtl
-                        source: modelData.icon
-                            ? Icons.file(modelData.icon)
-                            : ""
-                    }
-
-                    Text {
-                        anchors.left: I18n.rtl ? undefined : parent.left
-                        anchors.right: I18n.rtl ? parent.right : undefined
-                        anchors.leftMargin: I18n.rtl ? 8 : 32
-                        anchors.rightMargin: I18n.rtl ? 32 : 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
-                        color: Theme.text
-                        font.pixelSize: Theme.fontSize
-                        elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
-                        horizontalAlignment: I18n.alignment
-                    }
-
-                    MouseArea {
-                        id: itemMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            Config.showToolbarItem(modelData.id);
-                            bar.closeMenus();
-                        }
-                    }
-                }
-            }
-
-            Text {
-                text: I18n.t("types.allInBar")
-                color: Theme.textFaint
-                font.pixelSize: Theme.fontSizeSmall
-                leftPadding: 8
-                rightPadding: 8
-                elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
-                width: parent.width - 16
-                visible: Config.toolbarHiddenItems().length === 0
-                horizontalAlignment: I18n.alignment
-            }
-        }
-    }
-
     // The button of the title bar that opens the box with all the buttons.
     AppButton {
         id: boxButton
@@ -1133,7 +985,7 @@ Item {
         id: clickAway
         parent: bar.overlay ? bar.overlay : bar
         z: 640
-        visible: bar.sortMenuOpen || bar.addMenuOpen || bar.boxOpen
+        visible: bar.sortMenuOpen || bar.boxOpen
         x: {
             if (!bar.overlay)
                 return 0;
@@ -1153,7 +1005,13 @@ Item {
             var p = bar.mapToItem(bar.overlay, 0, 0);
             if (bar.collapsed)
                 return 0;
-            return bar.vertical ? p.y : p.y + bar.height;
+            if (bar.vertical)
+                return p.y;
+            // A strip at the bottom opens its menus upwards, so the
+            // catcher covers the window above the strip instead.
+            var flipped = p.y + bar.height + sortMenu.height + 12 > bar.overlay.height
+                && p.y - sortMenu.height - 4 >= 4;
+            return flipped ? 0 : p.y + bar.height;
         }
         width: {
             if (!bar.overlay)
@@ -1165,7 +1023,16 @@ Item {
                 return Math.max(0, p.x - 4);
             return Math.max(0, bar.overlay.width - x);
         }
-        height: bar.overlay ? Math.max(0, bar.overlay.height - y) : 0
+        height: {
+            if (!bar.overlay)
+                return 0;
+            var p = bar.mapToItem(bar.overlay, 0, 0);
+            if (!bar.collapsed && !bar.vertical
+                && p.y + bar.height + sortMenu.height + 12 > bar.overlay.height
+                && p.y - sortMenu.height - 4 >= 4)
+                return Math.max(0, p.y);
+            return Math.max(0, bar.overlay.height - y);
+        }
         onClicked: {
             bar.closeMenus();
             bar.boxOpen = false;

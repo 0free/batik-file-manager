@@ -210,7 +210,6 @@ Item {
                     : 0
                 readonly property string sizeText: Format.size(diskBox.usedBytes)
                 readonly property string totalText: Format.size(Fs.diskSpace ? Fs.diskSpace.total : 0)
-                readonly property string percentText: Math.round(diskBox.usedRatio * 100) + "%"
 
                 Rectangle {
                     id: diskTrack
