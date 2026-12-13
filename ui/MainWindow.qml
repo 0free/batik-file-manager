@@ -138,12 +138,17 @@ FloatingWindow {
         Fs.history = savedHistory.paths;
         Fs.historyIndex = Math.max(-1,
             Math.min(savedHistory.index, savedHistory.paths.length - 1));
+        // The similar search of the tab that was shown is told before the
+        // navigation, so that it does not leak into this tab when the
+        // folder stays the same and the navigation stands still.
+        var savedSimilar = Config.tabSimilarEntry(tab.id);
+        Fs.similarSearch = false;
+        Fs.similarReference = null;
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
         // A search for similar files that ran in this tab runs again. It
         // is told after the navigation, which clears it on the way into
         // the folder.
-        var savedSimilar = Config.tabSimilarEntry(tab.id);
         if (savedSimilar) {
             Fs.similarReference = savedSimilar;
             Fs.similarSearch = true;
@@ -198,7 +203,8 @@ FloatingWindow {
                 "filters": closed.filters ? closed.filters.slice() : [],
                 "selection": Config.tabSelection(closed.id),
                 "position": Config.tabPosition(closed.id),
-                "history": Config.tabHistory(closed.id)
+                "history": Config.tabHistory(closed.id),
+                "similar": Config.tabSimilarEntry(closed.id)
             };
             if (closed.showTree !== undefined)
                 remembered.showTree = closed.showTree;
@@ -273,6 +279,8 @@ FloatingWindow {
             Config.setTabPosition(tab.id, saved.position);
         if (saved.history)
             Config.setTabHistory(tab.id, saved.history.paths, saved.history.index);
+        if (saved.similar)
+            Config.setTabSimilar(tab.id, saved.similar);
         closedTabs = closedTabs.slice(0, closedTabs.length - 1);
         Config.setFilters(tab.filters.slice());
         Config.applyTabView(tab);
@@ -373,10 +381,6 @@ FloatingWindow {
 
     function showDetailColumnsEditor() {
         detailColumnsEditor.show();
-    }
-
-    function showPeriodEditor() {
-        settings.togglePeriodPanel();
     }
 
     function showPeriodsPanel() {
@@ -1496,17 +1500,6 @@ FloatingWindow {
         }
     }
 
-    PeriodEditorWindow {
-        id: periodEditorWindow
-        anchors.left: I18n.rtl ? parent.left : undefined
-        anchors.right: I18n.rtl ? undefined : parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        onOpenChanged: {
-            if (open)
-                Config.showSettings = false;
-        }
-    }
 
     ShortcutSettingsPanel {
         id: shortcutSettings
@@ -1530,13 +1523,25 @@ FloatingWindow {
             viewArea.forceActiveFocus();
         }
         else if (addressBar.locationMenuOpen) addressBar.closeLocationMenu();
+        else if (categoryEditor.active) categoryEditor.close();
+        else if (detailColumnsEditor.open) detailColumnsEditor.close();
         else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
-        else if (titleBar.menuOpen) titleBar.closeMenus();
+        else if (titleBar.menuOpen || aboveLocationBarToolbar.menuOpen
+                || sideToolbar.menuOpen || rightViewToolbar.menuOpen
+                || aboveStatusBarToolbar.menuOpen) {
+            titleBar.closeMenus();
+            aboveLocationBarToolbar.closeMenus();
+            sideToolbar.closeMenus();
+            rightViewToolbar.closeMenus();
+            aboveStatusBarToolbar.closeMenus();
+        }
         else if (shortcutSettings.shown) shortcutSettings.shown = false;
-        else if (periodEditorWindow.open) periodEditorWindow.close();
         else if (settings.shown) Config.showSettings = false;
+        else if (addressBar.searchOptionsOpen) addressBar.closeSearchOptions();
+        else if (Fs.searchText.length > 0) Fs.searchText = "";
         else if (window.photoCoversView) Photos.close();
+        else if (viewArea.typeBuffer.length > 0) viewArea.typeBuffer = "";
         else Fs.clearSelection();
     }
 

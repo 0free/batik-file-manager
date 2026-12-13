@@ -10,7 +10,7 @@ Item {
     signal closeRequested()
 
     // The box of the gathered buttons counts as an open menu as well.
-    readonly property bool menuOpen: strip.sortMenuOpen || strip.addMenuOpen || strip.boxOpen
+    readonly property bool menuOpen: strip.menuOpen
 
     function closeMenus() {
         strip.closeMenus();

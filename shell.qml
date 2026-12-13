@@ -92,6 +92,14 @@ ShellRoot {
             anchors.fill: parent
             z: 800
         }
+
+        // Escape closes the question that is open in this window.
+        Shortcut {
+            sequence: "Escape"
+            context: Qt.WindowShortcut
+            enabled: photoDialogs.active
+            onActivated: photoDialogs.close()
+        }
     }
 
     // The editor of the pictures in a window of its own.

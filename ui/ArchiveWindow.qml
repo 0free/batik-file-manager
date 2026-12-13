@@ -581,4 +581,12 @@ Rectangle {
         anchors.fill: parent
         z: 800
     }
+
+    // Escape closes the question that is open in this window.
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: archiveDialogs.active
+        onActivated: archiveDialogs.close()
+    }
 }

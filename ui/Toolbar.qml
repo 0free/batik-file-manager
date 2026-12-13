@@ -58,6 +58,8 @@ Item {
     readonly property var overlay: bar.Window ? bar.Window.contentItem : null
 
     readonly property bool sortMenuOpen: sortMenu.open
+    // Any of the strip's popovers is open: the sort menu or the box.
+    readonly property bool menuOpen: sortMenuOpen || boxOpen
 
     function order() {
         return dragging && dragOrder.length > 0 ? dragOrder : Config.toolbarItems();

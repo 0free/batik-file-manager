@@ -64,8 +64,10 @@ Rectangle {
     // A dropdown that is open catches the clicks of the whole window, it
     // has to be closed when the panel goes away.
     onShownChanged: {
-        if (!shown)
+        if (!shown) {
             closeDropdowns();
+            periodEditor.open = false;
+        }
     }
 
     // The escape key closes the panel when it holds the focus.
