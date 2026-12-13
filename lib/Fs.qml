@@ -204,9 +204,10 @@ QtObject {
         // Imperatively assigning `running` would destroy this binding, so
         // search state is read here instead (the check itself also skips
         // while a search is active).
-        running: fs.path.length > 0 && !Config.showSettings && fs.searchText.trim().length === 0
+        running: fs.path.length > 0 && !Config.showSettings
+            && fs.searchText.trim().length === 0 && !fs.similarSearch
         onTriggered: {
-            if (fs.searchText.trim().length === 0)
+            if (fs.searchText.trim().length === 0 && !fs.similarSearch)
                 fs.checkForChanges();
         }
     }
@@ -214,7 +215,7 @@ QtObject {
     function checkForChanges() {
         if (!path || loading || checkingChanges)
             return;
-        if (searchText.trim().length > 0)
+        if (searchText.trim().length > 0 || similarSearch)
             return;
         checkingChanges = true;
         var target = path;
@@ -257,6 +258,10 @@ QtObject {
         Helper.exec(["list", target], function (res) {
             checkingChanges = false;
             if (target !== path || !res || !res.ok)
+                return;
+            // A search that began while the folder was being read is not
+            // replaced by the plain list of its top level.
+            if (searchText.trim().length > 0 || similarSearch)
                 return;
             entries = res.entries || [];
             entriesPath = target;
@@ -607,6 +612,7 @@ QtObject {
         // A search for similar files belongs to the folder that was shown.
         similarSearch = false;
         similarReference = null;
+        selectIndexAfterLoad = -1;
         path = target;
         loadDiskSpace(target);
         selected = [];
@@ -1039,7 +1045,7 @@ QtObject {
             // A row that was asked for before the listing came (the row of a
             // deleted entry) is picked out now: the entry that moved into that
             // place takes the selection, so the view stays where it was.
-            if (selectIndexAfterLoad >= 0) {
+            if (selectIndexAfterLoad >= 0 && entriesPath === path && !loading) {
                 var wantedRow = selectIndexAfterLoad;
                 selectIndexAfterLoad = -1;
                 if (newVisible.length > 0) {
@@ -1591,7 +1597,8 @@ QtObject {
                     else
                         notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
                     selectIndexAfterLoad = path === target ? row : -1;
-                    selected = [];
+                    if (path === target)
+                        selected = [];
                     refresh();
                     treeChanged();
                 }
@@ -1644,7 +1651,8 @@ QtObject {
                     else
                         notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
                     selectIndexAfterLoad = path === target ? row : -1;
-                    selected = [];
+                    if (path === target)
+                        selected = [];
                     refresh();
                     treeChanged();
                 }
@@ -1731,6 +1739,7 @@ QtObject {
         }
         if (progressActive)
             return;
+        var origin = path;
         var done = 0;
         var failed = 0;
         var canceled = false;
@@ -1759,7 +1768,8 @@ QtObject {
                         error(failed === 1 ? lastError : lastError + " (" + failed + ")");
                     else
                         notice(I18n.t("op.copied", destination));
-                    selected = [];
+                    if (path === origin)
+                        selected = [];
                     refresh();
                     treeChanged();
                 }
