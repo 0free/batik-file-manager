@@ -758,6 +758,9 @@ Rectangle {
                     id: thumbMouse
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
+                    // The right button opens the menu of the picture at
+                    // once, without a left click on it first.
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (m) => {
                         Photos.goTo(thumb.index);
                         // The right button opens the menu of that picture.

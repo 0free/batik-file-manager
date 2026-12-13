@@ -648,6 +648,9 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        // The right button opens the menu of the device at
+                        // once, without a left click on it first.
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (mouse) => {
                             if (mouse.button === Qt.RightButton) {
                                 side.openDeviceMenu(modelData,
