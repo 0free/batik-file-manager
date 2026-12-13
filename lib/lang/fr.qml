@@ -248,6 +248,8 @@ QtObject {
         "search.placeholder": "Rechercher...",
         "search.truncated": "Affichage des {0} premiers résultats...",
         "search.options": "Options de recherche",
+        "search.findSimilar": "Trouver des fichiers similaires",
+        "search.similarNeedFile": "Choisissez d'abord un fichier, puis trouvez les similaires",
         "search.folders": "Rechercher des dossiers",
         "search.files": "Rechercher des fichiers",
         "search.regex": "Expression régulière",

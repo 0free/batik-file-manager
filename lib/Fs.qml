@@ -71,6 +71,11 @@ QtObject {
     // of the control means a copy.
     property int dragModifiers: 0
     property string searchText: ""
+    // "Find similar": the entry that is compared with, and the files that
+    // match it in size and the time they were changed — pictures also in
+    // width and height, videos also in their bitrate.
+    property bool similarSearch: false
+    property var similarReference: null
     property bool filtering: false
     property bool filterPending: false
     onSearchTextChanged: {
@@ -409,7 +414,9 @@ QtObject {
         var target = path;
         var token = ++listRequestToken;
         var query = searchText.trim();
-        var useRecursive = query.length > 0 && Config.searchSubfolders;
+        // A search for similar files walks the tree with an empty needle
+        // and compares the entries by their numbers in applyFilter().
+        var useRecursive = (query.length > 0 || similarSearch) && Config.searchSubfolders;
         // A plain text is matched in the helper while the tree is walked, so
         // matches in the sub-folders are found however deep they lie and
         // however many files the tree holds. A regular expression is looked
@@ -420,7 +427,7 @@ QtObject {
         var args;
         if (useRecursive) {
             var run = Config.searchRegex ? fs.literalRunOf(query) : "";
-            var needle = Config.searchRegex ? run : query;
+            var needle = similarSearch ? "" : (Config.searchRegex ? run : query);
             args = ["search", target, needle, "5000",
                 Config.searchFolders ? "1" : "0",
                 Config.searchFiles ? "1" : "0"];
@@ -597,6 +604,9 @@ QtObject {
     // ---------------------------------------------------------- navigation
     // Switch to a folder and pick up the view settings stored for it.
     function enter(target) {
+        // A search for similar files belongs to the folder that was shown.
+        similarSearch = false;
+        similarReference = null;
         path = target;
         loadDiskSpace(target);
         selected = [];
@@ -849,6 +859,91 @@ QtObject {
         return p;
     }
 
+    // Is the entry like the reference: the same size and changed at the
+    // same time. A picture is also the same width and height, a video
+    // also the same bitrate (when the reference has one). The reference
+    // itself is not a similar file.
+    function similarTo(reference, entry) {
+        if (!reference || !entry || entry.dir)
+            return false;
+        if (entry.path === reference.path)
+            return false;
+        if (Number(entry.size) !== Number(reference.size))
+            return false;
+        if (Number(entry.mtime) !== Number(reference.mtime))
+            return false;
+        var kind = String(reference.cat || reference.category || "");
+        if (kind === "image") {
+            if (String(entry.cat || entry.category || "") !== "image")
+                return false;
+            if (Number(reference.width) > 0
+                    && (Number(entry.width) !== Number(reference.width)
+                        || Number(entry.height) !== Number(reference.height)))
+                return false;
+        } else if (kind === "video") {
+            if (String(entry.cat || entry.category || "") !== "video")
+                return false;
+            if (Number(reference.width) > 0
+                    && (Number(entry.width) !== Number(reference.width)
+                        || Number(entry.height) !== Number(reference.height)))
+                return false;
+            if (Number(reference.bitrate) > 0
+                    && Number(entry.bitrate) !== Number(reference.bitrate))
+                return false;
+        }
+        return true;
+    }
+
+    // The file the similar ones are looked for: the one that is picked
+    // out, else the file the search text names, else the first one shown.
+    function similarCandidate() {
+        if (selected.length > 0) {
+            var at = indexOfPath(entries, selected[0]);
+            if (at >= 0)
+                return entries[at];
+        }
+        var query = searchText.trim().toLowerCase();
+        if (query.length > 0) {
+            var i;
+            for (i = 0; i < entries.length; i++) {
+                if (!entries[i].dir
+                        && String(entries[i].name || "").toLowerCase() === query)
+                    return entries[i];
+            }
+            for (i = 0; i < entries.length; i++) {
+                if (!entries[i].dir
+                        && String(entries[i].name || "").toLowerCase().indexOf(query) >= 0)
+                    return entries[i];
+            }
+        }
+        for (var k = 0; k < visible.length; k++) {
+            if (!visible[k].dir)
+                return visible[k];
+        }
+        return null;
+    }
+
+    function setSimilarSearch(on) {
+        if (!on) {
+            if (similarSearch) {
+                similarSearch = false;
+                similarReference = null;
+                refresh();
+            }
+            return;
+        }
+        var reference = similarCandidate();
+        if (!reference || reference.dir) {
+            notice(I18n.t("search.similarNeedFile"));
+            return;
+        }
+        similarReference = reference;
+        similarSearch = true;
+        // The comparison takes the place of the name search.
+        searchText = "";
+        refresh();
+    }
+
     function applyFilter() {
         if (filtering) {
             // A setting or a refresh asked for another pass while this one is
@@ -905,6 +1000,15 @@ QtObject {
                 // Time periods only apply when there is no search text.
                 if (needle.length === 0 && period !== null && !matchesPeriod(e, period))
                     continue;
+                // The search for similar files: only the files that match
+                // the reference in size and change time (and, for pictures
+                // and videos, in their measures) stay.
+                if (similarSearch && similarReference) {
+                    if (!Config.searchFiles)
+                        continue;
+                    if (!similarTo(similarReference, e))
+                        continue;
+                }
                 // Case-insensitive regular expression search. An invalid
                 // pattern falls back to plain substring matching so a typo
                 // such as "file[" never breaks the whole view. The pattern is

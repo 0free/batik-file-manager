@@ -889,7 +889,8 @@ import "../lib"
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(100, Math.min(280, bar.width * 0.35))
         height: 30
-        leadingSpace: 26
+        // Room for the two buttons at the leading edge.
+        leadingSpace: 54
         placeholder: I18n.t("search.placeholder")
         visible: !bar.locationEditing
         onEdited: (value) => {
@@ -931,6 +932,27 @@ import "../lib"
         visible: search.visible
         z: 1
         onClicked: bar.toggleSearchOptions()
+    }
+
+    // Beside the options button: find the files that are similar to the
+    // one that is picked out (size and change time; for pictures also
+    // width and height, for videos also the bitrate).
+    AppButton {
+        id: similarButton
+        anchors.left: I18n.rtl ? undefined : search.left
+        anchors.right: I18n.rtl ? search.right : undefined
+        anchors.leftMargin: I18n.rtl ? 0 : 28
+        anchors.rightMargin: I18n.rtl ? 28 : 0
+        anchors.verticalCenter: search.verticalCenter
+        width: 24
+        height: 24
+        buttonSize: 24
+        icon: "copy"
+        checked: Fs.similarSearch
+        tooltip: I18n.t("search.findSimilar")
+        visible: search.visible
+        z: 1
+        onClicked: Fs.setSimilarSearch(!Fs.similarSearch)
     }
 
     Connections {

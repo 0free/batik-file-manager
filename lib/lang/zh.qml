@@ -248,6 +248,8 @@ QtObject {
         "search.placeholder": "搜索...",
         "search.truncated": "仅显示前 {0} 个匹配项...",
         "search.options": "搜索选项",
+        "search.findSimilar": "查找相似文件",
+        "search.similarNeedFile": "请先选择一个文件，再查找相似文件",
         "search.folders": "搜索文件夹",
         "search.files": "搜索文件",
         "search.regex": "正则表达式",

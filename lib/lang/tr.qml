@@ -248,6 +248,8 @@ QtObject {
         "search.placeholder": "Ara...",
         "search.truncated": "İlk {0} sonuç gösteriliyor...",
         "search.options": "Arama seçenekleri",
+        "search.findSimilar": "Benzer dosyaları bul",
+        "search.similarNeedFile": "Önce bir dosya seçin, sonra benzerlerini bulun",
         "search.folders": "Klasörleri ara",
         "search.files": "Dosyaları ara",
         "search.regex": "Düzenli ifade",
