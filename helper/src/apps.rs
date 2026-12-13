@@ -319,7 +319,20 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    // A link left at the temporary place must not lead the writing
+    // astray: it is taken away and the file is newly made.
+    let _ = fs::remove_file(&tmp);
+    {
+        use std::io::Write;
+        let mut handle = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        handle
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    }
     fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
 }
 

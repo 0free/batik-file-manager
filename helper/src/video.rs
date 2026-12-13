@@ -212,6 +212,7 @@ pub fn cmd_audio_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("audio-info requires a file".into());
     }
+    crate::require_regular_file(&PathBuf::from(&args[0]))?;
     let output = probe_command().map_err(|e| format!("ffprobe: {}", e))?
         .args([
             "-v",
@@ -257,6 +258,7 @@ pub fn cmd_video_info(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("video-info requires a file".into());
     }
+    crate::require_regular_file(&PathBuf::from(&args[0]))?;
     let output = probe_command().map_err(|e| format!("ffprobe: {}", e))?
         .args([
             "-v",
@@ -389,6 +391,7 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
         return Err("video-frames requires <file> <output> <start> <fps>".into());
     }
     let file = args[0].clone();
+    crate::require_regular_file(&PathBuf::from(&file))?;
     let output = PathBuf::from(&args[1]);
     let start: f64 = args[2].parse().unwrap_or(0.0);
     let fps: u32 = args[3].parse().unwrap_or(25).clamp(1, 60);
@@ -487,7 +490,17 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
                 Some(length) => length,
                 None => break,
             };
-            if let Err(e) = fs::write(&part, &buf[..length]) {
+            // The temporary place is newly made for every picture, so a
+            // link that waits there cannot lead the writing astray.
+            let written = (|| -> std::io::Result<()> {
+                let _ = fs::remove_file(&part);
+                let mut handle = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&part)?;
+                handle.write_all(&buf[..length])
+            })();
+            if let Err(e) = written {
                 break 'pictures Err(format!("write error: {}", e));
             }
             if let Err(e) = fs::rename(&part, &output) {
@@ -547,6 +560,7 @@ pub fn cmd_video_audio(args: &[String]) -> Result<String, String> {
         return Err("video-audio requires <file>".into());
     }
     let file = args[0].clone();
+    crate::require_regular_file(&PathBuf::from(&file))?;
     let start: f64 = args.get(1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     let volume: Option<f64> = args.get(2).and_then(|s| s.parse::<f64>().ok());
 
@@ -611,18 +625,30 @@ fn play_through_player(ffmpeg_args: &[String], player: &str) -> Result<String, S
     let mut decoder = spawn(ffmpeg_args).map_err(|e| format!("ffmpeg error: {}", e))?;
     let sound = decoder.stdout.take();
 
-    let mut speaker = Command::new(player)
-        .arg("--playback")
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{} error: {}", player, e))?;
+    let mut speaker = {
+        let mut command = Command::new(player);
+        command
+            .arg("--playback")
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        // The player is killed when the helper dies, like the decoder.
+        unsafe {
+            command.pre_exec(|| {
+                prctl(PR_SET_PDEATHSIG, SIGKILL);
+                Ok(())
+            });
+        }
+        command
+            .spawn()
+            .map_err(|e| format!("{} error: {}", player, e))?
+    };
     let mouth = speaker.stdin.take();
 
     // The stream is poured from one child into the other. When the reader
     // is gone the writer stops by itself.
+    let (pump_done, pump_rx) = std::sync::mpsc::channel::<()>();
     thread::spawn(move || {
         let mut source = sound;
         let mut sink = mouth;
@@ -640,11 +666,19 @@ fn play_through_player(ffmpeg_args: &[String], player: &str) -> Result<String, S
                 }
             }
         }
+        let _ = pump_done.send(());
     });
 
     let decoder_errors = read_stderr(&mut decoder);
     let speaker_errors = read_stderr(&mut speaker);
     let decoder_status = decoder.wait().map_err(|e| format!("ffmpeg error: {}", e))?;
+    // When the decoder is done the pouring stops by itself. A player
+    // that no longer reads would hold the pouring thread here forever,
+    // so after a short grace it is killed, which ends the pouring with
+    // a broken pipe.
+    if pump_rx.recv_timeout(std::time::Duration::from_secs(10)).is_err() {
+        let _ = speaker.kill();
+    }
     let speaker_status = speaker
         .wait()
         .map_err(|e| format!("{} error: {}", player, e))?;

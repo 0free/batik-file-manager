@@ -43,6 +43,7 @@ pub(crate) fn entries_with_password(
     kind: &str,
     password: Option<&str>,
 ) -> Result<Vec<ArchiveEntry>, String> {
+    crate::require_regular_file(archive)?;
     match kind {
         "zip" => zip_entries(archive, password),
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => tar_entries(archive, kind),

@@ -1186,6 +1186,28 @@ fn tree_bytes(path: &Path) -> u64 {
 
 fn copy_file_counted(from: &Path, to: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
     use std::io::{Read, Write};
+    // A sparse file is copied with its holes kept: reading it byte by
+    // byte would write the zeros out in full.
+    if let Ok(meta) = fs::metadata(from) {
+        use std::os::unix::fs::MetadataExt;
+        if meta.is_file() && meta.len() > 0 && meta.blocks() * 512 < meta.len() {
+            let copied = Command::new("cp")
+                .arg("--sparse=always")
+                .arg(from)
+                .arg(to)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+            if copied {
+                let perms = meta.permissions().mode() & 0o7777;
+                let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
+                reporter.add(meta.len(), from);
+                return Ok(());
+            }
+        }
+    }
     let mut input = fs::File::open(from).map_err(|e| format!("{}: {}", from.display(), e))?;
     let mut output = fs::File::create(to).map_err(|e| format!("{}: {}", to.display(), e))?;
     let mut buffer = [0u8; 262144];
@@ -1254,6 +1276,16 @@ pub(crate) fn entry_exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
+/// Tools that read a file would wait forever on a pipe or a device, so the
+/// special files are turned away before a tool is started on them.
+pub(crate) fn require_regular_file(path: &Path) -> Result<(), String> {
+    let meta = fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    Ok(())
+}
+
 fn remove_entry(path: &Path) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
     if meta.is_dir() && !meta.file_type().is_symlink() {
@@ -1269,6 +1301,10 @@ fn remove_entry(path: &Path) -> Result<(), String> {
 fn remove_recursive(path: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
     if meta.is_dir() && !meta.file_type().is_symlink() {
+        // A folder that cannot be written to cannot be emptied either.
+        if meta.permissions().mode() & 0o200 == 0 {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+        }
         let entries = fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?;
         for item in entries {
             let item = item.map_err(|e| format!("{}: {}", path.display(), e))?;
@@ -1820,7 +1856,9 @@ fn cmd_trash(target: &str) -> Result<String, String> {
         .unwrap_or_else(|| "item".into());
     let mut unique = base.clone();
     let mut counter = 1;
-    while entry_exists(&files.join(&unique)) {
+    while entry_exists(&files.join(&unique))
+        || entry_exists(&info.join(format!("{}.trashinfo", unique)))
+    {
         unique = format!("{}.{}", base, counter);
         counter += 1;
     }
@@ -1845,6 +1883,22 @@ fn cmd_trash(target: &str) -> Result<String, String> {
         original, deletion
     );
 
+    // The .trashinfo is written before the item is moved. When writing it
+    // fails, the item stays where it was instead of landing in the trash
+    // without the entry that belongs to it; when the move fails, the info
+    // entry is taken away again.
+    {
+        use std::io::Write;
+        let mut info_handle = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&info_file)
+            .map_err(|e| format!("{}: {}", info_file.display(), e))?;
+        info_handle
+            .write_all(info_body.as_bytes())
+            .map_err(|e| format!("{}: {}", info_file.display(), e))?;
+    }
+
     // The item is moved into the trash. When the trash stands on another
     // device, the item is copied first, and the copy is never thrown away
     // when only the removal of the source failed: it is then the only one
@@ -1859,6 +1913,7 @@ fn cmd_trash(target: &str) -> Result<String, String> {
                 // second try does not find it in the way.
                 let _ = fs::remove_file(&dest);
                 let _ = fs::remove_dir_all(&dest);
+                let _ = fs::remove_file(&info_file);
                 return Err(copy_error);
             }
             reporter.finish();
@@ -1870,10 +1925,6 @@ fn cmd_trash(target: &str) -> Result<String, String> {
             }
         }
     }
-
-    // Write the .trashinfo only after the item has reached the trash, so a
-    // crash or failure never leaves an orphaned info entry behind.
-    fs::write(&info_file, info_body).map_err(|e| format!("{}: {}", info_file.display(), e))?;
 
     if let Some(remove_error) = source_left {
         return Err(format!(
@@ -2295,6 +2346,7 @@ fn list_archive(
     kind: &str,
     password: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    require_regular_file(archive)?;
     let output = match kind {
         "zip" => {
             // The names of a zip are not locked, the password is only
@@ -2645,6 +2697,20 @@ fn extract_safely(
     result
 }
 
+/// The names of the files are given to the unpacking tools as patterns,
+/// so the signs that mean "anything" in them are escaped: a file that is
+/// really called a*b.txt must not be unpacked by a name like axb.txt too.
+fn glob_escape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for ch in name.chars() {
+        if matches!(ch, '*' | '?' | '[' | ']' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn extract_entries(
     archive: &Path,
     kind: &str,
@@ -2652,6 +2718,7 @@ fn extract_entries(
     names: &[String],
     password: Option<&str>,
 ) -> Result<(), String> {
+    require_regular_file(archive)?;
     check_names_can_be_given(names)?;
     match kind {
         "zip" => {
@@ -2666,7 +2733,7 @@ fn extract_entries(
                 .arg(dest_dir)
                 .stdin(Stdio::null());
             for name in names {
-                command.arg(name);
+                command.arg(glob_escape(name));
             }
             run_tool(&mut command, "unzip")?;
         }
@@ -2686,7 +2753,8 @@ fn extract_entries(
                 .arg("-C")
                 .arg(dest_dir)
                 .arg("--no-same-owner")
-                .arg("--no-same-permissions");
+                .arg("--no-same-permissions")
+                .arg("--no-wildcards");
             for name in names {
                 command.arg(name);
             }
@@ -2706,7 +2774,7 @@ fn extract_entries(
                 .arg(tool_path(archive))
                 .stdin(Stdio::null());
             for name in names {
-                command.arg(name);
+                command.arg(glob_escape(name));
             }
             run_tool(&mut command, "7z")?;
         }
@@ -3065,10 +3133,9 @@ fn cmd_edit(target: &str) -> Result<String, String> {
         command.arg(arg);
     }
     command.arg(&path);
-    // Redirect stdio so a terminal editor can't corrupt the helper's JSON
-    // output when run from a GUI environment without a real terminal.
-    command.stdout(std::process::Stdio::null());
-    command.stderr(std::process::Stdio::null());
+    // The editor inherits the terminal: it is only started when this
+    // helper itself runs in one (below), and its output must reach the
+    // screen or a full-screen editor like vim would leave at once.
     // A terminal editor started without a terminal could never be typed
     // in or read: it is only used when this helper itself runs in one.
     let spawned = if std::io::stdin().is_terminal() {
@@ -3197,15 +3264,15 @@ fn write_config_to(path: &Path, value: &J) -> Result<(), String> {
     // The settings that are there now are kept as a copy before the new
     // ones replace them, so that one bad write can be undone. A file that
     // cannot be read is not copied over the last good copy.
-    let readable = fs::read_to_string(path)
+    let existing = fs::read_to_string(path)
         .ok()
-        .and_then(|text| json_parse(&text))
-        .is_some();
-    if readable {
+        .filter(|text| json_parse(text).is_some());
+    if let Some(text) = existing {
+        // Through the same safe writing as the settings themselves: a
+        // link at the backup place must not lead the copy astray.
         let backup = path.with_extension("json.bak");
-        if fs::copy(path, &backup).is_ok() {
-            let _ = fs::set_permissions(&backup, fs::Permissions::from_mode(0o600));
-        }
+        let _ = write_private_file(&backup, &text);
+        let _ = fs::set_permissions(&backup, fs::Permissions::from_mode(0o600));
     }
     write_private_file(path, &value.render())
 }
@@ -4026,6 +4093,7 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
     let file = Path::new(args[0].as_str());
     let output = Path::new(args[1].as_str());
     let size = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(256);
+    require_regular_file(file)?;
 
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
 
@@ -4085,9 +4153,21 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
                         .arg(output)
                         .output()
                 };
-                let result = take("5")
-                    .or_else(|_| take("0"))
-                    .map_err(|e| format!("ffmpeg error: {}", e))?;
+                let mut result =
+                    take("5").map_err(|e| format!("ffmpeg error: {}", e))?;
+                // A short clip has no picture at five seconds, and ffmpeg
+                // can say yes without writing one: then the start is tried.
+                let made = |r: &std::process::Output| {
+                    r.status.success()
+                        && fs::metadata(output).map(|m| m.len() > 0).unwrap_or(false)
+                };
+                if !made(&result) {
+                    if let Ok(fallback) = take("0") {
+                        if made(&fallback) || !result.status.success() {
+                            result = fallback;
+                        }
+                    }
+                }
                 if !result.status.success() {
                     return Err(format!(
                         "thumbnail generation failed for {}: {}",

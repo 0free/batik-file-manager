@@ -512,7 +512,8 @@ fn mp4_parse(b: &[u8]) -> Option<MediaInfo> {
         state.info.duration = duration / scale;
     }
     let info = state.info;
-    if info.width == 0 || info.height == 0 {
+    // A file of sound in an mp4 has no picture, but its length is known.
+    if (info.width == 0 || info.height == 0) && info.duration == 0 {
         return None;
     }
     Some(info)
@@ -651,7 +652,8 @@ fn mp4_moov_parse(b: &[u8]) -> Option<MediaInfo> {
         state.info.duration = duration / scale;
     }
     let info = state.info;
-    if info.width == 0 || info.height == 0 {
+    // A file of sound in an mp4 has no picture, but its length is known.
+    if (info.width == 0 || info.height == 0) && info.duration == 0 {
         return None;
     }
     Some(info)
@@ -1030,7 +1032,7 @@ fn flac_info(b: &[u8], size: u64) -> Option<MediaInfo> {
     Some(info)
 }
 
-fn wav_info(b: &[u8]) -> Option<MediaInfo> {
+fn wav_info(b: &[u8], file_size: u64) -> Option<MediaInfo> {
     if b.len() < 12 || !starts_with(b, b"RIFF") || !starts_with(&b[8..], b"WAVE") {
         return None;
     }
@@ -1051,7 +1053,10 @@ fn wav_info(b: &[u8]) -> Option<MediaInfo> {
             b"data" => {
                 // A bogus chunk size larger than the file must not produce a
                 // bogus duration, clamp to the bytes that really exist.
-                let actual = b.len().saturating_sub(start) as u32;
+                // The sound data can run past the head that was read, so
+                // the size of the file is the limit, not of the head.
+                let actual =
+                    (file_size as usize).saturating_sub(start) as u32;
                 data_size = if size > actual { actual } else { size };
             }
             _ => {}
@@ -1105,7 +1110,7 @@ pub fn probe(path: &Path, ext: &str, size: u64) -> Option<MediaInfo> {
         }
         "wav" => {
             let head = read_head(path, 1 << 16)?;
-            return wav_info(&head);
+            return wav_info(&head, size);
         }
         "svg" => {
             let head = read_head(path, 1 << 16)?;
@@ -1141,7 +1146,7 @@ mod tests {
         ] {
             assert!(webp_size(bytes).is_none());
             assert!(avi_info(bytes).is_none());
-            assert!(wav_info(bytes).is_none());
+            assert!(wav_info(bytes, bytes.len() as u64).is_none());
         }
     }
 }
