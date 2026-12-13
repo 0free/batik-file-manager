@@ -106,12 +106,13 @@ binary.
   does not fit sends the search on to the next entry that matches, going
   round at the end of the folder.
 * **Search in the whole tree** – the search field looks in the folder that is
-  shown and in every folder below it, so a file that lies deep in the tree is
-  found as well. A plain text is matched as text and without case, so ".pdf"
-  finds the files with that ending. A text that holds one of the signs of a
-  regular expression (`^ $ | ? * + ( ) { } [ ] \`) is read as a pattern and
-  matched as one; the dot is not one of them, it stands in most file names
-  and endings.
+  shown and, when *Include sub-folders* is on, in every folder below it, so a
+  file that lies deep in the tree is found as well. The button at the left of
+  the field opens the search options. *Search folders* and *Search files*
+  choose which kinds of entry are shown; both are on at first. *Include
+  sub-folders* walks the tree below the folder, and *Regular expression*
+  reads the text as a pattern. A plain text is matched as text and without
+  case, so ".pdf" finds the files with that ending.
   A result that lies in another folder than the one that is shown can be
   reached: right click on it and *Open folder* opens the folder that holds
   it, leaves the search and picks the file out in it.

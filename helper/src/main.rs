@@ -803,7 +803,13 @@ fn cmd_thumb_clean(args: &[String]) -> Result<String, String> {
 /// are collected, so a search stays small however big the tree is: the walk
 /// goes on until it has found `limit` matches or has seen every folder.
 /// Unreadable folders are skipped, symlinks are not followed.
-fn cmd_search(dir: &str, needle: &str, limit: usize) -> Result<String, String> {
+fn cmd_search(
+    dir: &str,
+    needle: &str,
+    limit: usize,
+    want_folders: bool,
+    want_files: bool,
+) -> Result<String, String> {
     let root = PathBuf::from(dir);
     let md = fs::metadata(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
     if !md.is_dir() {
@@ -811,7 +817,16 @@ fn cmd_search(dir: &str, needle: &str, limit: usize) -> Result<String, String> {
     }
     let lower = needle.to_lowercase();
     let mut entries: Vec<Entry> = Vec::new();
-    let truncated = collect_matches(&root, &root, &lower, &mut entries, 0, limit);
+    let truncated = collect_matches(
+        &root,
+        &root,
+        &lower,
+        want_folders,
+        want_files,
+        &mut entries,
+        0,
+        limit,
+    );
     let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
     Ok(format!(
         "{{\"ok\":true,\"dir\":{},\"count\":{},\"truncated\":{},\"entries\":[{}]}}",
@@ -831,6 +846,8 @@ fn collect_matches(
     root: &Path,
     dir: &Path,
     lower: &str,
+    want_folders: bool,
+    want_files: bool,
     entries: &mut Vec<Entry>,
     depth: u32,
     limit: usize,
@@ -863,12 +880,22 @@ fn collect_matches(
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .to_lowercase();
-            if relative.contains(lower) {
+            let wanted = if entry.is_dir { want_folders } else { want_files };
+            if wanted && relative.contains(lower) {
                 entries.push(entry);
             }
         }
         if is_real_dir && entries.len() < limit {
-            if collect_matches(root, &path, lower, entries, depth + 1, limit) {
+            if collect_matches(
+                root,
+                &path,
+                lower,
+                want_folders,
+                want_files,
+                entries,
+                depth + 1,
+                limit,
+            ) {
                 return true;
             }
         }
@@ -4527,7 +4554,10 @@ fn main() {
                 Err("search requires a directory and a text".into())
             } else {
                 let limit = rest.get(2).and_then(|s| s.parse::<usize>().ok()).unwrap_or(5000);
-                cmd_search(&rest[0], &rest[1], limit)
+                // Older callers pass no kinds, and then both are wanted.
+                let want_folders = rest.get(3).map(|s| s != "0").unwrap_or(true);
+                let want_files = rest.get(4).map(|s| s != "0").unwrap_or(true);
+                cmd_search(&rest[0], &rest[1], limit, want_folders, want_files)
             }
         }
         "stat" => {

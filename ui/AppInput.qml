@@ -8,6 +8,9 @@ Item {
     property string placeholder: ""
     property string text: ""
     property bool showClear: true
+    // Room at the leading edge for a button or a mark that belongs to the
+    // field, such as the options of the search.
+    property int leadingSpace: 0
     property alias input: textInput
     property alias echoMode: textInput.echoMode
 
@@ -21,6 +24,7 @@ Item {
     // off. A field that is made to fit its text takes this width.
     readonly property int fittedWidth: Math.ceil(textMetrics.width)
         + (control.text.length > 0 && control.showClear ? 46 : 20)
+        + control.leadingSpace
 
     TextMetrics {
         id: textMetrics
@@ -53,8 +57,10 @@ Item {
         TextInput {
             id: textInput
             anchors.fill: parent
-            anchors.leftMargin: I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10
-            anchors.rightMargin: !I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10
+            anchors.leftMargin: (I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10)
+                + (I18n.rtl ? control.leadingSpace : 0)
+            anchors.rightMargin: (!I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10)
+                + (!I18n.rtl ? control.leadingSpace : 0)
             verticalAlignment: TextInput.AlignVCenter
             clip: true
             color: Theme.text
@@ -72,8 +78,8 @@ Item {
         Text {
             anchors.left: I18n.rtl ? undefined : parent.left
             anchors.right: I18n.rtl ? parent.right : undefined
-            anchors.leftMargin: I18n.rtl ? 0 : 10
-            anchors.rightMargin: I18n.rtl ? 10 : 0
+            anchors.leftMargin: I18n.rtl ? 0 : 10 + control.leadingSpace
+            anchors.rightMargin: I18n.rtl ? 10 + control.leadingSpace : 0
             anchors.verticalCenter: parent.verticalCenter
             visible: textInput.text.length === 0
             text: control.placeholder

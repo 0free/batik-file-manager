@@ -99,6 +99,12 @@ QtObject {
     property bool showThumbnails: true
     property bool showDevices: true
     property bool flowColumns: true
+    // What the search field looks for: folders, files, a regular expression
+    // and the folders below the one that is shown.
+    property bool searchFolders: true
+    property bool searchFiles: true
+    property bool searchRegex: false
+    property bool searchSubfolders: true
     // The file types that are shown, an empty list shows every file.
     property var filters: []
 
@@ -752,6 +758,26 @@ QtObject {
     onShowThumbnailsChanged: touch()
     onShowDevicesChanged: touch()
     onFlowColumnsChanged: touch()
+    onSearchFoldersChanged: {
+        touch();
+        if (loaded)
+            Fs.refresh();
+    }
+    onSearchFilesChanged: {
+        touch();
+        if (loaded)
+            Fs.refresh();
+    }
+    onSearchRegexChanged: {
+        touch();
+        if (loaded)
+            Fs.refresh();
+    }
+    onSearchSubfoldersChanged: {
+        touch();
+        if (loaded)
+            Fs.refresh();
+    }
     onFiltersChanged: {
         touch();
         if (loaded)
@@ -1060,6 +1086,10 @@ QtObject {
             "showThumbnails": showThumbnails,
             "showDevices": showDevices,
             "flowColumns": flowColumns,
+            "searchFolders": searchFolders,
+            "searchFiles": searchFiles,
+            "searchRegex": searchRegex,
+            "searchSubfolders": searchSubfolders,
             "filter": filters,
             "filters": filters,
             "categories": categories,
@@ -1285,6 +1315,10 @@ QtObject {
         showThumbnails = data["showThumbnails"] !== undefined ? data["showThumbnails"] : showThumbnails;
         showDevices = data["showDevices"] !== undefined ? data["showDevices"] : showDevices;
         flowColumns = data["flowColumns"] !== undefined ? data["flowColumns"] : flowColumns;
+        searchFolders = data["searchFolders"] !== undefined ? data["searchFolders"] : searchFolders;
+        searchFiles = data["searchFiles"] !== undefined ? data["searchFiles"] : searchFiles;
+        searchRegex = data["searchRegex"] !== undefined ? data["searchRegex"] : searchRegex;
+        searchSubfolders = data["searchSubfolders"] !== undefined ? data["searchSubfolders"] : searchSubfolders;
         // The file types that are shown used to be a single type.
         if (data["filters"] !== undefined)
             filters = data["filters"];

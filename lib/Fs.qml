@@ -207,19 +207,11 @@ QtObject {
         });
     }
 
-    // True when the query holds the signs of a regular expression and is
-    // therefore a pattern. A dot is not one of them: it stands in most file
-    // names and endings, and a search for ".pdf" has to find the files with
-    // that ending and not be read as a pattern that matches any letter.
-    function isPattern(query) {
-        return /[\^$|?*+(){}\[\]\\]/.test(query);
-    }
-
     // The longest piece of a pattern that is plain text. The helper looks for
     // that text while it walks the tree and the pattern itself is checked
     // afterwards, so a pattern is found in the whole tree and not only in the
     // first entries of it. A pattern without any plain text (".*" for
-    // example) has no such piece and is left to the plain list.
+    // example) has no such piece and the helper is asked for every entry.
     function literalRunOf(pattern) {
         var runs = [];
         var current = "";
@@ -283,25 +275,25 @@ QtObject {
         loading = true;
         var target = path;
         var token = ++listRequestToken;
-        var useRecursive = searchText.trim().length > 0;
         var query = searchText.trim();
-        // A text without the signs of a regular expression is matched in the
-        // helper while the tree is walked, so matches in the sub-folders are
-        // found however deep they lie and however many files the tree holds.
-        // A pattern with the signs of a regular expression is looked for by
-        // its plainest piece in the helper as well, and the pattern itself is
-        // checked in the interface afterwards.
-        var literal = useRecursive && !fs.isPattern(query);
-        var run = useRecursive && !literal ? fs.literalRunOf(query) : "";
+        var useRecursive = query.length > 0 && Config.searchSubfolders;
+        // A plain text is matched in the helper while the tree is walked, so
+        // matches in the sub-folders are found however deep they lie and
+        // however many files the tree holds. A regular expression is looked
+        // for by its plainest piece in the helper as well, and the pattern
+        // itself is checked in the interface afterwards. A pattern without
+        // plain text asks the helper for every entry, and the two toggles
+        // tell the helper whether folders or files are wanted.
         var args;
-        if (literal)
-            args = ["search", target, query, "5000"];
-        else if (run.length > 0)
-            args = ["search", target, run, "5000"];
-        else if (useRecursive)
-            args = ["list-recursive", target, "5000"];
-        else
+        if (useRecursive) {
+            var run = Config.searchRegex ? fs.literalRunOf(query) : "";
+            var needle = Config.searchRegex ? run : query;
+            args = ["search", target, needle, "5000",
+                Config.searchFolders ? "1" : "0",
+                Config.searchFiles ? "1" : "0"];
+        } else {
             args = ["list", target];
+        }
         // A search that walks a whole tree may take a good while. It gets
         // a queue of its own in the helper so that it does not hold up the
         // listing of a folder, and a search that is not wanted any more is
@@ -743,12 +735,12 @@ QtObject {
             var anyPeriod = (Config.filters && Config.filters.length > 0)
                 || Config.customDateFilterFor("all") !== null
                 || Config.activeDateFilterFor("all").length > 0;
-            // A query with the signs of a regular expression is a pattern and
-            // is matched as one. A query without them is a plain text, even
-            // when it holds a dot: ".pdf" has to find the files with that
-            // ending. The helper and the interface must read the query the
-            // same way, or the answers of the two would not agree.
-            var pattern = needle.length > 0 && fs.isPattern(query);
+            // The regular expression toggle says whether the query is a
+            // pattern. Without it every character stands for itself, even a
+            // dot: ".pdf" finds the files with that ending. The helper and
+            // the interface must read the query the same way, or the answers
+            // of the two would not agree.
+            var pattern = needle.length > 0 && Config.searchRegex;
             var regexPattern = null;
             var regexTried = false;
             var out = [];
@@ -782,7 +774,12 @@ QtObject {
                 // pattern falls back to plain substring matching so a typo
                 // such as "file[" never breaks the whole view. The pattern is
                 // compiled once per pass, not once per entry.
+                // The two kinds of entry can be left out of a search.
                 if (needle.length > 0) {
+                    if (e.dir && !Config.searchFolders)
+                        continue;
+                    if (!e.dir && !Config.searchFiles)
+                        continue;
                     if (pattern && !regexTried) {
                         regexTried = true;
                         try { regexPattern = new RegExp(query, "i"); } catch (e2) { regexPattern = null; }

@@ -21,9 +21,26 @@ import "../lib"
         property var locationMenuItems: []
         // The path that is copied when the path of the bar is copied.
         property string locationMenuPath: ""
+        // The box of the search options stands under the search field. It
+        // holds the toggles that say what the search looks for.
+        property bool searchOptionsOpen: false
 
         function focusSearch() {
+            closeSearchOptions();
             search.focusInput();
+        }
+
+        function closeSearchOptions() {
+            searchOptionsOpen = false;
+        }
+
+        function toggleSearchOptions() {
+            if (searchOptionsOpen) {
+                closeSearchOptions();
+                return;
+            }
+            closeLocationMenu();
+            searchOptionsOpen = true;
         }
 
         // The crumb that stands at the given place of the bar. Nothing is
@@ -46,6 +63,7 @@ import "../lib"
         }
 
         function beginLocationEdit() {
+            closeSearchOptions();
             editText = Fs.path;
             locationSuggestions = [];
             locationEditing = true;
@@ -66,6 +84,7 @@ import "../lib"
         // the path is edited it holds the actions of the text, otherwise
         // the actions of the path.
         function openLocationMenu(x, y) {
+            closeSearchOptions();
             if (bar.locationEditing) {
                 bar.locationMenuItems = [
                     { "id": "selectAll", "label": I18n.t("address.selectAll"), "icon": "selectall" },
@@ -571,6 +590,7 @@ import "../lib"
         target: Config
         function onActiveTabIndexChanged() {
             bar.cancelLocationEdit();
+            bar.closeSearchOptions();
         }
     }
 
@@ -663,6 +683,100 @@ import "../lib"
         acceptedButtons: Qt.LeftButton
         hoverEnabled: false
         onClicked: bar.closeLocationMenu()
+    }
+
+    // The box of the search options ---------------------------------------
+    Rectangle {
+        id: searchOptions
+        parent: bar.overlay ? bar.overlay : bar
+        visible: bar.searchOptionsOpen
+        width: searchOptionsRow.implicitWidth + 12
+        height: 38
+        z: 760
+        radius: Theme.radiusSmall
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+
+        function place() {
+            if (!parent || parent === bar || !bar.searchOptionsOpen)
+                return;
+            var point = searchOptionsButton.mapToItem(parent, 0, 0);
+            var below = point.y + searchOptionsButton.height + 3;
+            var above = point.y - height - 3;
+            x = Math.max(4, Math.min(parent.width - width - 4, point.x));
+            y = below + height <= parent.height - 4 || above < 4
+                ? Math.max(4, Math.min(parent.height - height - 4, below))
+                : above;
+        }
+
+        onVisibleChanged: Qt.callLater(place)
+        onWidthChanged: Qt.callLater(place)
+        onHeightChanged: Qt.callLater(place)
+
+        Connections {
+            target: searchOptionsButton
+            function onXChanged() { Qt.callLater(searchOptions.place); }
+            function onYChanged() { Qt.callLater(searchOptions.place); }
+            function onWidthChanged() { Qt.callLater(searchOptions.place); }
+        }
+
+        Row {
+            id: searchOptionsRow
+            anchors.centerIn: parent
+            spacing: 2
+
+            AppButton {
+                width: 28
+                height: 28
+                buttonSize: 28
+                icon: "folder"
+                checked: Config.searchFolders
+                tooltip: I18n.t("search.folders")
+                onClicked: Config.searchFolders = !Config.searchFolders
+            }
+
+            AppButton {
+                width: 28
+                height: 28
+                buttonSize: 28
+                icon: "file"
+                checked: Config.searchFiles
+                tooltip: I18n.t("search.files")
+                onClicked: Config.searchFiles = !Config.searchFiles
+            }
+
+            AppButton {
+                width: 28
+                height: 28
+                buttonSize: 28
+                icon: "regex"
+                checked: Config.searchRegex
+                tooltip: I18n.t("search.regex")
+                onClicked: Config.searchRegex = !Config.searchRegex
+            }
+
+            AppButton {
+                width: 28
+                height: 28
+                buttonSize: 28
+                icon: "tree"
+                checked: Config.searchSubfolders
+                tooltip: I18n.t("search.subfolders")
+                onClicked: Config.searchSubfolders = !Config.searchSubfolders
+            }
+        }
+    }
+
+    // A click beside the box of the search options closes it.
+    MouseArea {
+        parent: bar.overlay ? bar.overlay : bar
+        anchors.fill: parent
+        visible: bar.searchOptionsOpen
+        z: 759
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: false
+        onClicked: bar.closeSearchOptions()
     }
 
     // Auto-complete popup ----------------------------------------------------
@@ -788,6 +902,7 @@ import "../lib"
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(100, Math.min(280, bar.width * 0.35))
         height: 30
+        leadingSpace: 26
         placeholder: I18n.t("search.placeholder")
         visible: !bar.locationEditing
         onEdited: (value) => {
@@ -796,12 +911,39 @@ import "../lib"
         Keys.onPressed: (event) => {
             if (event.key !== Qt.Key_Escape)
                 return;
-            if (Fs.searchText.length > 0) {
+            if (bar.searchOptionsOpen) {
+                bar.closeSearchOptions();
+                event.accepted = true;
+            } else if (Fs.searchText.length > 0) {
                 search.setValue("");
                 Fs.searchText = "";
                 event.accepted = true;
             }
         }
+    }
+
+    // The button at the left of the search field opens the box of the
+    // search options.
+    AppButton {
+        id: searchOptionsButton
+        anchors.left: I18n.rtl ? undefined : search.left
+        anchors.right: I18n.rtl ? search.right : undefined
+        anchors.leftMargin: I18n.rtl ? 0 : 2
+        anchors.rightMargin: I18n.rtl ? 2 : 0
+        anchors.verticalCenter: search.verticalCenter
+        width: 24
+        height: 24
+        buttonSize: 24
+        icon: "filter"
+        // The mark stays lit while the options are open or while one of
+        // them is not in its usual place.
+        checked: bar.searchOptionsOpen || !Config.searchFolders
+            || !Config.searchFiles || Config.searchRegex
+            || !Config.searchSubfolders
+        tooltip: I18n.t("search.options")
+        visible: search.visible
+        z: 1
+        onClicked: bar.toggleSearchOptions()
     }
 
     Connections {
