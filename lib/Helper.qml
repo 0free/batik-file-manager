@@ -13,6 +13,9 @@ QtObject {
     id: helper
 
     signal failed(string message)
+    // The work in the transfer queue says how far it has come, in bytes:
+    // {done, total, phase ("copy"/"remove"), current (the file it is on)}.
+    signal progressDetail(var detail)
 
     readonly property string binary: resolveBinary()
 
@@ -91,6 +94,15 @@ QtObject {
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
+                // Lines of the work itself, ahead of its answer: how far
+                // the bytes have come. They are not part of the answer.
+                if (data.startsWith("PROGRESS ")) {
+                    try {
+                        helper.progressDetail(JSON.parse(data.substring(9)));
+                    } catch (e) {
+                    }
+                    return;
+                }
                 helper._transferOut.push(data);
             }
         }

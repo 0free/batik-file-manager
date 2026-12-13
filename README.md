@@ -164,12 +164,17 @@ binary.
   rate of a picture, a video or a sound.
 * **Progress** – while files are copied, moved or deleted, and while archives
   are packed or unpacked, a small picture floats over the files at the lower
-  right corner and a line around it shows how far the work has come. When the
-  mouse rests on the picture, a window opens with the name of the work and the
-  number of files that are done. The work can be stopped at the cross in that
-  window; the file that is being written is ended and what is already done
-  stays done. The picture takes no room from the files and goes away when the
-  work is over.
+  right corner and a line around it shows how far the work has come; while
+  the bytes of a file are counted, the place the work has reached stands in
+  the picture itself. When the mouse rests on the picture, a window opens
+  with the name of the work, the number of files that are done, the file the
+  work is on, its bytes, whether it is writing to the destination or
+  removing data, and how fast the bytes go by. The work can be stopped at
+  the cross in that window; the file that is being written is ended and
+  what is already done stays done. A move first copies everything to the
+  destination and only takes the source away when the copy is finished.
+  The picture takes no room from the files and goes away when the work is
+  over.
 * **The theme of the desktop** – the light or the dark mode of the desktop can
   be followed instead of a fixed one, the accent colour of the desktop can be
   used instead of one of the nine colours, and the icon theme of the desktop

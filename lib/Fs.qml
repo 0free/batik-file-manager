@@ -129,6 +129,69 @@ QtObject {
     property int progressCurrent: 0
     property int progressTotal: 0
     property string progressOperation: ""
+    // The item that is being worked on right now, in bytes: the words of
+    // the helper's progress lines. progressCurrent counts the items that
+    // are done; these say how far the one in hand has come.
+    property string progressName: ""
+    property string progressPhase: ""
+    property real progressItemDone: 0
+    property real progressItemTotal: 0
+    property real progressSpeed: 0
+    property real _progressBase: 0
+    property real _progressLastAt: 0
+    property real _progressLastCum: 0
+    // How far the whole work has come: the items that are done, plus the
+    // part of the item in hand.
+    readonly property real progressFraction: {
+        if (progressTotal <= 0)
+            return 0;
+        var part = progressItemTotal > 0
+            ? Math.min(1, progressItemDone / progressItemTotal) : 0;
+        return Math.max(0, Math.min(1, (progressCurrent + part) / progressTotal));
+    }
+
+    function resetProgressItem() {
+        progressName = "";
+        progressPhase = "";
+        progressItemDone = 0;
+        progressItemTotal = 0;
+        progressSpeed = 0;
+        _progressBase = 0;
+        _progressLastAt = 0;
+        _progressLastCum = 0;
+    }
+
+    // The helper's progress lines land here. A QtObject holds no child
+    // objects, so the signal is connected by hand.
+    Component.onCompleted: Helper.progressDetail.connect(function (detail) {
+            if (!fs.progressActive || !detail)
+                return;
+            var phase = detail.phase ? String(detail.phase) : "";
+            if (phase !== "" && phase !== fs.progressPhase) {
+                // A new phase of the same item (a move first copies, then
+                // removes): the bytes of the phase that is done stay in
+                // the count the speed is measured on.
+                if (fs.progressPhase !== "")
+                    fs._progressBase += fs.progressItemTotal;
+                fs.progressPhase = phase;
+                fs._progressLastAt = 0;
+                fs._progressLastCum = fs._progressBase;
+                fs.progressSpeed = 0;
+            }
+            fs.progressItemDone = Number(detail.done) || 0;
+            fs.progressItemTotal = Number(detail.total) || 0;
+            fs.progressName = detail.current ? String(detail.current) : "";
+            var now = Date.now();
+            var cumulative = fs._progressBase + fs.progressItemDone;
+            if (fs._progressLastAt > 0 && now > fs._progressLastAt && cumulative >= fs._progressLastCum) {
+                var instant = (cumulative - fs._progressLastCum) * 1000
+                    / (now - fs._progressLastAt);
+                fs.progressSpeed = fs.progressSpeed > 0
+                    ? fs.progressSpeed * 0.6 + instant * 0.4 : instant;
+            }
+            fs._progressLastAt = now;
+            fs._progressLastCum = cumulative;
+    });
 
     property Timer directoryWatch: Timer {
         interval: 2000
@@ -1392,6 +1455,7 @@ QtObject {
         progressCurrent = 0;
         progressTotal = paths.length;
         progressActive = true;
+        resetProgressItem();
         for (var i = 0; i < paths.length; i++) {
             // The name of the file is kept for the answer about its own
             // trashing, the answer comes when the loop is over.
@@ -1399,6 +1463,7 @@ QtObject {
             Helper.execLong(["trash", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
+                resetProgressItem();
                 if (res && res.canceled) {
                     canceled = true;
                 } else if (res && !res.ok) {
@@ -1444,6 +1509,7 @@ QtObject {
         progressCurrent = 0;
         progressTotal = paths.length;
         progressActive = true;
+        resetProgressItem();
         for (var i = 0; i < paths.length; i++) {
             // The name of the file is kept for the answer about its own
             // deleting, the answer comes when the loop is over.
@@ -1451,6 +1517,7 @@ QtObject {
             Helper.execLong(["delete", item], function (res) {
                 done = done + 1;
                 progressCurrent = done;
+                resetProgressItem();
                 if (res && res.canceled) {
                     canceled = true;
                 } else if (res && !res.ok) {
@@ -1499,6 +1566,7 @@ QtObject {
         progressCurrent = 0;
         progressTotal = paths.length;
         progressActive = true;
+        resetProgressItem();
         for (var i = 0; i < paths.length; i++) {
             // The name of the file is kept for the answer about its own
             // moving, the answer comes when the loop is over.
@@ -1506,6 +1574,7 @@ QtObject {
             Helper.execLong(["move", item, destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
+                resetProgressItem();
                 if (res && res.canceled) {
                     canceled = true;
                 } else if (res && !res.ok) {
@@ -1563,10 +1632,12 @@ QtObject {
         progressCurrent = 0;
         progressTotal = paths.length;
         progressActive = true;
+        resetProgressItem();
         for (var i = 0; i < paths.length; i++) {
             Helper.execLong(["copy", paths[i], destination, "--overwrite"], function (res) {
                 done = done + 1;
                 progressCurrent = done;
+                resetProgressItem();
                 if (res && res.canceled) {
                     canceled = true;
                 } else if (res && !res.ok) {

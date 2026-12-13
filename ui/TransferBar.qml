@@ -13,8 +13,9 @@ Item {
     z: 10
 
     readonly property int bubbleSize: 42
-    readonly property real ratio: Fs.progressTotal > 0
-        ? Math.max(0, Math.min(1, Fs.progressCurrent / Fs.progressTotal)) : 0
+    readonly property real ratio: Fs.progressFraction
+    readonly property int percent: Fs.progressItemTotal > 0
+        ? Math.round(100 * Math.min(1, Fs.progressItemDone / Fs.progressItemTotal)) : -1
     readonly property color ringBack: Theme.borderSoft
     readonly property color ringFront: Theme.accent
     readonly property bool hovered: iconHover.hovered || popupHover.hovered
@@ -77,9 +78,11 @@ Item {
 
         Text {
             anchors.centerIn: parent
-            text: "⇅"
+            // While the bytes of the item in hand are known, the place in
+            // the work stands in the bubble itself, not only in the words.
+            text: bar.percent >= 0 ? bar.percent + "%" : "⇅"
             color: Theme.text
-            font.pixelSize: Math.round(parent.height * 0.4)
+            font.pixelSize: Math.round(parent.height * (bar.percent >= 0 ? 0.3 : 0.4))
         }
     }
 
@@ -121,6 +124,7 @@ Item {
         function onProgressCurrentChanged() { ring.requestPaint() }
         function onProgressTotalChanged() { ring.requestPaint() }
         function onProgressActiveChanged() { ring.requestPaint() }
+        function onProgressFractionChanged() { ring.requestPaint() }
     }
 
     Component.onCompleted: ring.requestPaint()
@@ -130,7 +134,7 @@ Item {
     Rectangle {
         id: popup
         visible: bar.popupShown
-        width: 260
+        width: 340
         height: words.implicitHeight + Theme.spacing * 2
         anchors.right: parent.right
         anchors.bottom: parent.top
@@ -167,6 +171,52 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                // The item in hand, as the work itself reports it: the
+                // place it works on, the bytes, the phase and how fast
+                // they go by. A move first writes to the destination and
+                // only then removes from the source, so the phase says
+                // which of the two is happening.
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressName.length > 0
+                    text: Fs.progressName
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressItemTotal > 0
+                    text: I18n.t("progress.current",
+                        Format.size(Fs.progressItemDone), Format.size(Fs.progressItemTotal))
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressPhase.length > 0
+                    text: Fs.progressPhase === "copy"
+                        ? I18n.t("progress.phaseCopy") : I18n.t("progress.phaseRemove")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressItemTotal > 0
+                    text: (Fs.progressSpeed >= 1
+                        ? I18n.t("progress.rate", Format.size(Fs.progressSpeed)) + "  " : "")
+                        + I18n.t("progress.percent", bar.percent)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
