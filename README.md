@@ -80,9 +80,9 @@ binary.
 * **Tabs in the title bar** – the tabs of the open folders stand in the title
   bar, the button that adds a tab follows the last one. When the title bar
   becomes too narrow for one row, the tabs are shared between two rows.
-  Alt+1…9 and Alt+0 switch tabs (Alt+0 = tab 10). A window holds at most 10
-  tabs. Every tab keeps the files that were picked out in it, so a tab that
-  is shown again shows the same files picked out.
+  Alt+1…9 and Alt+0 switch the first ten tabs (Alt+0 = tab 10). A window
+  holds at most 20 tabs. Every tab keeps the files that were picked out in
+  it, so a tab that is shown again shows the same files picked out.
 * **Buttons of the strip** – the icon strip of the title bar can also stand
   upright beside the places or gather in a box under one button; the setting
   *Buttons of the strip* in the settings panel switches between *In the title

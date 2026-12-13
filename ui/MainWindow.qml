@@ -1589,8 +1589,9 @@ FloatingWindow {
     Shortcut { sequence: Config.shortcutSequence("home"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goHome() }
 
     // The tabs of the window, alt + 1 to 9 and alt + 0 for the tenth.
+    // Tabs past the tenth have no key: there are no more free ones.
     Repeater {
-        model: Config.maxTabs
+        model: Math.min(Config.maxTabs, 10)
         delegate: Item {
             required property int index
             // The shortcut itself is not an item, it lives in the window.

@@ -139,7 +139,7 @@ QtObject {
     property var openTabs: []
     property int activeTabIndex: 0
     // The number of tabs a window holds.
-    readonly property int maxTabs: 10
+    readonly property int maxTabs: 20
     property var startupTabs: []
     property string startupTabsMode: "restore"
     property bool startupTabsPending: false
