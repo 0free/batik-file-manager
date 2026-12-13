@@ -131,8 +131,14 @@ Item {
             text = fallbackTranslations[key];
         if (text === undefined)
             return key;
+        // Every placeholder is replaced in one pass, so a value that holds
+        // a placeholder or a dollar sign is put in as it stands.
+        var values = [];
         for (var i = 1; i < arguments.length; i++)
-            text = text.replace("{" + (i - 1) + "}", arguments[i]);
-        return text;
+            values[i - 1] = arguments[i];
+        return text.replace(/\{(\d+)\}/g, function (match, index) {
+            var value = values[Number(index)];
+            return value === undefined ? match : String(value);
+        });
     }
 }
