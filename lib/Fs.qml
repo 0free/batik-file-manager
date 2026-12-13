@@ -865,10 +865,11 @@ QtObject {
         return p;
     }
 
-    // Is the entry like the reference: the same size and changed at the
-    // same time. A picture is also the same width and height, a video
+    // Is the entry like the reference: the same size and changed on the
+    // same day. A picture is also the same width and height, a video
     // also the same bitrate (when the reference has one). The reference
-    // itself is not a similar file.
+    // itself is not a similar file. The day, not the exact second: a
+    // copy or a fresh download gets a new time, but keeps its day.
     function similarTo(reference, entry) {
         if (!reference || !entry || entry.dir)
             return false;
@@ -876,7 +877,12 @@ QtObject {
             return false;
         if (Number(entry.size) !== Number(reference.size))
             return false;
-        if (Number(entry.mtime) !== Number(reference.mtime))
+        var refDay = new Date(Number(reference.mtime) * 1000);
+        var day = new Date(Number(entry.mtime) * 1000);
+        if (isNaN(refDay.getTime()) || isNaN(day.getTime())
+                || refDay.getFullYear() !== day.getFullYear()
+                || refDay.getMonth() !== day.getMonth()
+                || refDay.getDate() !== day.getDate())
             return false;
         var kind = String(reference.cat || reference.category || "");
         if (kind === "image") {
