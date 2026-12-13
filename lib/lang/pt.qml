@@ -528,6 +528,8 @@ QtObject {
         "periods.remove": "Remover",
         "periods.includeTime": "Incluir hora",
         "periods.pickDate": "Escolher data",
+        "periods.from": "De",
+        "periods.to": "Até",
         "periods.previousMonth": "Mês anterior",
         "periods.nextMonth": "Próximo mês",
         "periods.rangeBetween": "Entre",

@@ -528,6 +528,8 @@ QtObject {
         "periods.remove": "Kaldır",
         "periods.includeTime": "Saat dahil et",
         "periods.pickDate": "Tarih seç",
+        "periods.from": "Başlangıç",
+        "periods.to": "Bitiş",
         "periods.previousMonth": "Önceki ay",
         "periods.nextMonth": "Sonraki ay",
         "periods.rangeBetween": "Arasında",

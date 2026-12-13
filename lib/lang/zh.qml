@@ -528,6 +528,8 @@ QtObject {
         "periods.remove": "移除",
         "periods.includeTime": "包含时间",
         "periods.pickDate": "选择日期",
+        "periods.from": "从",
+        "periods.to": "到",
         "periods.previousMonth": "上个月",
         "periods.nextMonth": "下个月",
         "periods.rangeBetween": "之间",
