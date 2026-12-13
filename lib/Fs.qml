@@ -56,9 +56,12 @@ QtObject {
         // The totals of the selection are counted anew, but not at once:
         // picking out many files one after the other must not start a walk
         // of the folders for every one of them.
-        if (selected.length === 0)
+        if (selected.length === 0) {
+            // An answer that is still on its way must not put the totals
+            // back after the selection was given up.
+            usageQuestion++;
             selectionUsage = null;
-        else
+        } else
             usageTimer.restart();
     }
     // The file that was picked out last. A range of files is taken from it
@@ -210,53 +213,120 @@ QtObject {
     // The longest piece of a pattern that is plain text. The helper looks for
     // that text while it walks the tree and the pattern itself is checked
     // afterwards, so a pattern is found in the whole tree and not only in the
-    // first entries of it. A pattern without any plain text (".*" for
-    // example) has no such piece and the helper is asked for every entry.
+    // first entries of it. The piece must be one that every match is
+    // guaranteed to contain: "cat" is not in "dog", and "colou" is not in
+    // "color", so a piece from one side of an alternation or behind an
+    // optional sign does not count. A pattern without any such piece (".*"
+    // for example) has none and the helper is asked for every entry.
     function literalRunOf(pattern) {
         var runs = [];
         var current = "";
+        var depth = 0;
         var i = 0;
-        var signs = ".^$*+?(){}|";
+        function flush() {
+            if (depth === 0 && current.length > 0)
+                runs.push(current);
+            current = "";
+        }
         while (i < pattern.length) {
             var c = pattern.charAt(i);
             if (c === "\\") {
-                // An escaped character stands for itself, an escaped letter
-                // such as \d stands for a class of letters.
+                // An escaped sign stands for itself. An escaped letter such
+                // as \d stands for a class of letters, a back reference for
+                // what came before, and \x, \u and the like for one letter
+                // that is not written here: none of them is plain text, so
+                // the piece ends there.
                 var next = pattern.charAt(i + 1);
                 i += 2;
-                if ("dDwWsS".indexOf(next) === -1)
+                if (next.length === 0)
+                    break;
+                if ("dDwWsSbBpPxuUnrtfv0ck0123456789".indexOf(next) !== -1)
+                    flush();
+                else if (depth === 0)
                     current += next;
-                else {
-                    if (current.length > 0) {
-                        runs.push(current);
-                        current = "";
-                    }
-                }
                 continue;
             }
             if (c === "[") {
-                // A class of characters, up to its end.
-                var end = pattern.indexOf("]", i + 1);
-                if (current.length > 0) {
-                    runs.push(current);
-                    current = "";
-                }
-                i = end === -1 ? pattern.length : end + 1;
-                continue;
-            }
-            if (signs.indexOf(c) !== -1) {
-                if (current.length > 0) {
-                    runs.push(current);
-                    current = "";
-                }
+                // A class of characters, up to its unescaped end.
+                flush();
+                i++;
+                while (i < pattern.length && pattern.charAt(i) !== "]")
+                    i += pattern.charAt(i) === "\\" ? 2 : 1;
                 i++;
                 continue;
             }
-            current += c;
+            if (c === "|")
+                return "";
+            if (c === "(") {
+                // What stands in brackets may be repeated or left out as a
+                // whole, so its text is not promised either.
+                flush();
+                depth++;
+                i++;
+                continue;
+            }
+            if (c === ")") {
+                flush();
+                if (depth > 0)
+                    depth--;
+                i++;
+                continue;
+            }
+            if (c === "*" || c === "?") {
+                // The sign before this one may be missing, so it is not
+                // part of the promised piece.
+                if (depth === 0 && current.length > 0)
+                    current = current.substring(0, current.length - 1);
+                flush();
+                i++;
+                continue;
+            }
+            if (c === "+") {
+                // The sign before this one stands at least once, but what
+                // follows it is not next to it in the name.
+                flush();
+                i++;
+                continue;
+            }
+            if (c === "{") {
+                // A counted repetition {m,n}: with m above zero the sign
+                // before it stands that many times, with m at zero it may
+                // be missing. A brace that is no repetition is plain text.
+                var j = i + 1;
+                var minText = "";
+                while (j < pattern.length && pattern.charAt(j) >= "0" && pattern.charAt(j) <= "9") {
+                    minText += pattern.charAt(j);
+                    j++;
+                }
+                var counted = minText.length > 0;
+                if (counted && pattern.charAt(j) === ",") {
+                    j++;
+                    while (j < pattern.length && pattern.charAt(j) >= "0" && pattern.charAt(j) <= "9")
+                        j++;
+                }
+                counted = counted && pattern.charAt(j) === "}";
+                if (counted) {
+                    if (depth === 0 && parseInt(minText, 10) === 0 && current.length > 0)
+                        current = current.substring(0, current.length - 1);
+                    flush();
+                    i = j + 1;
+                } else {
+                    if (depth === 0)
+                        current += c;
+                    i++;
+                }
+                continue;
+            }
+            if (c === "." || c === "^" || c === "$") {
+                flush();
+                i++;
+                continue;
+            }
+            if (depth === 0)
+                current += c;
             i++;
         }
-        if (current.length > 0)
-            runs.push(current);
+        flush();
         var best = "";
         for (var k = 0; k < runs.length; k++)
             if (runs[k].length > best.length)
@@ -466,7 +536,6 @@ QtObject {
     function enter(target) {
         path = target;
         loadDiskSpace(target);
-        locationChanged();
         selected = [];
         // The files of the folder that is left are the files of another
         // folder: they must not stay in the view while this one is read.
@@ -475,6 +544,9 @@ QtObject {
         entriesPath = "";
         // The pictures of the folder that is left are not wanted any more.
         Helper.clearPictures();
+        // The change of the folder is told after the old folder is gone,
+        // so that whoever listens reads the new folder and not the old one.
+        locationChanged();
         Config.currentFolder = target;
         Config.applyFolderSettings(target);
     }
