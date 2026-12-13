@@ -968,7 +968,7 @@ FloatingWindow {
         TitleBar {
             id: titleBar
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(34, Theme.toolbarSize)
+            Layout.preferredHeight: titleBar.implicitHeight
             // Above the content so that button tooltips are not covered by
             // the file list.
             z: 50

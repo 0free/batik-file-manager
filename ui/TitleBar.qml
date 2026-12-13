@@ -17,7 +17,8 @@ Item {
         strip.boxOpen = false;
     }
 
-    implicitHeight: Math.max(34, Theme.toolbarSize)
+    // The bar grows when the tabs need a second row.
+    implicitHeight: Math.max(34, Theme.toolbarSize, tabs.implicitHeight)
 
     Rectangle {
         anchors.fill: parent
@@ -47,7 +48,7 @@ Item {
         anchors.leftMargin: Theme.spacing + 4
         anchors.rightMargin: Theme.spacing + 4
         anchors.verticalCenter: parent.verticalCenter
-        height: 32
+        height: implicitHeight
         width: I18n.rtl
             ? Math.max(0, parent.width - Theme.spacing - 4
                 - (strip.visible ? strip.x + strip.width + 8 : controls.x + controls.width + 8))
