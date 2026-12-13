@@ -387,6 +387,15 @@ fn categorize(name: &str, ext: &str, is_dir: bool) -> &'static str {
     if is_dir {
         return "folder".into();
     }
+    // The later volumes of a split rar: movie.r00 to movie.r99.
+    let ext_bytes = ext.as_bytes();
+    if ext_bytes.len() == 3
+        && ext_bytes[0] == b'r'
+        && ext_bytes[1].is_ascii_digit()
+        && ext_bytes[2].is_ascii_digit()
+    {
+        return "archive".into();
+    }
     match ext {
         "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "svg" | "tif" | "tiff" | "avif"
         | "heic" | "heif" | "ico" | "jxl" | "raw" | "cr2" | "cr3" | "nef" | "arw" | "dng"
@@ -2030,7 +2039,7 @@ fn archive_kind(path: &Path) -> &'static str {
         "xz"
     } else if name.ends_with(".7z") {
         "7z"
-    } else if name.ends_with(".rar") {
+    } else if name.ends_with(".rar") || crate::archive::is_old_rar_volume(&name) {
         "rar"
     } else {
         "other"
@@ -2346,6 +2355,13 @@ fn list_archive(
     kind: &str,
     password: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    let normalized;
+    let archive = if kind == "rar" {
+        normalized = crate::archive::first_volume(archive);
+        &normalized
+    } else {
+        archive
+    };
     require_regular_file(archive)?;
     let output = match kind {
         "zip" => {
@@ -2534,6 +2550,13 @@ pub(crate) fn archive_has_links_with_password(
     kind: &str,
     password: Option<&str>,
 ) -> Result<bool, String> {
+    let normalized;
+    let archive = if kind == "rar" {
+        normalized = crate::archive::first_volume(archive);
+        &normalized
+    } else {
+        archive
+    };
     let argument = match kind {
         "tar" => "-tvf",
         "tar.gz" => "-tzvf",
@@ -2718,6 +2741,13 @@ fn extract_entries(
     names: &[String],
     password: Option<&str>,
 ) -> Result<(), String> {
+    let normalized;
+    let archive = if kind == "rar" {
+        normalized = crate::archive::first_volume(archive);
+        &normalized
+    } else {
+        archive
+    };
     require_regular_file(archive)?;
     check_names_can_be_given(names)?;
     match kind {
@@ -2782,6 +2812,16 @@ fn extract_entries(
     Ok(())
 }
 
+/// The first volume of a split rar: part 2 alone cannot be opened, so
+/// every later part is turned into the part 1 beside it (when it is there).
+fn rar_first_volume(path: &Path) -> PathBuf {
+    if archive_kind(path) == "rar" {
+        crate::archive::first_volume(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Unpack an archive into a folder.
 fn cmd_extract_to_inner(
     path: &str,
@@ -2789,6 +2829,7 @@ fn cmd_extract_to_inner(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
+    let archive = rar_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
@@ -2835,6 +2876,7 @@ fn cmd_extract_here_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
+    let archive = rar_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
@@ -2863,6 +2905,7 @@ fn cmd_archive_list_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
+    let archive = rar_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -2890,6 +2933,7 @@ fn cmd_extract_to_folder_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
+    let archive = rar_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -2920,6 +2964,7 @@ fn cmd_archive_extract(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
+    let archive = rar_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -5289,6 +5334,10 @@ mod tests {
         assert_eq!(archive_kind(Path::new("/tmp/a.tar.gz")), "tar.gz");
         assert_eq!(archive_kind(Path::new("/tmp/a.tar.bz2")), "tar.bz2");
         assert_eq!(archive_kind(Path::new("/tmp/a.rar")), "rar");
+        assert_eq!(archive_kind(Path::new("/tmp/a.part2.rar")), "rar");
+        assert_eq!(archive_kind(Path::new("/tmp/a.r00")), "rar");
+        assert_eq!(archive_kind(Path::new("/tmp/a.r99")), "rar");
+        assert_eq!(archive_kind(Path::new("/tmp/a.r5")), "other");
         assert_eq!(archive_kind(Path::new("/tmp/a.7z")), "7z");
         assert_eq!(archive_kind(Path::new("/tmp/a.gz")), "gz");
         assert_eq!(archive_kind(Path::new("/tmp/a.txt")), "other");

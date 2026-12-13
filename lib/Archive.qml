@@ -126,7 +126,13 @@ QtObject {
             || name.endsWith(".tar") || name.endsWith(".zip")
             || name.endsWith(".gz") || name.endsWith(".bz2")
             || name.endsWith(".xz") || name.endsWith(".7z")
-            || name.endsWith(".rar");
+            || name.endsWith(".rar")
+            // The later volumes of a split rar, movie.r00 to movie.r99.
+            || name.length >= 5
+                && name.charAt(name.length - 4) === "."
+                && name.charAt(name.length - 3) === "r"
+                && name.charAt(name.length - 2) >= "0" && name.charAt(name.length - 2) <= "9"
+                && name.charAt(name.length - 1) >= "0" && name.charAt(name.length - 1) <= "9";
     }
 
     // The mark of a file of the archive. The kind of the file is told by its

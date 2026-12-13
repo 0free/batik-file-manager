@@ -43,6 +43,13 @@ pub(crate) fn entries_with_password(
     kind: &str,
     password: Option<&str>,
 ) -> Result<Vec<ArchiveEntry>, String> {
+    let normalized;
+    let archive = if kind == "rar" {
+        normalized = first_volume(archive);
+        &normalized
+    } else {
+        archive
+    };
     crate::require_regular_file(archive)?;
     match kind {
         "zip" => zip_entries(archive, password),
@@ -50,6 +57,90 @@ pub(crate) fn entries_with_password(
         "gz" | "bz2" | "xz" => single_entries(archive),
         _ => seven_entries(archive, password),
     }
+}
+
+/// Is the tail of the name ".r" and two digits, as in "movie.r00" to
+/// "movie.r99"? Those are the volumes of a split rar in the old naming.
+pub(crate) fn is_old_rar_volume(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let n = bytes.len();
+    n >= 5
+        && bytes[n - 4] == b'.'
+        && (bytes[n - 3] == b'r' || bytes[n - 3] == b'R')
+        && bytes[n - 2].is_ascii_digit()
+        && bytes[n - 1].is_ascii_digit()
+}
+
+/// The place of ".part" and its digits in a name like "movie.part3",
+/// counted back from the end of `lower` (the name, lowercased without
+/// changing its length): the byte where ".part" starts. None when the
+/// name does not end that way.
+fn part_start(lower: &str) -> Option<usize> {
+    let bytes = lower.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == bytes.len() || i < 5 {
+        return None;
+    }
+    if &lower[i - 5..i] == ".part" {
+        Some(i - 5)
+    } else {
+        None
+    }
+}
+
+/// The first volume of a split rar. The unpacking tools chain the
+/// volumes by themselves when they are given the first one, but they
+/// cannot do anything with a later volume on its own, so a name like
+/// "movie.part2.rar" or "movie.r01" is turned into the name of the
+/// first part when that file is there. A name that is not a later
+/// volume, or whose first volume is not there, is given back as it is.
+pub(crate) fn first_volume(archive: &Path) -> PathBuf {
+    let name = match archive.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => return archive.to_path_buf(),
+    };
+    let lower = name.to_ascii_lowercase();
+    let parent = archive.parent().unwrap_or_else(|| Path::new(""));
+    let mut candidates: Vec<String> = Vec::new();
+    if lower.ends_with(".rar") {
+        let stem_end = name.len() - 4;
+        if let Some(start) = part_start(&lower[..stem_end]) {
+            let digits = &name[start + 5..stem_end];
+            if digits.parse::<u32>().unwrap_or(0) > 1 {
+                // The same width first: part01 comes from part02 and
+                // part001 from part002. Then the plain part1.
+                let mut widths = vec![digits.len(), 1, 2];
+                widths.dedup();
+                for width in widths {
+                    let mut cand = name[..start + 5].to_string();
+                    cand.push_str(&format!("{:0width$}", 1, width = width));
+                    cand.push_str(&name[stem_end..]);
+                    if !candidates.contains(&cand) {
+                        candidates.push(cand);
+                    }
+                }
+            }
+        }
+    } else if is_old_rar_volume(&name) {
+        let head_end = name.len() - 4;
+        for ending in [".rar", ".RAR"] {
+            let mut cand = name[..head_end].to_string();
+            cand.push_str(ending);
+            if !candidates.contains(&cand) {
+                candidates.push(cand);
+            }
+        }
+    }
+    for cand in &candidates {
+        let path = parent.join(cand);
+        if crate::entry_exists(&path) {
+            return path;
+        }
+    }
+    archive.to_path_buf()
 }
 
 /// The name of the folder that is made for an archive: the name of the
@@ -67,7 +158,18 @@ pub(crate) fn folder_name(archive: &Path) -> String {
         }
     }
     match name.rsplit_once('.') {
-        Some((head, tail)) if !head.is_empty() && !tail.is_empty() => head.to_string(),
+        Some((head, tail)) if !head.is_empty() && !tail.is_empty() => {
+            // A split rar packs into one folder: "movie.part1.rar" and
+            // "movie" are the same film.
+            if tail.eq_ignore_ascii_case("rar") {
+                if let Some(start) = part_start(&head.to_ascii_lowercase()) {
+                    if start > 0 {
+                        return head[..start].to_string();
+                    }
+                }
+            }
+            head.to_string()
+        }
         _ => name,
     }
 }
@@ -450,6 +552,41 @@ mod tests {
         assert_eq!(folder_name(Path::new("/tmp/photos.zip")), "photos");
         assert_eq!(folder_name(Path::new("/tmp/my.data.7z")), "my.data");
         assert_eq!(folder_name(Path::new("/tmp/plain")), "plain");
+        // Every volume of a split rar unpacks into the one folder.
+        assert_eq!(folder_name(Path::new("/tmp/movie.part1.rar")), "movie");
+        assert_eq!(folder_name(Path::new("/tmp/movie.part01.rar")), "movie");
+        assert_eq!(folder_name(Path::new("/tmp/movie.part12.rar")), "movie");
+        assert_eq!(folder_name(Path::new("/tmp/movie.r00")), "movie");
+        assert_eq!(folder_name(Path::new("/tmp/movie.rar")), "movie");
+    }
+
+    #[test]
+    fn a_later_rar_volume_is_turned_into_the_first_one() {
+        let base = std::env::temp_dir().join(format!("batik-rarvol-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("movie.part01.rar"), b"x").unwrap();
+        std::fs::write(base.join("old.rar"), b"x").unwrap();
+        assert_eq!(
+            first_volume(&base.join("movie.part02.rar")),
+            base.join("movie.part01.rar")
+        );
+        assert_eq!(first_volume(&base.join("old.r05")), base.join("old.rar"));
+        // The first volume itself, and a name whose set is not there,
+        // are given back as they are.
+        assert_eq!(
+            first_volume(&base.join("movie.part01.rar")),
+            base.join("movie.part01.rar")
+        );
+        assert_eq!(
+            first_volume(&base.join("gone.part2.rar")),
+            base.join("gone.part2.rar")
+        );
+        assert_eq!(
+            first_volume(&base.join("plain.zip")),
+            base.join("plain.zip")
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
