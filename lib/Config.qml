@@ -156,6 +156,11 @@ QtObject {
     // It is not written into the settings file.
     property var tabPositions: ({})
 
+    // The way back and forward of every tab. It is kept while the program
+    // runs, so that every tab goes back in its own folders. It is not
+    // written into the settings file.
+    property var tabHistories: ({})
+
     // The number that keeps the names of new tabs apart. Two tabs that are
     // made in the same moment would otherwise have the same name.
     property int tabCounter: 0
@@ -245,6 +250,46 @@ QtObject {
             map[key] = tabSelections[key];
         delete map[id];
         tabSelections = map;
+    }
+
+    // The way back and forward of a tab. A tab that has not been shown
+    // yet has no way.
+    function tabHistory(id) {
+        var empty = { "paths": [], "index": -1 };
+        if (!id || !Object.prototype.hasOwnProperty.call(tabHistories, id))
+            return empty;
+        var entry = tabHistories[id];
+        if (!entry)
+            return empty;
+        return {
+            "paths": entry.paths ? entry.paths.slice() : [],
+            "index": entry.index !== undefined ? Number(entry.index) : -1
+        };
+    }
+
+    // Remember the way back and forward of a tab.
+    function setTabHistory(id, paths, index) {
+        if (!id)
+            return;
+        var map = {};
+        for (var key in tabHistories)
+            map[key] = tabHistories[key];
+        map[id] = {
+            "paths": paths ? paths.slice() : [],
+            "index": index !== undefined ? Number(index) : -1
+        };
+        tabHistories = map;
+    }
+
+    // A tab that is closed takes its way back and forward with it.
+    function forgetTabHistory(id) {
+        if (!id || !Object.prototype.hasOwnProperty.call(tabHistories, id))
+            return;
+        var map = {};
+        for (var key in tabHistories)
+            map[key] = tabHistories[key];
+        delete map[id];
+        tabHistories = map;
     }
 
     // ------------------------------------------------------ file categories
@@ -443,9 +488,11 @@ QtObject {
         return I18n.t(parts[0]) + (parts.length > 1 ? " " + parts[1] : "");
     }
 
-    // The key of an action, the one the user has chosen.
+    // The key of an action, the one the user has chosen. An empty entry
+    // stands for an action that was given up, so that its key could go to
+    // another action.
     function shortcutSequence(id) {
-        if (shortcuts && shortcuts[id] !== undefined && shortcuts[id].length > 0)
+        if (shortcuts && shortcuts[id] !== undefined)
             return shortcuts[id];
         for (var i = 0; i < shortcutCatalog.length; i++) {
             if (shortcutCatalog[i].id === id)
@@ -470,12 +517,22 @@ QtObject {
         var map = {};
         for (var key in shortcuts)
             map[key] = shortcuts[key];
-        // If another action already uses this key, clear it so the same
-        // combination is not bound twice.
+        // If another action already uses this key, give it up so the same
+        // combination is not bound twice. An action that has the key in
+        // the catalogue counts as well, so it is given up explicitly.
         if (sequence.length > 0) {
+            for (var c = 0; c < shortcutCatalog.length; c++) {
+                var otherId = shortcutCatalog[c].id;
+                if (otherId === id)
+                    continue;
+                var effective = map[otherId] !== undefined
+                    ? map[otherId] : shortcutCatalog[c].sequence;
+                if (effective === sequence)
+                    map[otherId] = "";
+            }
             for (var other in map) {
                 if (other !== id && map[other] === sequence)
-                    delete map[other];
+                    map[other] = "";
             }
         }
         map[id] = sequence;
@@ -935,12 +992,17 @@ QtObject {
     // Write the view settings of the folders into their own file. Every
     // folder with a setting of its own is in that one file, the folders
     // themselves stay untouched.
-    function saveFolderSettings() {
-        if (!loaded || !foldersLoaded)
+    function saveFolderSettings(done) {
+        if (!loaded || !foldersLoaded) {
+            if (done)
+                done();
             return;
+        }
         Helper.exec(["folders", "set", JSON.stringify(folderSettings)], function (res) {
             if (!res || !res.ok)
                 console.log("Batik: the view settings of the folders could not be saved");
+            if (done)
+                done();
         });
     }
 
@@ -1117,13 +1179,19 @@ QtObject {
         };
     }
 
-    function flush() {
+    function flush(done) {
         // The settings are only written when they could be read. A program
         // that starts without them would write the defaults over the values
         // of the user.
-        if (!loaded || !settingsReadable)
+        if (!loaded || !settingsReadable) {
+            if (done)
+                done();
             return;
-        Helper.exec(["config", "set", "settings", JSON.stringify(snapshot())]);
+        }
+        Helper.exec(["config", "set", "settings", JSON.stringify(snapshot())], function (res) {
+            if (done)
+                done();
+        });
     }
 
     // The width of a tile that belongs to a thumbnail size.
@@ -1447,6 +1515,9 @@ QtObject {
             }
             console.warn("batik: the settings could not be read, they are not written");
             loaded = true;
+            // The window stands waiting for this signal, so it comes even
+            // when the settings could not be read. Nothing is written.
+            cfg.settingsLoaded();
             loadFolderSettings();
         });
     }
@@ -1487,17 +1558,32 @@ QtObject {
             var legacy = legacyFolderSettings && typeof legacyFolderSettings === "object"
                 ? legacyFolderSettings : {};
             var count = Object.keys(stored).length;
+            // Changes made before the file was read are kept over it, so
+            // that they are not dropped by the reading.
+            var pending = folderSettings && typeof folderSettings === "object"
+                ? folderSettings : {};
             // The file of the folders is known now, it may be written.
             foldersLoaded = true;
             if (count === 0 && Object.keys(legacy).length > 0) {
                 // The settings of an older version are moved into the file
                 // of the folders and are dropped from the settings.
                 stored = legacy;
-                folderSettings = stored;
-                saveFolderSettings();
-            } else {
-                folderSettings = stored;
             }
+            var merged = {};
+            for (var sp in stored)
+                merged[sp] = stored[sp];
+            var hasPending = false;
+            for (var pp in pending) {
+                if (pending[pp] && Object.keys(pending[pp]).length > 0) {
+                    merged[pp] = pending[pp];
+                    hasPending = true;
+                }
+            }
+            folderSettings = merged;
+            if (count === 0 && Object.keys(legacy).length > 0)
+                saveFolderSettings();
+            else if (hasPending)
+                foldersTimer.restart();
             legacyFolderSettings = {};
             // The folder that is shown follows its own settings again.
             if (currentFolder)
