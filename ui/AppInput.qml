@@ -57,10 +57,14 @@ Item {
         TextInput {
             id: textInput
             anchors.fill: parent
+            // The room for a mark at the leading edge sits on the side the
+            // text begins: on the left normally, on the right when the
+            // interface is written right-to-left. (The clear button takes
+            // the room at the other edge.)
             anchors.leftMargin: (I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10)
-                + (I18n.rtl ? control.leadingSpace : 0)
-            anchors.rightMargin: (!I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10)
                 + (!I18n.rtl ? control.leadingSpace : 0)
+            anchors.rightMargin: (!I18n.rtl && control.showClear && control.text.length > 0 ? 28 : 10)
+                + (I18n.rtl ? control.leadingSpace : 0)
             verticalAlignment: TextInput.AlignVCenter
             clip: true
             color: Theme.text
@@ -83,6 +87,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: textInput.text.length === 0
             text: control.placeholder
+            elide: Text.ElideRight
+            clip: true
             color: Theme.textFaint
             font.pixelSize: Theme.fontSize
             horizontalAlignment: I18n.alignment
