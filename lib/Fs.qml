@@ -960,6 +960,9 @@ QtObject {
             // the whole pattern would turn escapes such as \D into \d.
             var query = searchText.trim();
             var needle = query.toLowerCase();
+            // Looking for similar files is a search too, even though the
+            // search text is empty while it runs.
+            var searching = needle.length > 0 || similarSearch;
             // Time periods are only looked at when one is set, so that a
             // plain listing does not ask the date filters for every entry.
             var anyPeriod = (Config.filters && Config.filters.length > 0)
@@ -992,13 +995,13 @@ QtObject {
                     continue;
                 // Hidden entries are only hidden when browsing; when searching
                 // they show up in the results so a search can find them.
-                if (e.hidden && !Config.showHidden && needle.length === 0)
+                if (e.hidden && !Config.showHidden && !searching)
                     continue;
                 if (!Config.matchesFilter(e, Config.filters))
                     continue;
                 var period = anyPeriod ? periodForEntry(e) : null;
                 // Time periods only apply when there is no search text.
-                if (needle.length === 0 && period !== null && !matchesPeriod(e, period))
+                if (!searching && period !== null && !matchesPeriod(e, period))
                     continue;
                 // The search for similar files: only the files that match
                 // the reference in size and change time (and, for pictures

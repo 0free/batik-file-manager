@@ -94,6 +94,10 @@ FloatingWindow {
             // Keep the way back and forward of the tab, so that going back
             // stays in the folders of this tab.
             Config.setTabHistory(tab.id, Fs.history, Fs.historyIndex);
+            // The search for similar files belongs to the tab too, so that
+            // it runs again when the tab is shown again.
+            Config.setTabSimilar(tab.id,
+                Fs.similarSearch ? Fs.similarReference : null);
         }
     }
 
@@ -136,6 +140,15 @@ FloatingWindow {
             Math.min(savedHistory.index, savedHistory.paths.length - 1));
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
+        // A search for similar files that ran in this tab runs again. It
+        // is told after the navigation, which clears it on the way into
+        // the folder.
+        var savedSimilar = Config.tabSimilarEntry(tab.id);
+        if (savedSimilar) {
+            Fs.similarReference = savedSimilar;
+            Fs.similarSearch = true;
+            Fs.refresh();
+        }
     }
 
     // A new tab shows the home folder.
@@ -206,6 +219,7 @@ FloatingWindow {
             Config.forgetTabSelection(closed.id);
             Config.forgetTabPosition(closed.id);
             Config.forgetTabHistory(closed.id);
+            Config.forgetTabSimilar(closed.id);
         }
         Config.openTabs = tabs;
         var next = Config.activeTabIndex;

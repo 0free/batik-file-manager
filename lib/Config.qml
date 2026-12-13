@@ -161,6 +161,12 @@ QtObject {
     // written into the settings file.
     property var tabHistories: ({})
 
+    // The file a tab looks for similar files of, while it runs. It is
+    // kept while the program runs, so that the tab comes back to its
+    // similar files when it is shown again. It is not written into the
+    // settings file.
+    property var tabSimilar: ({})
+
     // The number that keeps the names of new tabs apart. Two tabs that are
     // made in the same moment would otherwise have the same name.
     property int tabCounter: 0
@@ -290,6 +296,34 @@ QtObject {
             map[key] = tabHistories[key];
         delete map[id];
         tabHistories = map;
+    }
+
+    // The entry a tab looks for similar files of, or null when the tab
+    // does not run such a search.
+    function tabSimilarEntry(id) {
+        if (!id || !Object.prototype.hasOwnProperty.call(tabSimilar, id))
+            return null;
+        return tabSimilar[id] || null;
+    }
+
+    // Remember the file a tab looks for similar files of. A null entry
+    // means the tab runs no such search any more.
+    function setTabSimilar(id, reference) {
+        if (!id)
+            return;
+        var map = {};
+        for (var key in tabSimilar)
+            map[key] = tabSimilar[key];
+        if (reference)
+            map[id] = reference;
+        else
+            delete map[id];
+        tabSimilar = map;
+    }
+
+    // A tab that is closed takes its similar search with it.
+    function forgetTabSimilar(id) {
+        setTabSimilar(id, null);
     }
 
     // ------------------------------------------------------ file categories
