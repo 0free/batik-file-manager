@@ -83,15 +83,6 @@ Item {
         open = true;
     }
 
-    function createTemporary(targetScope) {
-        temporaryMode = true;
-        scope = targetScope;
-        Config.dateFilterScope = targetScope;
-        loadTemporaryPeriod(targetScope);
-        syncControls();
-        open = true;
-    }
-
     function loadTemporaryPeriod(targetScope) {
         var existing = Config.customDateFilterFor(targetScope);
         period = existing ? clonePeriod(existing) : {

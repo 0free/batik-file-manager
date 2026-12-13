@@ -87,11 +87,6 @@ Item {
         rebuild(false);
     }
 
-    // Are the subfolders of a folder known?
-    function childrenKnown(path) {
-        return path === Fs.path || folders[path] !== undefined;
-    }
-
     // The subfolders of a folder, the folder that is shown is known.
     function childrenOf(path) {
         if (path === Fs.path) {
