@@ -29,6 +29,13 @@ QtObject {
     // text that changed since is not made ready any more.
     property int saveVersion: -1
     property int formatVersion: -1
+    // The user's own writing, counted apart from the text changes the
+    // program makes through the fields: a save (or a formatting) that
+    // started before the user typed must not be taken as covering what
+    // was typed while it ran.
+    property int editVersion: 0
+    property int saveEditVersion: -1
+    property int formatEditVersion: -1
 
     // The lines of the file.
     property ListModel lines: ListModel { }
@@ -150,7 +157,8 @@ QtObject {
         blockLoading: true
         printErrors: true
         onSaved: {
-            if (editor.textVersion === editor.saveVersion)
+            if (editor.textVersion === editor.saveVersion
+                    && editor.editVersion === editor.saveEditVersion)
                 editor.dirty = false;
         }
         onSaveFailed: (error) => {
@@ -294,6 +302,7 @@ QtObject {
             return;
         editor.errorText = "";
         editor.saveVersion = editor.textVersion;
+        editor.saveEditVersion = editor.editVersion;
         file.setText(editor.content());
     }
 
@@ -303,24 +312,33 @@ QtObject {
             return;
         editor.errorText = "";
         editor.formatVersion = editor.textVersion;
+        editor.formatEditVersion = editor.editVersion;
         cache.setText(editor.content());
     }
 
     // The helper has put the text in order.
     function formatFile() {
-        if (!editor.opened || editor.textVersion !== editor.formatVersion)
+        if (!editor.opened || editor.textVersion !== editor.formatVersion
+                || editor.editVersion !== editor.formatEditVersion)
             return;
         Helper.exec(["text-format", cache.path, editor.language], function (res) {
-            if (!editor.opened || editor.textVersion !== editor.formatVersion)
+            if (!editor.opened || editor.textVersion !== editor.formatVersion
+                    || editor.editVersion !== editor.formatEditVersion)
                 return;
             if (!res || !res.ok) {
                 editor.errorText = res && res.error ? res.error : I18n.t("editor.formatFailed");
                 return;
             }
             var at = editor.activeLine;
+            var column = editor.caretColumn;
             editor.setContent(res.content || "", res.tokens || [], res.states || []);
             editor.dirty = true;
             editor.activeLine = at < editor.lines.count ? at : editor.lines.count - 1;
+            if (editor.activeLine >= 0) {
+                var restored = String(editor.lines.get(editor.activeLine).text);
+                editor.activeBefore = restored;
+                editor.caretColumn = Math.max(0, Math.min(column, restored.length));
+            }
         });
     }
 
@@ -397,6 +415,11 @@ QtObject {
         editor.clearSelection();
         editor.lines.setProperty(index, "text", text);
         editor.dirty = true;
+        // Writing by hand is a new step: what could be redone is gone,
+        // and a save or formatting that is still running no longer
+        // covers the text.
+        editor.editVersion++;
+        editor.redoStack = [];
     }
 
     // Set the text of a line and tell the field that shows it that the text
@@ -510,6 +533,7 @@ QtObject {
         // The cursor goes to the beginning of the new line.
         editor.activeLine = index + 1;
         editor.caretColumn = 0;
+        editor.activeBefore = after;
     }
 
     // The line is joined with the line above it.
@@ -529,6 +553,7 @@ QtObject {
         editor.dirty = true;
         editor.activeLine = index - 1;
         editor.caretColumn = above.length;
+        editor.activeBefore = above + text;
     }
 
     // The line is moved to the right or to the left.
