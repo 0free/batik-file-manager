@@ -46,12 +46,11 @@ fn runs(program: &str) -> bool {
 /// When neither runs, the error says what is wrong with the system's copy.
 pub fn resolve(name: &str) -> Result<(String, bool), String> {
     let local = dir().join(name);
-    if local.exists() {
-        if runs(&local.to_string_lossy()) {
-            return Ok((local.to_string_lossy().to_string(), true));
-        }
-        return Err(format!("the private copy of {} does not run", name));
+    if local.exists() && runs(&local.to_string_lossy()) {
+        return Ok((local.to_string_lossy().to_string(), true));
     }
+    // A private copy that does not run must not hide a working system
+    // tool: the fall through below decides, and says so when neither runs.
     if runs(name) {
         return Ok((name.to_string(), false));
     }

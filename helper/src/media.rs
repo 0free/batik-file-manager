@@ -398,7 +398,7 @@ fn walk_boxes<'a>(b: &[u8], mut pos: usize, end: usize, f: &mut BoxFn<'a>) {
         } else {
             (pos + 8, pos + size)
         };
-        if next <= pos || start > end {
+        if next <= pos || next < start || start > end {
             return;
         }
         // A box that is not complete in the buffer is walked with the part
@@ -453,7 +453,7 @@ fn mp4_trak(b: &[u8], start: usize, end: usize, state: &mut Mp4State) {
         if &typ == b"tkhd" {
             // The width and the height are the last two fields of the track
             // header.
-            if e - s >= 8 {
+            if e.saturating_sub(s) >= 8 {
                 let w = be32(b, e - 8) >> 16;
                 let h = be32(b, e - 4) >> 16;
                 if w > 0 {

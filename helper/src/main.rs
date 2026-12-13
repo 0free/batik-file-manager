@@ -1112,9 +1112,29 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
         let perms = meta.permissions().mode() & 0o7777;
         let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
         Ok(())
-    } else {
+    } else if meta.is_file() {
         fs::copy(from, to).map_err(|e| format!("{}: {}", from.display(), e))?;
         Ok(())
+    } else if meta.file_type().is_fifo() {
+        // A FIFO holds no bytes of its own: reading one would wait for a
+        // writer forever. The pipe itself is made again instead.
+        let status = Command::new("mkfifo")
+            .arg(to)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("{}: {}", to.display(), e))?;
+        if !status.success() {
+            return Err(format!("{} could not be made as a pipe", to.display()));
+        }
+        let perms = meta.permissions().mode() & 0o7777;
+        let _ = fs::set_permissions(to, fs::Permissions::from_mode(perms));
+        Ok(())
+    } else {
+        Err(format!(
+            "{} is a special file and cannot be copied",
+            from.display()
+        ))
     }
 }
 
@@ -1468,8 +1488,12 @@ fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     } else {
         let backup = copy_to_target(&from, &target, true)?;
         if let Err(remove_error) = remove_entry(&from) {
-            let _ = remove_entry(&target);
+            // Only a destination that was replaced as a whole can be put
+            // back. A folder that was merged kept the files that were
+            // only there, so it stays as it is when the source cannot be
+            // taken away; the source is then simply still there.
             if let Some(backup) = backup.as_ref() {
+                let _ = remove_entry(&target);
                 let _ = fs::rename(backup, &target);
             }
             return Err(format!(
@@ -1571,17 +1595,34 @@ fn special_reason(target: &str) -> Option<&'static str> {
         return Some("a drive is mounted there");
     }
     // A link can lead to one of these places. A link itself is only a mark
-    // in the folder that holds it, it is judged by its own place.
-    let is_link = fs::symlink_metadata(&path)
+    // in the folder that holds it, it is judged by its own place. The
+    // place is asked of the kernel as it was written: a ".." behind a
+    // link steps out of the folder the link points at, not out of the
+    // folder the link stands in, so cleaning the writing first would
+    // judge a different place than the one that would be taken away.
+    let raw = PathBuf::from(target);
+    let written = if raw.is_absolute() {
+        raw
+    } else {
+        match env::current_dir() {
+            Ok(dir) => dir.join(raw),
+            Err(_) => raw,
+        }
+    };
+    let is_link = fs::symlink_metadata(&written)
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false);
     if !is_link {
-        if let Ok(real) = fs::canonicalize(&path) {
+        if let Ok(real) = fs::canonicalize(&written) {
             if real == Path::new("/") {
                 return Some("it is the root of the computer");
             }
-            if !home.is_empty() && real == Path::new(&home) {
-                return Some("it is the home folder");
+            if !home.is_empty() {
+                let home_real =
+                    fs::canonicalize(&home).unwrap_or_else(|_| PathBuf::from(&home));
+                if real == home_real {
+                    return Some("it is the home folder");
+                }
             }
             if is_mount_point(&real) {
                 return Some("a drive is mounted there");
@@ -2904,7 +2945,17 @@ fn cmd_edit(target: &str) -> Result<String, String> {
     // output when run from a GUI environment without a real terminal.
     command.stdout(std::process::Stdio::null());
     command.stderr(std::process::Stdio::null());
-    match command.spawn() {
+    // A terminal editor started without a terminal could never be typed
+    // in or read: it is only used when this helper itself runs in one.
+    let spawned = if std::io::stdin().is_terminal() {
+        command.spawn()
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "no terminal",
+        ))
+    };
+    match spawned {
         Ok(_) => {}
         Err(_) => {
             // Terminal editor not available: fall back to the desktop
@@ -4061,6 +4112,10 @@ fn cmd_clipboard_image(path: &str) -> Result<String, String> {
     let file = PathBuf::from(path);
     if !entry_exists(&file) {
         return Err(missing_message(&file));
+    }
+    match fs::metadata(&file) {
+        Ok(meta) if meta.is_file() => {}
+        _ => return Err("the file does not hold a picture".into()),
     }
     let mime = image_mime_for(&file).ok_or("the file does not hold a picture")?;
     // The picture itself is handed over through the pipe: wl-copy takes a

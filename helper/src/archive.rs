@@ -79,12 +79,12 @@ pub(crate) fn folder_name(archive: &Path) -> String {
 pub(crate) fn unique_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     let name = if name.trim().is_empty() { "archive" } else { name };
     let mut candidate = parent.join(name);
-    if !candidate.exists() {
+    if !crate::entry_exists(&candidate) {
         return Ok(candidate);
     }
     for number in 2..10000 {
         candidate = parent.join(format!("{} ({})", name, number));
-        if !candidate.exists() {
+        if !crate::entry_exists(&candidate) {
             return Ok(candidate);
         }
     }

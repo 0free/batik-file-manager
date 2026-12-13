@@ -282,7 +282,7 @@ fn app_matches_mime(app: &AppEntry, mime: &str) -> bool {
     let major = mime.split('/').next().unwrap_or("");
     app.mime.iter().any(|entry| {
         let entry = entry.trim();
-        entry == mime || (entry.ends_with("/*") && &entry[..entry.len() - 1] == major)
+        entry == mime || entry.strip_suffix("/*") == Some(major)
     })
 }
 
@@ -481,6 +481,9 @@ pub fn default_command_for(path: &Path) -> Option<String> {
 pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, String> {
     let mut argv: Vec<String> = Vec::new();
     let mut cur = String::new();
+    // A word has begun once anything that belongs to it was seen, even
+    // an empty pair of quotes: "" is a word of nothing.
+    let mut started = false;
     let mut chars = template.chars().peekable();
     let mut in_sq = false;
     let mut in_dq = false;
@@ -488,22 +491,33 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
 
     while let Some(c) = chars.next() {
         match c {
-            '\'' if !in_dq => in_sq = !in_sq,
-            '"' if !in_sq => in_dq = !in_dq,
+            '\'' if !in_dq => {
+                in_sq = !in_sq;
+                started = true;
+            }
+            '"' if !in_sq => {
+                in_dq = !in_dq;
+                started = true;
+            }
             '\\' if !in_sq => {
                 if let Some(next) = chars.next() {
+                    started = true;
                     cur.push(next);
                 }
             }
             ' ' | '\t' if !in_sq && !in_dq => {
-                if !cur.is_empty() {
+                if started {
                     argv.push(std::mem::take(&mut cur));
+                    started = false;
                 }
             }
-            '%' if !in_sq && !in_dq => {
+            // A field code is replaced inside double quotes as well:
+            // the quotes only group the words.
+            '%' if !in_sq => {
                 // Two percent signs are one percent sign.
                 if chars.peek() == Some(&'%') {
                     chars.next();
+                    started = true;
                     cur.push('%');
                     continue;
                 }
@@ -516,9 +530,10 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
                     'f' | 'u' => {
                         used_field = true;
                         if let Some(path) = paths.first() {
-                            if cur.is_empty() {
+                            if !started && cur.is_empty() {
                                 argv.push(path.clone());
                             } else {
+                                started = true;
                                 cur.push_str(path);
                             }
                         }
@@ -526,10 +541,11 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
                     'F' | 'U' => {
                         used_field = true;
                         for path in paths {
-                            if cur.is_empty() {
+                            if !started && cur.is_empty() {
                                 argv.push(path.clone());
                             } else {
-                                if !cur.ends_with(' ') {
+                                started = true;
+                                if !cur.is_empty() && !cur.ends_with(' ') {
                                     cur.push(' ');
                                 }
                                 cur.push_str(path);
@@ -542,10 +558,13 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
                     _ => {}
                 }
             }
-            _ => cur.push(c),
+            _ => {
+                started = true;
+                cur.push(c);
+            }
         }
     }
-    if !cur.is_empty() {
+    if started {
         argv.push(cur);
     }
     if argv.is_empty() {

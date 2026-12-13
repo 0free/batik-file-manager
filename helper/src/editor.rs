@@ -756,6 +756,15 @@ fn find_seq(chars: &[char], from: usize, seq: &str) -> Option<usize> {
     None
 }
 
+/// True when the sequence stands at the given place. Finding a sequence
+/// that is not there scans to the end of the line, so asking with
+/// find_seq whether one stands here would scan the rest of the line at
+/// nearly every place.
+fn starts_with_at(chars: &[char], at: usize, seq: &str) -> bool {
+    let want: Vec<char> = seq.chars().collect();
+    at + want.len() <= chars.len() && chars[at..at + want.len()] == want[..]
+}
+
 fn is_ident_start(c: char) -> bool {
     c.is_alphabetic() || c == '_' || c == '$' || c == '@' || c == '#'
 }
@@ -808,12 +817,22 @@ fn scan_code(
     let mut i = 0usize;
     let mut st = state;
     while i < n {
-        // A remark that spans several lines.
+        // A remark that spans several lines. It ends where this
+        // language ends such a remark ("]]" for Lua, "*/" for C).
         if st == STATE_BLOCK {
-            match find_seq(chars, i, "*/") {
-                Some(pos) => {
-                    out.push(Tok::new(at[i], at[pos + 2] - at[i], COMMENT));
-                    i = pos + 2;
+            let mut best: Option<(usize, usize)> = None;
+            for (_, end) in lang.block_comments {
+                if let Some(pos) = find_seq(chars, i, end) {
+                    let span = end.chars().count();
+                    if best.map_or(true, |(place, _)| pos < place) {
+                        best = Some((pos, span));
+                    }
+                }
+            }
+            match best {
+                Some((pos, span)) => {
+                    out.push(Tok::new(at[i], at[pos + span] - at[i], COMMENT));
+                    i = pos + span;
                     st = STATE_NONE;
                 }
                 None => {
@@ -825,7 +844,13 @@ fn scan_code(
         }
         // A text that spans several lines.
         if st == STATE_STRING {
-            match find_seq(chars, i, "\"\"\"") {
+            let mut closing = find_seq(chars, i, "\"\"\"");
+            if let Some(pos) = find_seq(chars, i, "'''") {
+                if closing.map_or(true, |place| pos < place) {
+                    closing = Some(pos);
+                }
+            }
+            match closing {
                 Some(pos) => {
                     out.push(Tok::new(at[i], at[pos + 3] - at[i], STRING));
                     i = pos + 3;
@@ -847,7 +872,7 @@ fn scan_code(
         if let Some(marker) = lang
             .line_comments
             .iter()
-            .find(|m| find_seq(chars, i, m) == Some(i))
+            .find(|m| starts_with_at(chars, i, m))
         {
             let _ = marker;
             out.push(Tok::new(at[i], at[n] - at[i], COMMENT));
@@ -858,7 +883,7 @@ fn scan_code(
         if let Some((_, end)) = lang
             .block_comments
             .iter()
-            .find(|(s, _)| find_seq(chars, i, s) == Some(i))
+            .find(|(s, _)| starts_with_at(chars, i, s))
         {
             match find_seq(chars, i, end) {
                 Some(pos) => {
@@ -875,10 +900,10 @@ fn scan_code(
         }
         // A text in quotes.
         if let Some(quote) = lang.quotes.iter().find(|q| **q == c) {
-            let triple = lang.triple_quotes && find_seq(chars, i, &format!("\"\"\"")).is_some()
-                && *quote == '"';
+            let triple = lang.triple_quotes
+                && starts_with_at(chars, i, &format!("{}{}{}", quote, quote, quote));
             if triple {
-                match find_seq(chars, i + 3, "\"\"\"") {
+                match find_seq(chars, i + 3, &format!("{}{}{}", quote, quote, quote)) {
                     Some(pos) => {
                         out.push(Tok::new(at[i], at[pos + 3] - at[i], STRING));
                         i = pos + 3;
@@ -1000,7 +1025,7 @@ fn scan_markup(
         if let Some((_, end)) = lang
             .block_comments
             .iter()
-            .find(|(s, _)| find_seq(chars, i, s) == Some(i))
+            .find(|(s, _)| starts_with_at(chars, i, s))
         {
             match find_seq(chars, i, end) {
                 Some(pos) => {
@@ -1095,7 +1120,7 @@ fn scan_key_value(
         if let Some(marker) = lang
             .line_comments
             .iter()
-            .find(|m| find_seq(chars, i, m) == Some(i))
+            .find(|m| starts_with_at(chars, i, m))
         {
             let _ = marker;
             out.push(Tok::new(at[i], at[n] - at[i], COMMENT));
@@ -1196,7 +1221,7 @@ fn scan_markdown(
     while i < n {
         let c = chars[i];
         if st == STATE_FENCE {
-            if find_seq(chars, i, "```") == Some(i) {
+            if starts_with_at(chars, i, "```") {
                 out.push(Tok::new(at[i], at[n] - at[i], CODE));
                 st = STATE_NONE;
                 i = n;
@@ -1207,7 +1232,7 @@ fn scan_markdown(
             continue;
         }
         // A block of code.
-        if find_seq(chars, i, "```") == Some(i) {
+        if starts_with_at(chars, i, "```") {
             out.push(Tok::new(at[i], at[n] - at[i], CODE));
             st = STATE_FENCE;
             i = n;
@@ -1221,11 +1246,11 @@ fn scan_markdown(
         }
         // A word that stands out.
         if c == '*' || c == '_' {
-            let marks = if find_seq(chars, i, "**") == Some(i) { 2 } else { 1 };
+            let marks = if starts_with_at(chars, i, "**") { 2 } else { 1 };
             let close: String = std::iter::repeat(c).take(marks).collect();
             let mut j = i + marks;
             while j < n {
-                if chars[j] == c && find_seq(chars, j, &close) == Some(j) {
+                if chars[j] == c && starts_with_at(chars, j, &close) {
                     j += marks;
                     break;
                 }
@@ -1498,12 +1523,17 @@ fn format_code(lang: &Lang, lines: &[&str], out: &mut Vec<String>) {
             level = 0;
         }
         let mut text = String::new();
-        for _ in 0..(level as usize) * unit {
+        // A line of opening brackets must not make every following line
+        // endless: the indent is capped.
+        for _ in 0..(level.min(128) as usize) * unit {
             text.push(' ');
         }
         text.push_str(trimmed);
         out.push(text);
         level += delta;
+        if level > 128 {
+            level = 128;
+        }
         // A line that opens a block of lines.
         if lang.indent_words.contains(&word.as_str()) || trimmed.ends_with(':') {
             level += 1;
@@ -1527,7 +1557,7 @@ fn format_markup(lines: &[&str], out: &mut Vec<String>) {
             level = 0;
         }
         let mut text = String::new();
-        for _ in 0..(level as usize) * 2 {
+        for _ in 0..(level.min(128) as usize) * 2 {
             text.push(' ');
         }
         text.push_str(trimmed);

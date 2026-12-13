@@ -283,7 +283,10 @@ pub fn accent_color() -> Option<String> {
             if let Some(color) = named_color(&value.to_lowercase()) {
                 return Some(color.to_string());
             }
-            if value.starts_with('#') && (value.len() == 7 || value.len() == 4) {
+            if value.starts_with('#')
+                && (value.len() == 7 || value.len() == 4)
+                && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+            {
                 return Some(value.to_lowercase());
             }
         }

@@ -506,6 +506,12 @@ pub fn cmd_video_frames(args: &[String]) -> Result<String, String> {
         }
     };
 
+    // On an error the decoder may still be writing into a full pipe
+    // while this side has given up reading: it is killed first, so that
+    // waiting for it cannot hang.
+    if result.is_err() {
+        let _ = child.kill();
+    }
     let status = child.wait();
     let message = errors.join().unwrap_or_default();
     result?;

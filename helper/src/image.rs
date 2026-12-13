@@ -353,7 +353,6 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
     if !entry_exists(original) {
         return Err(crate::missing_message(original));
     }
-    let ext = extension(source);
     if !can_edit(source) {
         return Err("this kind of picture cannot be changed here".into());
     }
@@ -363,6 +362,9 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
     let target = fs::canonicalize(original)
         .map_err(|error| format!("the picture could not be found: {}", error))?;
     plain_file(&target)?;
+    // The kind of the real file decides the kind of the result: a link
+    // may point at a picture of another kind than its own name says.
+    let ext = extension(&target.to_string_lossy());
     let parent = target
         .parent()
         .ok_or_else(|| "the picture has no folder".to_string())?;
@@ -390,7 +392,7 @@ pub fn save(source: &str, spec: &str) -> Result<String, String> {
     if let Err(error) = make_private(&temp) {
         return Err(error);
     }
-    let result = run_ffmpeg(source, &chain, &temp, &quality, false);
+    let result = run_ffmpeg(&target.to_string_lossy(), &chain, &temp, &quality, false);
     if let Err(error) = result {
         let _ = fs::remove_file(&temp);
         return Err(error);
