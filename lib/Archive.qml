@@ -234,6 +234,7 @@ QtObject {
 
     // Close the archive.
     function close() {
+        Fs.progressActive = false;
         archive.request += 1;
         archive.extractRequest += 1;
         archive.extracting = false;
@@ -396,14 +397,15 @@ QtObject {
         // A newline closes the pipe when there is no password; without it
         // the helper would wait for words that are never written.
         Helper.execLong(args, function (res) {
+            // The window was closed (or a new unpacking started) while
+            // this one was on its way. Its answer is no longer wanted,
+            // least of all its question for a password, and it must not
+            // touch the flags of the unpacking that followed it.
+            if (wanted !== archive.extractRequest)
+                return;
             archive.extracting = false;
             Fs.progressActive = false;
             archive.busy = false;
-            // The window was closed while the unpacking was on its way.
-            // Its answer is no longer wanted, least of all its question
-            // for a password.
-            if (wanted !== archive.extractRequest)
-                return;
             if (res && res.ok) {
                 archive.pendingPasswordJob = null;
                 archive.passwordErrorText = "";

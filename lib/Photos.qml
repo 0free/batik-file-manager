@@ -118,9 +118,16 @@ QtObject {
             Fs.notice(I18n.t("photos.none"));
             return false;
         }
-        var selected = Fs.selectedEntries()[0];
-        if (selected && isImage(selected))
-            open(selected);
+        var entries = Fs.selectedEntries();
+        var chosen = null;
+        for (var i = 0; i < entries.length; i++) {
+            if (isImage(entries[i])) {
+                chosen = entries[i];
+                break;
+            }
+        }
+        if (chosen)
+            open(chosen);
         else
             goTo(0);
         Config.photoViewerMode = "panel";
