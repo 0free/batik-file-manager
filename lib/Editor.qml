@@ -21,6 +21,14 @@ QtObject {
     property bool opened: false
     property bool dirty: false
     property string errorText: ""
+    // The number of the opening that is wanted now. An answer that comes
+    // for an older opening is no longer wanted.
+    property int openGeneration: 0
+    // The state of the text when the writing of the file and the making
+    // ready began. What was written since is not in the file yet, and a
+    // text that changed since is not made ready any more.
+    property int saveVersion: -1
+    property int formatVersion: -1
 
     // The lines of the file.
     property ListModel lines: ListModel { }
@@ -141,7 +149,10 @@ QtObject {
         path: editor.path
         blockLoading: true
         printErrors: true
-        onSaved: editor.dirty = false
+        onSaved: {
+            if (editor.textVersion === editor.saveVersion)
+                editor.dirty = false;
+        }
         onSaveFailed: (error) => {
             editor.errorText = I18n.t("editor.saveFailed");
         }
@@ -184,7 +195,13 @@ QtObject {
         editor.errorText = "";
         editor.opened = false;
         editor.dirty = false;
+        editor.openGeneration += 1;
+        var wanted = editor.openGeneration;
         Helper.exec(["text-read", entry.path], function (res) {
+            // Another file was opened, or the editor was closed, while
+            // this one was being read. Its answer is no longer wanted.
+            if (wanted !== editor.openGeneration)
+                return;
             if (!res || !res.ok) {
                 // Not a text file after all. It goes to the program of the
                 // desktop instead of the editor.
@@ -204,6 +221,7 @@ QtObject {
 
     // Close the file.
     function close() {
+        editor.openGeneration += 1;
         editor.lines.clear();
         editor.pieces = [];
         editor.states = [];
@@ -275,6 +293,7 @@ QtObject {
         if (!editor.opened || editor.path.length === 0)
             return;
         editor.errorText = "";
+        editor.saveVersion = editor.textVersion;
         file.setText(editor.content());
     }
 
@@ -283,12 +302,17 @@ QtObject {
         if (!editor.opened)
             return;
         editor.errorText = "";
+        editor.formatVersion = editor.textVersion;
         cache.setText(editor.content());
     }
 
     // The helper has put the text in order.
     function formatFile() {
+        if (!editor.opened || editor.textVersion !== editor.formatVersion)
+            return;
         Helper.exec(["text-format", cache.path, editor.language], function (res) {
+            if (!editor.opened || editor.textVersion !== editor.formatVersion)
+                return;
             if (!res || !res.ok) {
                 editor.errorText = res && res.error ? res.error : I18n.t("editor.formatFailed");
                 return;
@@ -1084,11 +1108,12 @@ QtObject {
         editor.activeBefore = texts.length > 0 ? String(texts[0]) : "";
         editor.clearSelection();
         editor.clearMark();
-        // The field that shows the line reads the text again.
-        editor.lineUpdated(at);
+        // The fields that show the lines read the text again, and every
+        // line that came back gets its colours anew.
+        for (var changed = 0; changed < texts.length; changed++) {
+            editor.lineUpdated(at + changed);
+            editor.refreshPieces(at + changed);
+        }
         editor.lineTimer.restart();
-        editor.refreshPieces(at);
-        if (texts.length > 1)
-            editor.refreshPieces(at + 1);
     }
 }

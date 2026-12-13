@@ -21,6 +21,12 @@ QtObject {
     property string kind: ""
     property bool opened: false
     property bool busy: false
+    // The unpacking that is on its way. It is kept apart from the reading,
+    // so that the two cannot finish into each other.
+    property bool extracting: false
+    // The number of the unpacking that is wanted now. An unpacking that is
+    // no longer wanted asks for no password any more.
+    property int extractRequest: 0
     property string errorText: ""
     // Work that waits for a password. A locked archive cannot be read or
     // unpacked before the user gives the password, so the work is kept here
@@ -229,6 +235,8 @@ QtObject {
     // Close the archive.
     function close() {
         archive.request += 1;
+        archive.extractRequest += 1;
+        archive.extracting = false;
         archive.opened = false;
         archive.busy = false;
         archive.path = "";
@@ -360,7 +368,7 @@ QtObject {
     // archive puts the work aside and asks for the password instead of
     // telling that the work failed.
     function runExtract(job, password) {
-        if (!job || archive.busy)
+        if (!job || archive.busy || archive.extracting || Fs.progressActive)
             return;
         var args = [];
         var total = 1;
@@ -378,6 +386,9 @@ QtObject {
             return;
         }
         archive.busy = true;
+        archive.extracting = true;
+        archive.extractRequest += 1;
+        var wanted = archive.extractRequest;
         Fs.progressOperation = I18n.t("progress.extracting");
         Fs.progressCurrent = 0;
         Fs.progressTotal = total;
@@ -385,8 +396,14 @@ QtObject {
         // A newline closes the pipe when there is no password; without it
         // the helper would wait for words that are never written.
         Helper.execLong(args, function (res) {
+            archive.extracting = false;
             Fs.progressActive = false;
             archive.busy = false;
+            // The window was closed while the unpacking was on its way.
+            // Its answer is no longer wanted, least of all its question
+            // for a password.
+            if (wanted !== archive.extractRequest)
+                return;
             if (res && res.ok) {
                 archive.pendingPasswordJob = null;
                 archive.passwordErrorText = "";

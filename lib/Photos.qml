@@ -172,11 +172,22 @@ QtObject {
         photos.current = list[at].path;
     }
 
+    // The folder has changed and its pictures are not read yet. The first
+    // picture of the new folder takes its place as soon as they are there.
+    property bool awaitingFolder: false
+
     // The list of the folder has changed: the picture that was shown may be
     // gone, the next picture takes its place.
     property var listWatcher: Connections {
         target: Fs
         function onVisibleChanged() {
+            if (photos.awaitingFolder && Fs.entriesPath === Fs.path
+                && Fs.path.length > 0 && !Fs.loadingFolder) {
+                photos.awaitingFolder = false;
+                if (photos.index < 0)
+                    photos.current = photos.images.length > 0 ? photos.images[0].path : "";
+                return;
+            }
             photos.followTheList();
         }
     }
@@ -187,7 +198,7 @@ QtObject {
         target: Fs
         function onLocationChanged() {
             if (photos.index < 0)
-                photos.current = photos.images.length > 0 ? photos.images[0].path : "";
+                photos.awaitingFolder = true;
         }
     }
 }
