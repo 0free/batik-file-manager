@@ -64,9 +64,21 @@ FloatingWindow {
     function requestClose() {
         // Closing the window ends the program. A window that is only hidden
         // keeps the instance lock, so a new launch would wait behind a window
-        // that is not there.
+        // that is not there. The settings are written first: quitting at
+        // once would drop the changes of the last moment.
         window.visible = false;
-        Qt.quit();
+        saveActiveTab();
+        Config.saveTimer.stop();
+        Config.foldersTimer.stop();
+        if (!Config.loaded || !Config.settingsReadable) {
+            Qt.quit();
+            return;
+        }
+        Config.flush(function () {
+            Config.saveFolderSettings(function () {
+                Qt.quit();
+            });
+        });
     }
 
     function saveActiveTab() {
@@ -79,6 +91,9 @@ FloatingWindow {
             // Keep the place the view stands at, so that the tab comes back
             // to it when it is shown again.
             Config.setTabPosition(tab.id, viewArea.viewPosition());
+            // Keep the way back and forward of the tab, so that going back
+            // stays in the folders of this tab.
+            Config.setTabHistory(tab.id, Fs.history, Fs.historyIndex);
         }
     }
 
@@ -113,6 +128,12 @@ FloatingWindow {
         // The view returns to the place it was left at, after the entries
         // of the tab have been read.
         viewArea.restoreViewPosition(Config.tabPosition(tab.id));
+        // The tab goes back in its own folders, not in the folders of the
+        // tab that was shown before it.
+        var savedHistory = Config.tabHistory(tab.id);
+        Fs.history = savedHistory.paths;
+        Fs.historyIndex = Math.max(-1,
+            Math.min(savedHistory.index, savedHistory.paths.length - 1));
         if (target.length > 0)
             Fs.navigate(target, false, tab.search || "");
     }
@@ -163,7 +184,8 @@ FloatingWindow {
                 "search": closed.search || "",
                 "filters": closed.filters ? closed.filters.slice() : [],
                 "selection": Config.tabSelection(closed.id),
-                "position": Config.tabPosition(closed.id)
+                "position": Config.tabPosition(closed.id),
+                "history": Config.tabHistory(closed.id)
             };
             if (closed.showTree !== undefined)
                 remembered.showTree = closed.showTree;
@@ -183,6 +205,7 @@ FloatingWindow {
         if (closed && closed.id) {
             Config.forgetTabSelection(closed.id);
             Config.forgetTabPosition(closed.id);
+            Config.forgetTabHistory(closed.id);
         }
         Config.openTabs = tabs;
         var next = Config.activeTabIndex;
@@ -234,6 +257,8 @@ FloatingWindow {
             Config.setTabSelection(tab.id, saved.selection.paths, saved.selection.anchor);
         if (saved.position)
             Config.setTabPosition(tab.id, saved.position);
+        if (saved.history)
+            Config.setTabHistory(tab.id, saved.history.paths, saved.history.index);
         closedTabs = closedTabs.slice(0, closedTabs.length - 1);
         Config.setFilters(tab.filters.slice());
         Config.applyTabView(tab);
@@ -1411,7 +1436,7 @@ FloatingWindow {
     MouseArea {
         id: clickAway
         anchors.top: parent.top
-        anchors.topMargin: Math.max(34, Theme.toolbarSize)
+        anchors.topMargin: titleBar.height
         anchors.bottom: parent.bottom
         anchors.left: I18n.rtl ? settings.right : parent.left
         anchors.right: I18n.rtl ? parent.right : settings.left
@@ -1490,16 +1515,18 @@ FloatingWindow {
             addressBar.cancelLocationEdit();
             viewArea.forceActiveFocus();
         }
+        else if (addressBar.locationMenuOpen) addressBar.closeLocationMenu();
         else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen) titleBar.closeMenus();
         else if (shortcutSettings.shown) shortcutSettings.shown = false;
         else if (periodEditorWindow.open) periodEditorWindow.close();
         else if (settings.shown) Config.showSettings = false;
+        else if (window.photoCoversView) Photos.close();
         else Fs.clearSelection();
     }
 
-    Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.handleEscape() }
+    Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut && !(addressBar.locationMenuOpen && !addressBar.locationEditing); context: Qt.WindowShortcut; onActivated: window.handleEscape() }
     Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
         // The picture of the viewer that stands over the view is the one
         // that goes, not the files of the list behind it.
