@@ -20,7 +20,8 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod apps;
@@ -5178,6 +5179,125 @@ fn cmd_icon_themes() -> Result<String, String> {
 // out of the session of the window works through it. The window only
 // watches the state the runner writes, so closing it stops nothing.
 
+/// The values of the language file that are edited in the settings,
+/// given as one JSON object through the pipe.
+fn json_object_from_stdin() -> Vec<(String, String)> {
+    if std::io::stdin().is_terminal() {
+        return Vec::new();
+    }
+    let mut text = String::new();
+    if std::io::stdin()
+        .take(16 * 1024 * 1024)
+        .read_to_string(&mut text)
+        .is_err()
+    {
+        return Vec::new();
+    }
+    match json_parse(&text) {
+        Some(J::Obj(pairs)) => pairs
+            .into_iter()
+            .filter_map(|(key, value)| match value {
+                J::Str(s) => Some((key, s)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The key of a translation line ("key": "value",), taken from the part
+/// before the colon. None for every other kind of line.
+fn translation_key(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    if !trimmed.starts_with('"') {
+        return None;
+    }
+    let rest = &trimmed[1..];
+    let end = rest.find('"')?;
+    let key = &rest[..end];
+    if rest[end + 1..].trim_start().starts_with(':') {
+        Some(key.to_string())
+    } else {
+        None
+    }
+}
+
+/// Save every string of a language: the file of the language keeps its
+/// lines and their order, the values of the lines that are edited are
+/// replaced, and strings the file does not have yet are lines at the end
+/// of the list. The file is written beside itself and moved over, so a
+/// reader never sees half of it.
+fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, String> {
+    let place = Path::new(path);
+    let text = fs::read_to_string(place).map_err(|e| format!("{}: {}", path, e))?;
+    let mut wanted: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for (key, value) in values {
+        wanted.insert(key, value);
+    }
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match translation_key(line) {
+            Some(key) if wanted.contains_key(key.as_str()) => {
+                seen.insert(key.clone());
+                let colon = line.find(':').unwrap_or(0);
+                let comma = if line.trim_end().ends_with(',') {
+                    ","
+                } else {
+                    ""
+                };
+                lines.push(format!(
+                    "{} {}",
+                    &line[..=colon],
+                    format!("{}{}", jstr(wanted[key.as_str()]), comma)
+                ));
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+    // Strings the file does not have yet go at the end of the list. The
+    // last entry of the list has no comma after it; it gains one.
+    let missing: Vec<&(String, String)> = values
+        .iter()
+        .filter(|(key, _)| !seen.contains(key.as_str()))
+        .collect();
+    if !missing.is_empty() {
+        let close = lines
+            .iter()
+            .position(|line| line.trim() == "}")
+            .unwrap_or(lines.len());
+        if close > 0 {
+            let last = close - 1;
+            if !lines[last].trim_end().ends_with(',') {
+                lines[last] = format!("{},", lines[last].trim_end());
+            }
+        }
+        let mut added: Vec<String> = missing
+            .iter()
+            .map(|(key, value)| format!("        {}: {},", jstr(key), jstr(value)))
+            .collect();
+        if let Some(last) = added.last_mut() {
+            if last.ends_with(',') {
+                last.pop();
+            }
+        }
+        for (offset, line) in added.into_iter().enumerate() {
+            lines.insert(close + offset, line);
+        }
+    }
+    let body = format!("{}\n", lines.join("\n"));
+    let temp = place.with_extension(format!("qml.tmp-{}", std::process::id()));
+    fs::write(&temp, body).map_err(|e| format!("{}: {}", temp.display(), e))?;
+    fs::rename(&temp, place).map_err(|e| {
+        let _ = fs::remove_file(&temp);
+        format!("{}: {}", path, e)
+    })?;
+    Ok(format!(
+        "{{\"ok\":true,\"saved\":{}}}",
+        values.len()
+    ))
+}
+
 /// The folder of the queue and the state: the cache of the user, beside
 /// the pictures of the editor.
 fn jobs_root() -> PathBuf {
@@ -5333,6 +5453,7 @@ struct JobStatus {
     current: String,
     queue: Vec<WaitingJob>,
     finished: Vec<FinishedJob>,
+    active: Vec<ActiveJobStatus>,
 }
 
 impl JobStatus {
@@ -5352,6 +5473,7 @@ impl JobStatus {
             current: String::new(),
             queue: Vec::new(),
             finished: Vec::new(),
+            active: Vec::new(),
         }
     }
 
@@ -5384,8 +5506,27 @@ impl JobStatus {
                 )
             })
             .collect();
+        let active: Vec<String> = self
+            .active
+            .iter()
+            .map(|job| {
+                format!(
+                    "{{\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{}}}",
+                    jstr(&job.job_id),
+                    jstr(&job.kind),
+                    jstr(&job.destination),
+                    job.path_count,
+                    job.files_done,
+                    job.files_total,
+                    job.bytes_done,
+                    job.bytes_total,
+                    jstr(&job.phase),
+                    jstr(&job.current)
+                )
+            })
+            .collect();
         format!(
-            "{{\"pid\":{},\"running\":{},\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{},\"queue\":[{}],\"finished\":[{}]}}",
+            "{{\"pid\":{},\"running\":{},\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{},\"queue\":[{}],\"finished\":[{}],\"active\":[{}]}}",
             self.pid,
             jbool(self.running),
             jstr(&self.job_id),
@@ -5399,7 +5540,8 @@ impl JobStatus {
             jstr(&self.phase),
             jstr(&self.current),
             queue.join(","),
-            finished.join(",")
+            finished.join(","),
+            active.join(",")
         )
     }
 }
@@ -5565,9 +5707,356 @@ fn cmd_queue_cancel() -> Result<String, String> {
     Ok("{\"ok\":true}".into())
 }
 
-/// Work through the queue, one job and one file after the other. Every
-/// file is its own command of the helper, so that the reports of the work
-/// and the words of a failure are the ones the file manager already knows.
+/// The most files that may be worked on at the same time. A single drive
+/// cannot use more than one stream well, so the number of streams is in
+/// practice the number of drives the work touches.
+const MAX_PARALLEL_UNITS: usize = 4;
+
+/// One job that is being worked on, as the state tells it: the counts of
+/// the whole job and the place of the files of it that are in hand.
+#[derive(Clone)]
+struct ActiveJobStatus {
+    job_id: String,
+    kind: String,
+    destination: String,
+    path_count: usize,
+    files_done: usize,
+    files_total: usize,
+    bytes_done: u64,
+    bytes_total: u64,
+    phase: String,
+    current: String,
+}
+
+/// The place of one file that is being worked on.
+#[derive(Clone)]
+struct UnitProgress {
+    bytes_done: u64,
+    bytes_total: u64,
+    phase: String,
+    current: String,
+}
+
+/// A job the runner has taken from the queue, with the state of its files.
+struct RunningJob {
+    job: QueueJob,
+    done: usize,
+    failed: usize,
+    last_error: String,
+    started: Vec<bool>,
+    units: std::collections::HashMap<usize, UnitProgress>,
+}
+
+/// What a worker thread says about the file it works on.
+enum UnitEvent {
+    Progress {
+        job_id: String,
+        index: usize,
+        bytes_done: u64,
+        bytes_total: u64,
+        phase: String,
+        current: String,
+    },
+    Done {
+        job_id: String,
+        index: usize,
+        ok: bool,
+        error: String,
+    },
+}
+
+/// The device a path lives on, taken from the closest part of the path
+/// that exists (the destination of a copy usually does not exist yet).
+fn device_key(path: &str) -> Option<u64> {
+    let mut place = Path::new(path);
+    loop {
+        if let Ok(meta) = fs::metadata(place) {
+            return Some(meta.dev());
+        }
+        match place.parent() {
+            Some(parent) => place = parent,
+            None => return None,
+        }
+    }
+}
+
+/// The devices a piece of work touches: where the file comes from and,
+/// for a copy or a move, where it goes. A delete or a move to the trash
+/// touches only the device of the file itself.
+fn unit_devices(kind: &str, destination: &str, path: &str) -> Vec<u64> {
+    let mut devices = Vec::new();
+    if let Some(dev) = device_key(path) {
+        devices.push(dev);
+    }
+    if kind == "copy" || kind == "move" {
+        if let Some(dev) = device_key(destination) {
+            if !devices.contains(&dev) {
+                devices.push(dev);
+            }
+        }
+    }
+    devices
+}
+
+/// Do two pieces of work touch a device in common? Work on the same
+/// drive is done one file after the other; work on different drives
+/// goes ahead at the same time.
+fn devices_conflict(a: &[u64], b: &[u64]) -> bool {
+    a.iter().any(|dev| b.contains(dev))
+}
+
+/// Is `child` the same place as `parent` or inside it?
+fn path_within(child: &str, parent: &str) -> bool {
+    let child_path = Path::new(child);
+    let parent_path = Path::new(parent);
+    child_path == parent_path || child_path.starts_with(parent_path)
+}
+
+/// Do two places overlap, so that work on one can change what the other
+/// sees? A folder and a file inside it are such a pair.
+fn paths_overlap(a: &str, b: &str) -> bool {
+    path_within(a, b) || path_within(b, a)
+}
+
+/// Where a copy or a move puts a file: the destination folder and the
+/// name of the file.
+fn unit_target(kind: &str, destination: &str, path: &str) -> Option<String> {
+    if kind != "copy" && kind != "move" {
+        return None;
+    }
+    let name = Path::new(path).file_name()?;
+    Some(
+        Path::new(destination)
+            .join(name)
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// One file that is being worked on, kept so that the next file can be
+/// kept away from the same drive and the same places.
+struct UnitWork {
+    path: String,
+    target: Option<String>,
+    devices: Vec<u64>,
+}
+
+/// Can a file join the work that is going on? It must touch no drive
+/// that a running file touches, and neither its own place nor the place
+/// it goes to may overlap a running file's.
+fn unit_can_run(
+    kind: &str,
+    destination: &str,
+    path: &str,
+    active: &std::collections::HashMap<(String, usize), UnitWork>,
+) -> bool {
+    let devices = unit_devices(kind, destination, path);
+    let target = unit_target(kind, destination, path);
+    for work in active.values() {
+        if devices_conflict(&devices, &work.devices) {
+            return false;
+        }
+        if paths_overlap(path, &work.path) {
+            return false;
+        }
+        if let (Some(mine), Some(other)) = (&target, &work.target) {
+            if paths_overlap(mine, other) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Work one file in a worker thread and say what happens through the
+/// channel. Every file is its own command of the helper, so that the
+/// reports of the work and the words of a failure are the ones the file
+/// manager already knows.
+fn spawn_unit(
+    exe: &Path,
+    job_id: &str,
+    kind: &str,
+    destination: &str,
+    index: usize,
+    path: &str,
+    sender: &mpsc::Sender<UnitEvent>,
+) {
+    let exe = exe.to_path_buf();
+    let job_id = job_id.to_string();
+    let kind = kind.to_string();
+    let destination = destination.to_string();
+    let path = path.to_string();
+    let sender = sender.clone();
+    thread::spawn(move || {
+        let mut command = Command::new(&exe);
+        command.arg(&kind).arg(&path);
+        if kind == "copy" || kind == "move" {
+            command.arg(&destination).arg("--overwrite");
+        }
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                let _ = sender.send(UnitEvent::Done {
+                    job_id,
+                    index,
+                    ok: false,
+                    error: format!("cannot start the work: {}", e),
+                });
+                return;
+            }
+        };
+        let mut answer: Option<String> = None;
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(rest) = line.strip_prefix("PROGRESS ") {
+                    if let Some(v) = json_parse(rest) {
+                        let phase = jget_text(&v, "phase");
+                        let current = jget_text(&v, "current");
+                        let _ = sender.send(UnitEvent::Progress {
+                            job_id: job_id.clone(),
+                            index,
+                            bytes_done: jget_number(&v, "done"),
+                            bytes_total: jget_number(&v, "total"),
+                            phase: if phase.is_empty() {
+                                if kind == "copy" || kind == "move" {
+                                    "copy".into()
+                                } else {
+                                    "remove".into()
+                                }
+                            } else {
+                                phase
+                            },
+                            current: if current.is_empty() {
+                                path.clone()
+                            } else {
+                                current
+                            },
+                        });
+                    }
+                } else if line.trim_start().starts_with('{') {
+                    answer = Some(line);
+                }
+            }
+        }
+        let _ = child.wait();
+        let parsed = answer.as_deref().and_then(json_parse);
+        let ok = parsed.as_ref().map(|v| jget_true(v, "ok")).unwrap_or(false);
+        let error = if ok {
+            String::new()
+        } else {
+            parsed
+                .as_ref()
+                .and_then(|v| jget(v, "error"))
+                .and_then(|v| match v {
+                    J::Str(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "the work failed".into())
+        };
+        let _ = sender.send(UnitEvent::Done {
+            job_id,
+            index,
+            ok,
+            error,
+        });
+    });
+}
+
+/// The state that describes the jobs in hand: the first of them in the
+/// fields of the whole state (which older readers show), and every one
+/// of them in `active`, with the counts of the whole work added up.
+fn build_status(
+    root: &Path,
+    me: u32,
+    pending: &[RunningJob],
+    finished: &[FinishedJob],
+) -> JobStatus {
+    let mut active: Vec<ActiveJobStatus> = Vec::new();
+    for running in pending {
+        let mut bytes_done = 0u64;
+        let mut bytes_total = 0u64;
+        let mut phase = if running.job.kind == "copy" || running.job.kind == "move" {
+            "copy".to_string()
+        } else {
+            "remove".to_string()
+        };
+        let mut current = running.job.paths.first().cloned().unwrap_or_default();
+        // The file in hand is the one with the smallest number.
+        let mut indices: Vec<usize> = running.units.keys().copied().collect();
+        indices.sort_unstable();
+        for index in &indices {
+            if let Some(unit) = running.units.get(index) {
+                bytes_done += unit.bytes_done;
+                bytes_total += unit.bytes_total;
+            }
+        }
+        if let Some(first) = indices.first().and_then(|i| running.units.get(i)) {
+            phase = first.phase.clone();
+            current = first.current.clone();
+        }
+        active.push(ActiveJobStatus {
+            job_id: running.job.id.clone(),
+            kind: running.job.kind.clone(),
+            destination: running.job.destination.clone(),
+            path_count: running.job.paths.len(),
+            files_done: running.done,
+            files_total: running.job.paths.len(),
+            bytes_done,
+            bytes_total,
+            phase,
+            current,
+        });
+    }
+
+    // The work that waits: jobs not taken yet, and taken jobs whose
+    // first file has not begun (they wait behind the ones in hand).
+    let mut waiting: Vec<WaitingJob> = queued_jobs(root)
+        .iter()
+        .map(|job| WaitingJob {
+            id: job.id.clone(),
+            kind: job.kind.clone(),
+            count: job.paths.len(),
+        })
+        .collect();
+    for running in pending {
+        if running.done == 0 && running.units.is_empty() {
+            waiting.push(WaitingJob {
+                id: running.job.id.clone(),
+                kind: running.job.kind.clone(),
+                count: running.job.paths.len(),
+            });
+        }
+    }
+    waiting.sort_by(|a, b| a.id.cmp(&b.id));
+
+    let mut status = JobStatus::idle(me);
+    status.finished = finished.to_vec();
+    status.queue = waiting;
+    if let Some(first) = active.first() {
+        status.running = true;
+        status.job_id = first.job_id.clone();
+        status.kind = first.kind.clone();
+        status.destination = first.destination.clone();
+        status.path_count = active.iter().map(|job| job.path_count).sum();
+        status.files_done = active.iter().map(|job| job.files_done).sum();
+        status.files_total = active.iter().map(|job| job.files_total).sum();
+        status.bytes_done = active.iter().map(|job| job.bytes_done).sum();
+        status.bytes_total = active.iter().map(|job| job.bytes_total).sum();
+        status.phase = first.phase.clone();
+        status.current = first.current.clone();
+    }
+    status.active = active;
+    status
+}
+
+/// Work through the queue. Files on different drives are worked on at
+/// the same time (see `unit_can_run`); files on one drive go one after
+/// the other, as they did when there was only one stream of work.
 fn cmd_queue_runner() -> Result<String, String> {
     let root = jobs_root();
     let queue = jobs_queue(&root);
@@ -5620,144 +6109,166 @@ fn cmd_queue_runner() -> Result<String, String> {
 
     let exe = env::current_exe().map_err(|e| format!("the helper cannot find itself: {}", e))?;
     let mut finished: Vec<FinishedJob> = Vec::new();
+    let mut pending: Vec<RunningJob> = Vec::new();
+    let mut active: std::collections::HashMap<(String, usize), UnitWork> =
+        std::collections::HashMap::new();
+    let (sender, receiver) = mpsc::channel::<UnitEvent>();
 
     loop {
-        let mut jobs = queued_jobs(&root);
-        if jobs.is_empty() {
-            let mut status = JobStatus::idle(me);
-            status.finished = finished.clone();
-            write_job_status(&root, &status);
-            let _ = fs::remove_file(&lock_path);
-            return Ok("{\"ok\":true,\"done\":true}".into());
+        // Take the jobs that can begin. While nothing is running the
+        // oldest job begins; while work is going on, a job whose files
+        // touch only other drives begins beside it, behind it in the
+        // queue or not.
+        for job in queued_jobs(&root) {
+            let can_begin = active.is_empty()
+                || job
+                    .paths
+                    .iter()
+                    .any(|path| unit_can_run(&job.kind, &job.destination, path, &active));
+            if !can_begin {
+                continue;
+            }
+            let from = queue.join(&job.id);
+            let current = root.join(format!("current-{}", job.id));
+            if fs::rename(&from, &current).is_err() {
+                // Another runner took it between the reading and the taking.
+                continue;
+            }
+            let count = job.paths.len();
+            pending.push(RunningJob {
+                job,
+                done: 0,
+                failed: 0,
+                last_error: String::new(),
+                started: vec![false; count],
+                units: std::collections::HashMap::new(),
+            });
         }
-        let job = jobs.remove(0);
-        let waiting: Vec<WaitingJob> = jobs
-            .iter()
-            .map(|j| WaitingJob {
-                id: j.id.clone(),
-                kind: j.kind.clone(),
-                count: j.paths.len(),
-            })
-            .collect();
-        let from = queue.join(&job.id);
-        let current = root.join(format!("current-{}", job.id));
-        if fs::rename(&from, &current).is_err() {
-            // Another runner took it between the reading and the taking.
+        pending.sort_by(|a, b| a.job.id.cmp(&b.job.id));
+
+        // Begin the files that can run beside the ones already running,
+        // the oldest job and the oldest file first.
+        for running in pending.iter_mut() {
+            if active.len() >= MAX_PARALLEL_UNITS {
+                break;
+            }
+            for index in 0..running.job.paths.len() {
+                if active.len() >= MAX_PARALLEL_UNITS {
+                    break;
+                }
+                if running.started[index] {
+                    continue;
+                }
+                let path = running.job.paths[index].clone();
+                if !unit_can_run(&running.job.kind, &running.job.destination, &path, &active) {
+                    continue;
+                }
+                let devices = unit_devices(&running.job.kind, &running.job.destination, &path);
+                let target = unit_target(&running.job.kind, &running.job.destination, &path);
+                running.started[index] = true;
+                spawn_unit(
+                    &exe,
+                    &running.job.id.clone(),
+                    &running.job.kind.clone(),
+                    &running.job.destination.clone(),
+                    index,
+                    &path,
+                    &sender,
+                );
+                active.insert(
+                    (running.job.id.clone(), index),
+                    UnitWork {
+                        path,
+                        target,
+                        devices,
+                    },
+                );
+            }
+        }
+
+        write_job_status(&root, &build_status(&root, me, &pending, &finished));
+
+        if pending.is_empty() && active.is_empty() {
+            if queued_jobs(&root).is_empty() {
+                let mut status = JobStatus::idle(me);
+                status.finished = finished.clone();
+                write_job_status(&root, &status);
+                let _ = fs::remove_file(&lock_path);
+                return Ok("{\"ok\":true,\"done\":true}".into());
+            }
+            // A job arrived between the taking and this look; the loop
+            // takes it now.
             continue;
         }
 
-        let mut status = JobStatus {
-            pid: me,
-            running: true,
-            job_id: job.id.clone(),
-            kind: job.kind.clone(),
-            destination: job.destination.clone(),
-            path_count: job.paths.len(),
-            files_done: 0,
-            files_total: job.paths.len(),
-            bytes_done: 0,
-            bytes_total: 0,
-            phase: if job.kind == "copy" || job.kind == "move" {
-                "copy".into()
-            } else {
-                "remove".into()
-            },
-            current: String::new(),
-            queue: waiting,
-            finished: finished.clone(),
-        };
-        write_job_status(&root, &status);
-
-        let mut failed = 0usize;
-        let mut last_error = String::new();
-        for (index, path) in job.paths.iter().enumerate() {
-            status.files_done = index;
-            status.files_total = job.paths.len();
-            status.bytes_done = 0;
-            status.bytes_total = 0;
-            status.phase = if job.kind == "copy" || job.kind == "move" {
-                "copy".into()
-            } else {
-                "remove".into()
-            };
-            status.current = path.clone();
-            write_job_status(&root, &status);
-
-            let mut command = Command::new(&exe);
-            command.arg(&job.kind).arg(path);
-            if job.kind == "copy" || job.kind == "move" {
-                command.arg(&job.destination).arg("--overwrite");
-            }
-            command
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-            let mut child = match command.spawn() {
-                Ok(child) => child,
-                Err(e) => {
-                    failed += 1;
-                    last_error = format!("cannot start the work: {}", e);
-                    status.files_done = index + 1;
-                    write_job_status(&root, &status);
-                    continue;
+        match receiver.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(UnitEvent::Progress {
+                job_id,
+                index,
+                bytes_done,
+                bytes_total,
+                phase,
+                current,
+            }) => {
+                if let Some(running) = pending.iter_mut().find(|job| job.job.id == job_id) {
+                    running.units.insert(
+                        index,
+                        UnitProgress {
+                            bytes_done,
+                            bytes_total,
+                            phase,
+                            current,
+                        },
+                    );
                 }
-            };
-            let mut answer: Option<String> = None;
-            if let Some(stdout) = child.stdout.take() {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    if let Some(rest) = line.strip_prefix("PROGRESS ") {
-                        if let Some(v) = json_parse(rest) {
-                            status.bytes_done = jget_number(&v, "done");
-                            status.bytes_total = jget_number(&v, "total");
-                            let phase = jget_text(&v, "phase");
-                            if !phase.is_empty() {
-                                status.phase = phase;
-                            }
-                            let current = jget_text(&v, "current");
-                            if !current.is_empty() {
-                                status.current = current;
-                            }
-                            write_job_status(&root, &status);
+            }
+            Ok(UnitEvent::Done {
+                job_id,
+                index,
+                ok,
+                error,
+            }) => {
+                active.remove(&(job_id.clone(), index));
+                if let Some(running) = pending.iter_mut().find(|job| job.job.id == job_id) {
+                    running.units.remove(&index);
+                    running.done += 1;
+                    if !ok {
+                        running.failed += 1;
+                        if !error.is_empty() {
+                            running.last_error = error;
                         }
-                    } else if line.trim_start().starts_with('{') {
-                        answer = Some(line);
                     }
                 }
             }
-            let _ = child.wait();
-            status.files_done = index + 1;
+            Err(_) => {}
+        }
 
-            let parsed = answer.as_deref().and_then(json_parse);
-            let ok = parsed.as_ref().map(|v| jget_true(v, "ok")).unwrap_or(false);
-            if !ok {
-                failed += 1;
-                last_error = parsed
-                    .as_ref()
-                    .and_then(|v| jget(v, "error"))
-                    .and_then(|v| match v {
-                        J::Str(s) => Some(s.clone()),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| "the work failed".into());
+        // A job whose files are all done leaves the work in hand and goes
+        // into the history the window reads.
+        let mut remaining: Vec<RunningJob> = Vec::new();
+        for running in pending {
+            let has_active = active.keys().any(|(job_id, _)| job_id == &running.job.id);
+            if running.done >= running.job.paths.len() && !has_active {
+                finished.push(FinishedJob {
+                    id: running.job.id.clone(),
+                    kind: running.job.kind.clone(),
+                    paths: running.job.paths.clone(),
+                    destination: running.job.destination.clone(),
+                    failed: running.failed,
+                    error: running.last_error.clone(),
+                });
+                if finished.len() > 20 {
+                    finished.remove(0);
+                }
+                let _ = fs::remove_dir_all(root.join(format!("current-{}", running.job.id)));
+            } else {
+                remaining.push(running);
             }
-            write_job_status(&root, &status);
         }
-
-        finished.push(FinishedJob {
-            id: job.id.clone(),
-            kind: job.kind.clone(),
-            paths: job.paths.clone(),
-            destination: job.destination.clone(),
-            failed,
-            error: last_error,
-        });
-        if finished.len() > 20 {
-            finished.remove(0);
-        }
-        let _ = fs::remove_dir_all(&current);
+        pending = remaining;
     }
 }
+
 
 // --------------------------------------------------------------------- main
 
@@ -5890,6 +6401,13 @@ fn main() {
                     &rest[1],
                     rest.get(2).map(|s| s == "--overwrite").unwrap_or(false),
                 )
+            }
+        }
+        "lang-save" => {
+            if rest.is_empty() {
+                Err("lang-save requires the file of the language".into())
+            } else {
+                cmd_lang_save(&rest[0], &json_object_from_stdin())
             }
         }
         "queue-add" => {
@@ -6927,5 +7445,55 @@ mod tests {
         assert!(json.contains("\"folders\":0"), "{}", json);
         assert!(json.contains("\"size\":0"), "{}", json);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn devices_of_different_drives_do_not_conflict() {
+        assert!(devices_conflict(&[1, 2], &[2, 3]));
+        assert!(devices_conflict(&[1], &[1]));
+        assert!(!devices_conflict(&[1, 2], &[3, 4]));
+        assert!(!devices_conflict(&[], &[1]));
+    }
+
+    #[test]
+    fn overlapping_places_are_recognised_by_their_parts() {
+        assert!(paths_overlap("/a/b/c.txt", "/a/b"));
+        assert!(paths_overlap("/a/b", "/a/b"));
+        assert!(!paths_overlap("/a/bc", "/a/b"));
+        assert!(!paths_overlap("/a/b", "/a/c"));
+    }
+
+    #[test]
+    fn the_key_of_a_translation_line_is_read() {
+        assert_eq!(
+            translation_key("        \"progress.queue\": \"{0} waiting\","),
+            Some("progress.queue".to_string())
+        );
+        assert_eq!(translation_key("    }"), None);
+        assert_eq!(translation_key("QtObject {"), None);
+    }
+
+    #[test]
+    fn a_saved_language_keeps_its_lines_and_gains_the_missing_ones() {
+        let dir = env::temp_dir().join(format!("batik-lang-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("xx.qml");
+        fs::write(
+            &file,
+            "import QtQuick\n\nQtObject {\n    readonly property var translations: {\n        \"a.one\": \"One\",\n        \"a.two\": \"Two\"\n    }\n}\n",
+        )
+        .unwrap();
+        let values = vec![
+            ("a.two".to_string(), "Zwei".to_string()),
+            ("a.three".to_string(), "Drei".to_string()),
+        ];
+        let json = cmd_lang_save(&file.to_string_lossy(), &values).unwrap();
+        assert!(json.contains("\"saved\":2"), "{}", json);
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"a.one\": \"One\","), "{}", text);
+        assert!(text.contains("\"a.two\": \"Zwei\","), "{}", text);
+        assert!(text.contains("\"a.three\": \"Drei\""), "{}", text);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

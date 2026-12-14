@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import "../lib"
 
 // Slide-in settings panel.
@@ -25,7 +26,7 @@ Rectangle {
 
     // The sections of the settings. The arrows at the top walk from one
     // section to the next, only the section that is chosen is shown.
-    readonly property int sectionCount: 10
+    readonly property int sectionCount: 11
     property int sectionIndex: 0
     readonly property string sectionLabel: sectionName(sectionIndex)
 
@@ -40,7 +41,8 @@ Rectangle {
             I18n.t("settings.sectionFiles"),
             I18n.t("settings.sectionPeriods"),
             I18n.t("settings.sectionToolbar"),
-            I18n.t("settings.about")
+            I18n.t("settings.about"),
+            I18n.t("settings.sectionLanguage")
         ];
         if (index < 0 || index >= names.length)
             return names[0];
@@ -55,6 +57,74 @@ Rectangle {
     function previousSection() {
         sectionIndex = (sectionIndex + sectionCount - 1) % sectionCount;
         scroll.contentY = 0;
+    }
+
+    // The strings of the picked language, to be edited in the language
+    // section: the keys of the English file in their order, the texts of
+    // the language (the English text where a language has none) and the
+    // English texts, which stand in the hint of an empty field.
+    property var editKeys: []
+    property var editValues: ({})
+    property var editReference: ({})
+    property string editFilter: ""
+
+    function loadEditStrings() {
+        var code = Config.language;
+        var mine = I18n.stringsOf(code);
+        var english = code === "en" ? mine : I18n.stringsOf("en");
+        var keys = Object.keys(english);
+        var seen = {};
+        for (var i = 0; i < keys.length; i++)
+            seen[keys[i]] = true;
+        var own = Object.keys(mine);
+        for (var j = 0; j < own.length; j++) {
+            if (!seen[own[j]]) {
+                seen[own[j]] = true;
+                keys.push(own[j]);
+            }
+        }
+        var values = {};
+        for (var k = 0; k < keys.length; k++)
+            values[keys[k]] = mine[keys[k]] !== undefined ? mine[keys[k]] : "";
+        editReference = english;
+        editKeys = keys;
+        editValues = values;
+    }
+
+    // The keys that pass the filter, by their name or their English text.
+    function filteredKeys() {
+        var out = [];
+        var needle = editFilter.toLowerCase();
+        for (var i = 0; i < editKeys.length; i++) {
+            var key = editKeys[i];
+            if (!needle || key.toLowerCase().indexOf(needle) >= 0
+                    || String(editReference[key] ? editReference[key] : "")
+                        .toLowerCase().indexOf(needle) >= 0)
+                out.push(key);
+        }
+        return out;
+    }
+
+    // Every string is written to the file of the language. The texts
+    // that are shown follow at once when the language is the one in use.
+    function saveEditStrings() {
+        var path = Quickshell.shellPath("lib/lang/" + Config.language + ".qml");
+        Helper.exec(["lang-save", path], function (res) {
+            if (!res || !res.ok) {
+                Fs.error(res && res.error ? res.error : I18n.t("op.cannotCheck"));
+                return;
+            }
+            Fs.notice(I18n.t("settings.stringsSaved", panel.editKeys.length));
+            I18n.reloadTranslations();
+            panel.loadEditStrings();
+        }, true, JSON.stringify(panel.editValues));
+    }
+
+    Component.onCompleted: loadEditStrings()
+
+    Connections {
+        target: Config
+        function onLanguageChanged() { panel.loadEditStrings() }
     }
 
     // The panel slides in from the right (LTR) or left (RTL). It is anchored
@@ -225,29 +295,7 @@ Rectangle {
                 visible: panel.sectionIndex === 0
                 LayoutMirroring.enabled: I18n.rtl
 
-                // ------------------------------------------------------- language
-                Text {
-                    width: body.width
-                    text: I18n.t("settings.language")
-                    color: Theme.textFaint
-                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                    font.letterSpacing: 0.8
-                    leftPadding: I18n.rtl ? 0 : 4
-                    rightPadding: I18n.rtl ? 4 : 0
-                    bottomPadding: 2
-                    horizontalAlignment: I18n.alignment
-                }
-
-                AppSelect {
-                    id: languageSelect
-                    width: 200
-                    height: 30
-                    model: I18n.languages.map(function (entry) {
-                        return { "value": entry.code, "label": entry.name };
-                    })
-                    currentValue: Config.language
-                    onActivated: (v) => Config.language = v
-                }
+                // The language has its own section, at the end.
 
                 // ------------------------------------------------ date and time formats
                 Text {
@@ -1655,6 +1703,96 @@ Rectangle {
                     }
                 }
 
+            }
+
+            // The section "language": the language of the interface and
+            // every string of it, to be read and changed.
+            Column {
+                id: sectionlanguage
+                width: body.width
+                spacing: Math.max(Theme.spacing, 10)
+                visible: panel.sectionIndex === 10
+                LayoutMirroring.enabled: I18n.rtl
+
+                Text {
+                    width: body.width
+                    text: I18n.t("settings.language")
+                    color: Theme.textFaint
+                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                    font.letterSpacing: 0.8
+                    leftPadding: I18n.rtl ? 0 : 4
+                    rightPadding: I18n.rtl ? 4 : 0
+                    bottomPadding: 2
+                    horizontalAlignment: I18n.alignment
+                }
+
+                AppSelect {
+                    id: languageSelect
+                    width: 200
+                    height: 30
+                    model: I18n.languages.map(function (entry) {
+                        return { "value": entry.code, "label": entry.name };
+                    })
+                    currentValue: Config.language
+                    onActivated: (v) => Config.language = v
+                }
+
+                Text {
+                    width: body.width
+                    text: I18n.t("settings.languageStringsHint")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                    wrapMode: Text.Wrap
+                }
+
+                AppInput {
+                    id: stringFilter
+                    width: body.width
+                    placeholder: I18n.t("settings.filterStrings")
+                    showClear: true
+                    onEdited: (v) => panel.editFilter = v
+                }
+
+                AppButton {
+                    caption: I18n.t("settings.saveStrings")
+                    icon: "save"
+                    onClicked: panel.saveEditStrings()
+                }
+
+                Repeater {
+                    model: panel.filteredKeys()
+
+                    delegate: Column {
+                        width: body.width
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: modelData
+                            color: Theme.textFaint
+                            font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                            horizontalAlignment: I18n.alignment
+                            elide: Text.ElideRight
+                        }
+
+                        AppInput {
+                            width: parent.width
+                            showClear: false
+                            text: panel.editValues[modelData] !== undefined
+                                ? panel.editValues[modelData] : ""
+                            placeholder: panel.editReference[modelData]
+                                ? panel.editReference[modelData] : ""
+                            onEdited: (v) => panel.editValues[modelData] = v
+                        }
+                    }
+                }
+
+                AppButton {
+                    caption: I18n.t("settings.saveStrings")
+                    icon: "save"
+                    onClicked: panel.saveEditStrings()
+                }
             }
 
             Item {

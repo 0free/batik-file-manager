@@ -420,16 +420,33 @@ QtObject {
             _idlePolls = 0;
             backgroundActive = true;
             var kind = String(status.kind || "");
-            backgroundOperation = kind === "move" ? I18n.t("progress.moving")
-                : kind === "copy" ? I18n.t("progress.copying")
-                : kind === "trash" ? I18n.t("progress.trashing")
-                : I18n.t("progress.deleting");
+            // Several jobs can run at the same time when they work on
+            // different drives. Their counts come added up from the
+            // helper; the words name the work in hand, or say plainly
+            // that several run at once.
+            var act = status.active || [];
+            var kindsDiffer = false;
+            for (var a = 1; a < act.length; a++) {
+                if (String(act[a].kind || "") !== kind)
+                    kindsDiffer = true;
+            }
+            if (act.length > 1 || kindsDiffer) {
+                backgroundOperation = I18n.t("progress.parallel");
+            } else {
+                backgroundOperation = kind === "move" ? I18n.t("progress.moving")
+                    : kind === "copy" ? I18n.t("progress.copying")
+                    : kind === "trash" ? I18n.t("progress.trashing")
+                    : I18n.t("progress.deleting");
+            }
             var filesDone = Number(status.filesDone) || 0;
             backgroundCurrent = filesDone;
             backgroundTotal = Number(status.filesTotal) || 0;
             // A new file begins with its own count of bytes, and a move
             // starts a second phase on the same file.
-            var key = String(status.jobId || "") + ":" + filesDone;
+            var key = act.length > 0
+                ? act.map(function (job) { return String(job.jobId || ""); }).join("|")
+                    + ":" + filesDone
+                : String(status.jobId || "") + ":" + filesDone;
             if (key !== _backgroundKey) {
                 _backgroundKey = key;
                 backgroundPhase = "";

@@ -118,6 +118,26 @@ Item {
         obj.destroy();
     }
 
+    // The strings of a language, for the editor of the settings. The
+    // file is read on the spot; a language that cannot be read gives
+    // no strings.
+    function stringsOf(code) {
+        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml"));
+        if (component.status !== Component.Ready) {
+            component.destroy();
+            return ({});
+        }
+        var obj = component.createObject(i18n);
+        if (!obj) {
+            component.destroy();
+            return ({});
+        }
+        var result = obj.translations;
+        obj.destroy();
+        component.destroy();
+        return result;
+    }
+
     property var translations: ({})
 
     property var fallbackTranslations: ({})
