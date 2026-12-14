@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "Scrittura nella destinazione",
         "progress.phaseRemove": "Rimozione dei dati",
         "progress.phaseExtract": "Estrazione nella destinazione",
+        "progress.phaseCompress": "Compressione nell'archivio",
         "progress.sourceDir": "Cartella di origine",
         "progress.destDir": "Cartella di destinazione",
         "progress.item": "Elemento",

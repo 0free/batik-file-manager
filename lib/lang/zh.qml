@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "正在写入目标位置",
         "progress.phaseRemove": "正在删除数据",
         "progress.phaseExtract": "正在解压到目标位置",
+        "progress.phaseCompress": "正在打包进压缩包",
         "progress.sourceDir": "源文件夹",
         "progress.destDir": "目标文件夹",
         "progress.item": "项目",

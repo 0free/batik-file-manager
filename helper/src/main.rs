@@ -1266,10 +1266,23 @@ fn emit_extract_progress(
     files_total: usize,
     current: &str,
 ) {
+    emit_progress("extract", done, total, files_done, files_total, current);
+}
+
+/// One progress line for the window, whatever the work is called.
+fn emit_progress(
+    phase: &str,
+    done: u64,
+    total: u64,
+    files_done: usize,
+    files_total: usize,
+    current: &str,
+) {
     println!(
-        "PROGRESS {{\"done\":{},\"total\":{},\"phase\":\"extract\",\"current\":{},\"files_done\":{},\"files_total\":{}}}",
+        "PROGRESS {{\"done\":{},\"total\":{},\"phase\":{},\"current\":{},\"files_done\":{},\"files_total\":{}}}",
         done,
         total,
+        jstr(phase),
         jstr(current),
         files_done,
         files_total
@@ -1318,6 +1331,25 @@ fn run_extract_tool(
     files_total: usize,
     kind: &str,
     what: &str,
+) -> Result<ToolRun, String> {
+    run_tool_polling(command, what, "extract", total_bytes, files_total, &|text| {
+        let name = current_extract_name(text, kind);
+        let (done, files_done) = written_so_far(dest_dir);
+        (done, files_done, shown_name(&name.unwrap_or_default(), dest_dir))
+    })
+}
+
+/// Runs a tool while its output is watched, telling the window how far
+/// the work has come. `report` reads the words gathered so far and says
+/// the bytes done, the files done and the name in hand.
+#[allow(clippy::too_many_arguments)]
+fn run_tool_polling(
+    command: &mut Command,
+    what: &str,
+    phase: &str,
+    total_bytes: u64,
+    files_total: usize,
+    report: &dyn Fn(&str) -> (u64, usize, String),
 ) -> Result<ToolRun, String> {
     command
         .stdin(Stdio::null())
@@ -1389,13 +1421,11 @@ fn run_extract_tool(
         std::thread::sleep(std::time::Duration::from_millis(80));
         if last_emit.elapsed() >= std::time::Duration::from_millis(250) {
             last_emit = std::time::Instant::now();
-            let name = {
+            let (done, files_done, name) = {
                 let text = out.lock().unwrap();
-                current_extract_name(&String::from_utf8_lossy(&text), kind)
+                report(&String::from_utf8_lossy(&text))
             };
-            let (done, files_done) = written_so_far(dest_dir);
-            let name = shown_name(&name.unwrap_or_default(), dest_dir);
-            emit_extract_progress(done, total_bytes, files_done, files_total, &name);
+            emit_progress(phase, done, total_bytes, files_done, files_total, &name);
         }
     }
     let status = child
@@ -1409,15 +1439,179 @@ fn run_extract_tool(
     }
     let stdout = out.lock().unwrap().clone();
     let stderr = err.lock().unwrap().clone();
-    let name = current_extract_name(&String::from_utf8_lossy(&stdout), kind);
-    let (done, files_done) = written_so_far(dest_dir);
-    let name = shown_name(&name.unwrap_or_default(), dest_dir);
-    emit_extract_progress(done, total_bytes, files_done, files_total, &name);
+    let (done, files_done, name) = report(&String::from_utf8_lossy(&stdout));
+    emit_progress(phase, done, total_bytes, files_done, files_total, &name);
     Ok(ToolRun {
         status,
         stdout,
         stderr,
     })
+}
+
+/// One thing that goes into an archive: its name in the archive, the
+/// bytes it holds and whether it is a folder.
+#[derive(Clone)]
+struct PackEntry {
+    name: String,
+    size: u64,
+    dir: bool,
+}
+
+/// Every file and folder of a thing that is packed, under the name it
+/// will have in the archive.
+fn collect_pack_entries(path: &Path, member: &str, out: &mut Vec<PackEntry>) {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return,
+    };
+    let kind = meta.file_type();
+    if kind.is_dir() {
+        out.push(PackEntry {
+            name: format!("{}/", member),
+            size: 0,
+            dir: true,
+        });
+        if let Ok(read) = fs::read_dir(path) {
+            let mut children: Vec<PathBuf> =
+                read.flatten().map(|entry| entry.path()).collect();
+            children.sort();
+            for child in children {
+                let name = child
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                if !name.is_empty() {
+                    collect_pack_entries(&child, &format!("{}/{}", member, name), out);
+                }
+            }
+        }
+    } else if kind.is_file() {
+        out.push(PackEntry {
+            name: member.to_string(),
+            size: meta.len(),
+            dir: false,
+        });
+    } else {
+        // A link or something else is stored as it is, with no bytes.
+        out.push(PackEntry {
+            name: member.to_string(),
+            size: 0,
+            dir: false,
+        });
+    }
+}
+
+/// What a packing tool said, read as the work in hand for one run: the
+/// bytes this run has proved, its files, and the name now being packed.
+/// The naming of the entries is the archive's own, so the words of the
+/// tool can be matched against them.
+fn compress_report(
+    text: &str,
+    entries: &[PackEntry],
+    group_total: u64,
+    base_done: u64,
+    base_files: usize,
+) -> (u64, usize, String) {
+    // The 7z percent lines overwrite and erase themselves with
+    // backspaces, so each piece between backspaces is read as it was
+    // written. The other tools put one name per line.
+    let mut seen = vec![false; entries.len()];
+    let mut current = String::new();
+    let mut percent: u64 = 0;
+    for raw_line in text.split('\n') {
+        for piece in raw_line.split('\u{8}') {
+            let line = piece.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let mut candidate: Option<String> = None;
+            // The 7z form: "39% 1 + sub/big.bin".
+            if let Some(pos) = line.rfind("+ ") {
+                let before = &line[..pos];
+                if let Some(ppos) = before.rfind('%') {
+                    let digits: String = before[..ppos]
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                        .chars()
+                        .rev()
+                        .collect();
+                    if let Ok(p) = digits.parse::<u64>() {
+                        percent = percent.max(p);
+                    }
+                    candidate = Some(line[pos + 2..].trim().to_string());
+                }
+            }
+            if candidate.is_none() {
+                if let Some(rest) = line.strip_prefix("adding: ") {
+                    candidate = Some(rest.split(" (").next().unwrap_or(rest).trim().to_string());
+                } else if let Some(rest) = line.strip_prefix("Adding ") {
+                    candidate = Some(rest.trim().trim_end_matches(" OK").to_string());
+                } else {
+                    candidate = Some(line.to_string());
+                }
+            }
+            let cand = candidate.unwrap();
+            for (index, entry) in entries.iter().enumerate() {
+                if entry.name == cand
+                    || entry.name == format!("{}/", cand)
+                    || cand == entry.name.trim_end_matches('/')
+                {
+                    seen[index] = true;
+                    current = entry.name.trim_end_matches('/').to_string();
+                }
+            }
+        }
+    }
+    let mut done = base_done;
+    let mut files = base_files;
+    for (index, entry) in entries.iter().enumerate() {
+        if seen[index] {
+            done += entry.size;
+            if !entry.dir {
+                files += 1;
+            }
+        }
+    }
+    if percent > 0 && group_total > 0 {
+        let by_percent = base_done + group_total * percent / 100;
+        if by_percent > done {
+            done = by_percent;
+        }
+    }
+    (done, files, current)
+}
+
+/// Packs with one tool run, telling the window how far it has come.
+fn run_pack_tool(
+    command: &mut Command,
+    entries: &[PackEntry],
+    base_done: u64,
+    base_files: usize,
+    total: u64,
+    files_total: usize,
+    what: &str,
+) -> Result<(), String> {
+    let group_total: u64 = entries.iter().map(|entry| entry.size).sum();
+    let run = run_tool_polling(command, what, "compress", total, files_total, &|text| {
+        compress_report(text, entries, group_total, base_done, base_files)
+    })?;
+    if !run.status.success() {
+        return Err(tool_error_message(&run.stdout, &run.stderr, what));
+    }
+    Ok(())
+}
+
+/// The entries of the things packed in one run of a tool.
+fn pack_entries_of(by_base: &[(String, Vec<PackEntry>)], names: &[String]) -> Vec<PackEntry> {
+    let mut out = Vec::new();
+    for (base, entries) in by_base {
+        if names.iter().any(|name| name == base) {
+            out.extend(entries.iter().cloned());
+        }
+    }
+    out
 }
 
 /// The bytes of every file inside an entry, links counted as nothing: a
@@ -2517,13 +2711,33 @@ fn cmd_compress_with_password(
     if format == "zip" && !tool_exists("zip") && !tool_exists("7z") {
         return Err("neither zip nor 7z is installed, the archive cannot be made".into());
     }
+    // The work is counted before it begins, so that the window can say
+    // how far the packing has come, as it does for a copy.
+    let mut by_base: Vec<(String, Vec<PackEntry>)> = Vec::new();
+    for (full, _, base) in &sources {
+        let mut entries = Vec::new();
+        collect_pack_entries(full, base, &mut entries);
+        by_base.push((base.clone(), entries));
+    }
+    let pack_total: u64 = by_base
+        .iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .map(|entry| entry.size)
+        .sum();
+    let pack_files: usize = by_base
+        .iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .filter(|entry| !entry.dir)
+        .count();
+    let first_name = sources.first().map(|(_, _, base)| base.clone()).unwrap_or_default();
+    emit_progress("compress", 0, pack_total, 0, pack_files, &first_name);
     match format {
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
             let flag = match format {
-                "tar" => "-cf",
-                "tar.gz" => "-czf",
-                "tar.bz2" => "-cjf",
-                _ => "-cJf",
+                "tar" => "-cvf",
+                "tar.gz" => "-czvf",
+                "tar.bz2" => "-cjvf",
+                _ => "-cJvf",
             };
             // Every file is packed from the folder that holds it, so that
             // the archive holds the name of the file and not the whole path
@@ -2534,12 +2748,26 @@ fn cmd_compress_with_password(
                 args.push(dir.to_string_lossy().to_string());
                 args.push(member_name(base));
             }
-            run_tool(Command::new("tar").args(&args), "tar")?;
+            let entries = pack_entries_of(&by_base, &sources.iter().map(|(_, _, b)| b.clone()).collect::<Vec<_>>());
+            run_pack_tool(
+                &mut Command::new("tar").args(&args),
+                &entries,
+                0,
+                0,
+                pack_total,
+                pack_files,
+                "tar",
+            )?;
         }
         "zip" => {
             let groups = group_by_parent(&sources);
+            let mut base_done = 0u64;
+            let mut base_files = 0usize;
             if tool_exists("zip") {
                 for (dir, names) in groups {
+                    let entries = pack_entries_of(&by_base, &names);
+                    let group_total: u64 = entries.iter().map(|e| e.size).sum();
+                    let group_files = entries.iter().filter(|e| !e.dir).count();
                     let mut command = Command::new("zip");
                     command.arg("-r");
                     if let Some(password) = password {
@@ -2553,17 +2781,22 @@ fn cmd_compress_with_password(
                         command.arg("-x").arg(relative);
                     }
                     command.current_dir(&dir);
-                    run_tool(&mut command, "zip")?;
+                    run_pack_tool(&mut command, &entries, base_done, base_files, pack_total, pack_files, "zip")?;
+                    base_done += group_total;
+                    base_files += group_files;
                 }
             } else if tool_exists("7z") {
                 // The tool that makes the archives of zip is not installed,
                 // the other tool of the system can make them too.
                 for (dir, names) in groups {
+                    let entries = pack_entries_of(&by_base, &names);
+                    let group_total: u64 = entries.iter().map(|e| e.size).sum();
+                    let group_files = entries.iter().filter(|e| !e.dir).count();
                     let mut command = Command::new("7z");
                     // Links are stored as links. Following them would walk
                     // into the same folder again and find the socket under
                     // another name, past the name that was left out.
-                    command.arg("a").arg("-tzip").arg("-snl");
+                    command.arg("a").arg("-tzip").arg("-snl").arg("-bsp1");
                     if let Some(password) = password {
                         command.arg(format!("-p{}", password));
                     }
@@ -2575,7 +2808,9 @@ fn cmd_compress_with_password(
                         command.arg(format!("-x!{}", relative));
                     }
                     command.current_dir(&dir);
-                    run_tool(&mut command, "7z")?;
+                    run_pack_tool(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z")?;
+                    base_done += group_total;
+                    base_files += group_files;
                 }
             } else {
                 return Err(
@@ -2584,9 +2819,14 @@ fn cmd_compress_with_password(
             }
         }
         "7z" => {
+            let mut base_done = 0u64;
+            let mut base_files = 0usize;
             for (dir, names) in group_by_parent(&sources) {
+                let entries = pack_entries_of(&by_base, &names);
+                let group_total: u64 = entries.iter().map(|e| e.size).sum();
+                let group_files = entries.iter().filter(|e| !e.dir).count();
                 let mut command = Command::new("7z");
-                command.arg("a").arg("-t7z").arg("-snl");
+                command.arg("a").arg("-t7z").arg("-snl").arg("-bsp1");
                 if let Some(password) = password {
                     command.arg(format!("-p{}", password));
                 }
@@ -2598,7 +2838,9 @@ fn cmd_compress_with_password(
                     command.arg(format!("-x!{}", relative));
                 }
                 command.current_dir(&dir);
-                run_tool(&mut command, "7z")?;
+                run_pack_tool(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z")?;
+                base_done += group_total;
+                base_files += group_files;
             }
         }
         "rar" => {
@@ -2628,6 +2870,9 @@ fn cmd_compress_with_password(
         let _ = fs::remove_file(&work_path);
         format!("{}: {}", out_path.display(), e)
     })?;
+    // The tools do not name every last file they packed; the finished
+    // archive itself is the whole of the work.
+    emit_progress("compress", pack_total, pack_total, pack_files, pack_files, &first_name);
     Ok(format!(
         "{{\"ok\":true,\"archive\":{},\"files\":{}}}",
         jstr(&out_path.to_string_lossy()),

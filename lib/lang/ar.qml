@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "الكتابة إلى الوجهة",
         "progress.phaseRemove": "إزالة البيانات",
         "progress.phaseExtract": "جارٍ فك الضغط إلى الوجهة",
+        "progress.phaseCompress": "جارٍ الحزم في الأرشيف",
         "progress.sourceDir": "مجلد المصدر",
         "progress.destDir": "مجلد الوجهة",
         "progress.item": "العنصر",

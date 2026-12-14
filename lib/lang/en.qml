@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "Writing to the destination",
         "progress.phaseRemove": "Removing data",
         "progress.phaseExtract": "Unpacking into the destination",
+        "progress.phaseCompress": "Packing into the archive",
         "progress.sourceDir": "Source folder",
         "progress.destDir": "Destination folder",
         "progress.item": "Item",

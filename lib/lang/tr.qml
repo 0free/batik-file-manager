@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "Hedefe yazılıyor",
         "progress.phaseRemove": "Veriler kaldırılıyor",
         "progress.phaseExtract": "Hedefe çıkarılıyor",
+        "progress.phaseCompress": "Arşive paketleniyor",
         "progress.sourceDir": "Kaynak klasör",
         "progress.destDir": "Hedef klasör",
         "progress.item": "Öğe",

@@ -476,6 +476,7 @@ QtObject {
         "progress.phaseCopy": "Запись в место назначения",
         "progress.phaseRemove": "Удаление данных",
         "progress.phaseExtract": "Распаковка в место назначения",
+        "progress.phaseCompress": "Упаковка в архив",
         "progress.sourceDir": "Исходная папка",
         "progress.destDir": "Папка назначения",
         "progress.item": "Элемент",

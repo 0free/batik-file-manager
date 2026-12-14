@@ -318,6 +318,7 @@ Item {
                     Layout.fillWidth: true
                     visible: bar.opPhase.length > 0
                     text: bar.opPhase === "copy" ? I18n.t("progress.phaseCopy")
+                        : bar.opPhase === "compress" ? I18n.t("progress.phaseCompress")
                         : bar.opPhase === "extract" ? I18n.t("progress.phaseExtract")
                         : I18n.t("progress.phaseRemove")
                     color: Theme.textDim
