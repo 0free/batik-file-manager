@@ -129,7 +129,12 @@ Rectangle {
                 Fs.error(res && res.error ? res.error : I18n.t("op.cannotCheck"));
                 return;
             }
-            Fs.notice(I18n.t("settings.stringsSaved", panel.editKeys.length));
+            var saved = typeof res.saved === "number" ? res.saved : panel.editKeys.length;
+            if (saved === 0) {
+                Fs.error(I18n.t("op.cannotCheck"));
+                return;
+            }
+            Fs.notice(I18n.t("settings.stringsSaved", saved));
             I18n.reloadTranslations();
             panel.loadEditStrings();
         }, true, JSON.stringify(panel.editValues));

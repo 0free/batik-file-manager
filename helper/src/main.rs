@@ -5232,7 +5232,12 @@ fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, Stri
     let text = fs::read_to_string(place).map_err(|e| format!("{}: {}", path, e))?;
     let mut wanted: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
     for (key, value) in values {
-        wanted.insert(key, value);
+        // An empty text is the English showing through, not a string to
+        // write: it must not empty a line that is there, nor add an empty
+        // entry for a key the file does not have.
+        if !value.is_empty() {
+            wanted.insert(key, value);
+        }
     }
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut lines: Vec<String> = Vec::new();
@@ -5259,7 +5264,7 @@ fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, Stri
     // last entry of the list has no comma after it; it gains one.
     let missing: Vec<&(String, String)> = values
         .iter()
-        .filter(|(key, _)| !seen.contains(key.as_str()))
+        .filter(|(key, value)| !value.is_empty() && !seen.contains(key.as_str()))
         .collect();
     if !missing.is_empty() {
         let close = lines

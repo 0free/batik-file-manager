@@ -88,9 +88,12 @@ Item {
 
     // The file of a language is read. The component is ready right away for
     // a file of the disk, but if it is not, the texts are taken as soon as
-    // it has been loaded.
+    // it has been loaded. The address carries a changing tail: Qt keeps a
+    // component that was read from an address, and without it the strings
+    // of a file that the editor has just written would stay the old ones.
     function loadFile(code, primary) {
-        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml"));
+        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml")
+            + "?reads=" + Date.now());
         if (component.status === Component.Ready) {
             applyFile(component, primary);
             component.destroy();
@@ -120,9 +123,11 @@ Item {
 
     // The strings of a language, for the editor of the settings. The
     // file is read on the spot; a language that cannot be read gives
-    // no strings.
+    // no strings. As in loadFile, the address carries a changing tail,
+    // so that a file the editor has just written is read again.
     function stringsOf(code) {
-        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml"));
+        var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml")
+            + "?reads=" + Date.now());
         if (component.status !== Component.Ready) {
             component.destroy();
             return ({});
