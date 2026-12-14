@@ -1467,10 +1467,7 @@ Item {
         Fs.progressActive = true;
         var password = canEncrypt() ? compressPassword : "";
         Helper.execLong(["compress", compressFormat, targetPath].concat(sources), function (res) {
-            // A background transfer may still be going on and keeps the
-            // picture until the queue is looked at again.
-            if (!Fs._backgroundProgress)
-                Fs.progressActive = false;
+            Fs.progressActive = false;
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));
                 Fs.refresh();

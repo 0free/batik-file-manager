@@ -1151,7 +1151,7 @@ FloatingWindow {
 
     // The picture of a work floats over the files, so that it takes no room
     // from them. The words of the work come when the mouse rests on it.
-    TransferBar {
+    Row {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: Theme.spacing
@@ -1159,6 +1159,21 @@ FloatingWindow {
             + (Config.toolbarPosition === "aboveStatusBar" && !Config.toolbarAway
                 ? Theme.toolbarSize : 0)
             + Theme.spacingSmall
+        spacing: Theme.spacingSmall
+
+        // One picture for the work of this window, one for the work that
+        // the helper does in the background.
+        TransferBar {
+            localWork: true
+            width: visible ? implicitWidth : 0
+            height: implicitHeight
+        }
+
+        TransferBar {
+            localWork: false
+            width: visible ? implicitWidth : 0
+            height: implicitHeight
+        }
     }
 
     // The strip of icons goes away when the window is not used any more. It

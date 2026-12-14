@@ -160,6 +160,31 @@ QtObject {
             ? Math.min(1, progressItemDone / progressItemTotal) : 0;
         return Math.max(0, Math.min(1, (progressCurrent + part) / progressTotal));
     }
+    // The work of the helper's queue has a picture of its own, so that a
+    // copy that runs for a long time and an unpacking do not share one
+    // picture and mix their counts.
+    property bool backgroundActive: false
+    property int backgroundCurrent: 0
+    property int backgroundTotal: 0
+    property string backgroundOperation: ""
+    property string backgroundName: ""
+    property string backgroundSourceDir: ""
+    property string backgroundDestination: ""
+    property string backgroundItemName: ""
+    property string backgroundPhase: ""
+    property real backgroundItemDone: 0
+    property real backgroundItemTotal: 0
+    property real backgroundSpeed: 0
+    property real _backgroundBase: 0
+    property real _backgroundLastAt: 0
+    property real _backgroundLastCum: 0
+    readonly property real backgroundFraction: {
+        if (backgroundTotal <= 0)
+            return 0;
+        var part = backgroundItemTotal > 0
+            ? Math.min(1, backgroundItemDone / backgroundItemTotal) : 0;
+        return Math.max(0, Math.min(1, (backgroundCurrent + part) / backgroundTotal));
+    }
     // The jobs the helper has in hand and the ones that wait behind the one
     // in hand. Each is {id, kind, count}. The helper owns the queue; this is
     // a mirror of it, so that the window may close and open again and find
@@ -169,7 +194,6 @@ QtObject {
     // they are not told again.
     property bool _queueBaselineSeen: false
     property var _seenFinished: ({})
-    property bool _backgroundProgress: false
     property string _backgroundKey: ""
     property int _idlePolls: 0
 
@@ -195,15 +219,24 @@ QtObject {
     // The user stops the work: the helper stops the job in hand and lets go
     // of the ones that wait. An unpacking that this window runs is stopped
     // as well.
-    function cancelOperations() {
+    function cancelLocalOperation() {
         Helper.cancelTransfers();
+        fs.progressActive = false;
+        fs.resetProgressItem();
+    }
+
+    function cancelBackgroundOperation() {
         Helper.exec(["queue-cancel"], function (res) {
             fs.operationQueue = [];
-            fs.progressActive = false;
-            fs._backgroundProgress = false;
-            fs.resetProgressItem();
+            fs.backgroundActive = false;
+            fs.resetBackgroundItem();
             fs.startQueueWatch();
         });
+    }
+
+    function cancelOperations() {
+        fs.cancelLocalOperation();
+        fs.cancelBackgroundOperation();
     }
 
     function updateProgressSpeed() {
@@ -218,6 +251,20 @@ QtObject {
         }
         fs._progressLastAt = now;
         fs._progressLastCum = cumulative;
+    }
+
+    function updateBackgroundSpeed() {
+        var now = Date.now();
+        var cumulative = fs._backgroundBase + fs.backgroundItemDone;
+        if (fs._backgroundLastAt > 0 && now > fs._backgroundLastAt
+                && cumulative >= fs._backgroundLastCum) {
+            var instant = (cumulative - fs._backgroundLastCum) * 1000
+                / (now - fs._backgroundLastAt);
+            fs.backgroundSpeed = fs.backgroundSpeed > 0
+                ? fs.backgroundSpeed * 0.6 + instant * 0.4 : instant;
+        }
+        fs._backgroundLastAt = now;
+        fs._backgroundLastCum = cumulative;
     }
 
     // The folder and the name of a file in a path: the words of the progress
@@ -245,6 +292,24 @@ QtObject {
         _progressBase = 0;
         _progressLastAt = 0;
         _progressLastCum = 0;
+    }
+
+    function resetBackgroundItem() {
+        backgroundOperation = "";
+        backgroundName = "";
+        backgroundSourceDir = "";
+        backgroundDestination = "";
+        backgroundItemName = "";
+        backgroundPhase = "";
+        backgroundItemDone = 0;
+        backgroundItemTotal = 0;
+        backgroundSpeed = 0;
+        backgroundCurrent = 0;
+        backgroundTotal = 0;
+        _backgroundBase = 0;
+        _backgroundLastAt = 0;
+        _backgroundLastCum = 0;
+        _backgroundKey = "";
     }
 
     // The helper's progress lines land here. A QtObject holds no child
@@ -314,67 +379,57 @@ QtObject {
         }
         if (status.running) {
             _idlePolls = 0;
-            _backgroundProgress = true;
-            // An unpacking or packing that this window runs owns the
-            // progress picture. The background work goes on all the same,
-            // unseen until that other work is done.
-            if (Helper.transferBusy)
-                return;
-            progressActive = true;
+            backgroundActive = true;
             var kind = String(status.kind || "");
-            progressOperation = kind === "move" ? I18n.t("progress.moving")
+            backgroundOperation = kind === "move" ? I18n.t("progress.moving")
                 : kind === "copy" ? I18n.t("progress.copying")
                 : kind === "trash" ? I18n.t("progress.trashing")
                 : I18n.t("progress.deleting");
             var filesDone = Number(status.filesDone) || 0;
-            progressCurrent = filesDone;
-            progressTotal = Number(status.filesTotal) || 0;
+            backgroundCurrent = filesDone;
+            backgroundTotal = Number(status.filesTotal) || 0;
             // A new file begins with its own count of bytes, and a move
             // starts a second phase on the same file.
             var key = String(status.jobId || "") + ":" + filesDone;
             if (key !== _backgroundKey) {
                 _backgroundKey = key;
-                progressPhase = "";
-                _progressBase = 0;
-                _progressLastAt = 0;
-                _progressLastCum = 0;
-                progressSpeed = 0;
+                backgroundPhase = "";
+                _backgroundBase = 0;
+                _backgroundLastAt = 0;
+                _backgroundLastCum = 0;
+                backgroundSpeed = 0;
             }
             var phase = status.phase ? String(status.phase) : "";
-            if (phase !== progressPhase) {
-                if (progressPhase !== "")
-                    _progressBase += progressItemTotal;
-                progressPhase = phase;
-                _progressLastAt = 0;
-                _progressLastCum = _progressBase;
-                progressSpeed = 0;
+            if (phase !== backgroundPhase) {
+                if (backgroundPhase !== "")
+                    _backgroundBase += backgroundItemTotal;
+                backgroundPhase = phase;
+                _backgroundLastAt = 0;
+                _backgroundLastCum = _backgroundBase;
+                backgroundSpeed = 0;
             }
-            progressItemDone = Number(status.bytesDone) || 0;
-            progressItemTotal = Number(status.bytesTotal) || 0;
-            progressName = status.current ? String(status.current) : "";
-            var source = fs.splitPath(progressName);
-            progressSourceDir = source.dir;
-            progressItemName = source.name;
+            backgroundItemDone = Number(status.bytesDone) || 0;
+            backgroundItemTotal = Number(status.bytesTotal) || 0;
+            backgroundName = status.current ? String(status.current) : "";
+            var source = fs.splitPath(backgroundName);
+            backgroundSourceDir = source.dir;
+            backgroundItemName = source.name;
             // A delete and a move to the trash have no folder that they
             // put the item into.
-            progressDestination = status.destination ? String(status.destination) : "";
-            fs.updateProgressSpeed();
+            backgroundDestination = status.destination ? String(status.destination) : "";
+            fs.updateBackgroundSpeed();
         } else {
             _backgroundKey = "";
-            if (waiting.length > 0 || _backgroundProgress) {
+            if (waiting.length > 0 || backgroundActive) {
                 _idlePolls = 0;
             } else {
                 _idlePolls = _idlePolls + 1;
                 if (_idlePolls >= 4)
                     Helper.stopQueueWatch();
             }
-            if (_backgroundProgress && waiting.length === 0) {
-                _backgroundProgress = false;
-                // An unpacking may hold the place as well.
-                if (!Helper.transferBusy) {
-                    progressActive = false;
-                    resetProgressItem();
-                }
+            if (backgroundActive && waiting.length === 0) {
+                backgroundActive = false;
+                resetBackgroundItem();
             }
         }
     }

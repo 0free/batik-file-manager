@@ -438,16 +438,25 @@ Rectangle {
 
     // The picture of a work floats above the state bar. The words of the
     // work come when the mouse rests on it.
-    TransferBar {
-        id: transferBar
+    Row {
+        id: transferBarRow
         anchors.bottom: status.top
         anchors.right: parent.right
         anchors.rightMargin: Theme.spacing
         anchors.bottomMargin: Theme.spacingSmall
-        visible: Fs.progressActive
-        width: implicitWidth
-        // The picture takes no room when there is no work.
-        height: visible ? implicitHeight : 0
+        spacing: Theme.spacingSmall
+
+        TransferBar {
+            localWork: true
+            width: visible ? implicitWidth : 0
+            height: implicitHeight
+        }
+
+        TransferBar {
+            localWork: false
+            width: visible ? implicitWidth : 0
+            height: implicitHeight
+        }
     }
 
     // The state bar ------------------------------------------------------------

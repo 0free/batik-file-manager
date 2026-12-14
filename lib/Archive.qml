@@ -415,10 +415,7 @@ QtObject {
             if (wanted !== archive.extractRequest)
                 return;
             archive.extracting = false;
-            // A background copy or move may still be going on; the next
-            // look at the queue takes the picture back without a gap.
-            if (!Fs._backgroundProgress)
-                Fs.progressActive = false;
+            Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
                 archive.pendingPasswordJob = null;

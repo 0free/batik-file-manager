@@ -7,7 +7,25 @@ import "../lib"
 // the mouse rests on the picture, so that the files keep the room.
 Item {
     id: bar
-    visible: Fs.progressActive
+    // One picture for each kind of work that runs at the same time: the
+    // work of this window (an unpacking, a packing) and the work of the
+    // helper's queue (a copy, a move, a delete). Each keeps its own
+    // counts, so the two never mix.
+    property bool localWork: true
+    readonly property bool opActive: localWork ? Fs.progressActive : Fs.backgroundActive
+    readonly property string operation: localWork ? Fs.progressOperation : Fs.backgroundOperation
+    readonly property int opCurrent: localWork ? Fs.progressCurrent : Fs.backgroundCurrent
+    readonly property int opTotal: localWork ? Fs.progressTotal : Fs.backgroundTotal
+    readonly property real opFraction: localWork ? Fs.progressFraction : Fs.backgroundFraction
+    readonly property string opName: localWork ? Fs.progressName : Fs.backgroundName
+    readonly property string opSourceDir: localWork ? Fs.progressSourceDir : Fs.backgroundSourceDir
+    readonly property string opDestination: localWork ? Fs.progressDestination : Fs.backgroundDestination
+    readonly property string opItemName: localWork ? Fs.progressItemName : Fs.backgroundItemName
+    readonly property string opPhase: localWork ? Fs.progressPhase : Fs.backgroundPhase
+    readonly property real opItemDone: localWork ? Fs.progressItemDone : Fs.backgroundItemDone
+    readonly property real opItemTotal: localWork ? Fs.progressItemTotal : Fs.backgroundItemTotal
+    readonly property real opSpeed: localWork ? Fs.progressSpeed : Fs.backgroundSpeed
+    visible: opActive
     implicitWidth: bubbleSize
     implicitHeight: bubbleSize
     z: 10
@@ -15,11 +33,11 @@ Item {
     readonly property int bubbleSize: 48
     // The two rings speak of two scopes: the outer one is the whole work,
     // the inner one is the item in hand.
-    readonly property real ratio: Fs.progressFraction
-    readonly property real itemRatio: Fs.progressItemTotal > 0
-        ? Math.max(0, Math.min(1, Fs.progressItemDone / Fs.progressItemTotal)) : 0
-    readonly property int percent: Fs.progressItemTotal > 0
-        ? Math.round(100 * Math.min(1, Fs.progressItemDone / Fs.progressItemTotal)) : -1
+    readonly property real ratio: opFraction
+    readonly property real itemRatio: opItemTotal > 0
+        ? Math.max(0, Math.min(1, opItemDone / opItemTotal)) : 0
+    readonly property int percent: opItemTotal > 0
+        ? Math.round(100 * Math.min(1, opItemDone / opItemTotal)) : -1
     readonly property color ringBack: Theme.borderSoft
     // The whole work has a colour of its own, so that it is not taken for
     // the item in hand.
@@ -183,6 +201,12 @@ Item {
         function onProgressFractionChanged() { ring.requestPaint() }
         function onProgressItemDoneChanged() { ring.requestPaint() }
         function onProgressItemTotalChanged() { ring.requestPaint() }
+        function onBackgroundCurrentChanged() { ring.requestPaint() }
+        function onBackgroundTotalChanged() { ring.requestPaint() }
+        function onBackgroundActiveChanged() { ring.requestPaint() }
+        function onBackgroundFractionChanged() { ring.requestPaint() }
+        function onBackgroundItemDoneChanged() { ring.requestPaint() }
+        function onBackgroundItemTotalChanged() { ring.requestPaint() }
     }
 
     Component.onCompleted: ring.requestPaint()
@@ -194,7 +218,7 @@ Item {
         to: 360
         duration: 1200
         loops: Animation.Infinite
-        running: Fs.progressActive && bar.ratio <= 0
+        running: bar.opActive && bar.ratio <= 0
     }
 
     onSpinAngleChanged: ring.requestPaint()
@@ -231,7 +255,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: Fs.progressOperation
+                    text: bar.operation
                     color: Theme.text
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -240,8 +264,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressTotal > 0
-                    text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
+                    visible: bar.opTotal > 0
+                    text: I18n.t("progress.current", bar.opCurrent, bar.opTotal)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -252,8 +276,8 @@ Item {
                 // the name of the item itself.
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressSourceDir.length > 0
-                    text: I18n.t("progress.sourceDir") + ": " + Fs.progressSourceDir
+                    visible: bar.opSourceDir.length > 0
+                    text: I18n.t("progress.sourceDir") + ": " + bar.opSourceDir
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -262,8 +286,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressDestination.length > 0
-                    text: I18n.t("progress.destDir") + ": " + Fs.progressDestination
+                    visible: bar.opDestination.length > 0
+                    text: I18n.t("progress.destDir") + ": " + bar.opDestination
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -272,8 +296,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressItemName.length > 0
-                    text: I18n.t("progress.item") + ": " + Fs.progressItemName
+                    visible: bar.opItemName.length > 0
+                    text: I18n.t("progress.item") + ": " + bar.opItemName
                     color: Theme.text
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -282,9 +306,9 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressItemTotal > 0
+                    visible: bar.opItemTotal > 0
                     text: I18n.t("progress.current",
-                        Format.size(Fs.progressItemDone), Format.size(Fs.progressItemTotal))
+                        Format.size(bar.opItemDone), Format.size(bar.opItemTotal))
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -292,9 +316,9 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressPhase.length > 0
-                    text: Fs.progressPhase === "copy" ? I18n.t("progress.phaseCopy")
-                        : Fs.progressPhase === "extract" ? I18n.t("progress.phaseExtract")
+                    visible: bar.opPhase.length > 0
+                    text: bar.opPhase === "copy" ? I18n.t("progress.phaseCopy")
+                        : bar.opPhase === "extract" ? I18n.t("progress.phaseExtract")
                         : I18n.t("progress.phaseRemove")
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -303,9 +327,9 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressItemTotal > 0
-                    text: (Fs.progressSpeed >= 1
-                        ? I18n.t("progress.rate", Format.size(Fs.progressSpeed)) + "  " : "")
+                    visible: bar.opItemTotal > 0
+                    text: (bar.opSpeed >= 1
+                        ? I18n.t("progress.rate", Format.size(bar.opSpeed)) + "  " : "")
                         + I18n.t("progress.percent", bar.percent)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -316,8 +340,8 @@ Item {
                 // moving, deleting and trashing, one after the other.
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.operationQueue.length > 0
-                    Layout.topMargin: Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
+                    visible: !bar.localWork && Fs.operationQueue.length > 0
+                    Layout.topMargin: !bar.localWork && Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
                     text: I18n.t("progress.queue", Fs.operationQueue.length)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -327,7 +351,7 @@ Item {
                 Repeater {
                     // A long line would make the words taller than the
                     // screen; the rest is counted in one line.
-                    model: Fs.operationQueue.slice(0, 3)
+                    model: bar.localWork ? [] : Fs.operationQueue.slice(0, 3)
 
                     delegate: Text {
                         Layout.fillWidth: true
@@ -341,7 +365,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.operationQueue.length > 3
+                    visible: !bar.localWork && Fs.operationQueue.length > 3
                     text: I18n.t("progress.queueMore", Fs.operationQueue.length - 3)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -358,7 +382,7 @@ Item {
                 color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.t("common.cancel")
-                Accessible.onPressAction: Fs.cancelOperations()
+                Accessible.onPressAction: bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
 
                 Text {
                     id: cancelText
@@ -373,7 +397,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Fs.cancelOperations()
+                    onClicked: bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
                 }
             }
         }
