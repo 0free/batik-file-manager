@@ -198,6 +198,10 @@ QtObject {
     // they are not told again.
     property bool _queueBaselineSeen: false
     property var _seenFinished: ({})
+    // Items the helper reported done one by one, so that they can be
+    // shown as they land and not only when their whole job is done.
+    property bool _completedBaselineSeen: false
+    property var _seenCompleted: ({})
     property string _backgroundKey: ""
     property int _idlePolls: 0
 
@@ -418,6 +422,45 @@ QtObject {
                     continue;
                 _seenFinished[id] = true;
                 fs.applyFinishedJob(job);
+            }
+        }
+        // Items that finished while their job goes on: show them at once.
+        // A moved or deleted item leaves the selection and the clipboard
+        // as soon as it is gone, exactly as applyFinishedJob does for a
+        // whole job at its end.
+        var completed = status.completed || [];
+        if (!_completedBaselineSeen) {
+            _completedBaselineSeen = true;
+            for (var c = 0; c < completed.length; c++)
+                _seenCompleted[String(completed[c].jobId) + ":" + completed[c].index] = true;
+        } else {
+            var landed = [];
+            for (var d = 0; d < completed.length; d++) {
+                var itemKey = String(completed[d].jobId) + ":" + completed[d].index;
+                if (_seenCompleted[itemKey])
+                    continue;
+                _seenCompleted[itemKey] = true;
+                landed.push(String(completed[d].path));
+            }
+            if (landed.length > 0) {
+                forgetFromClipboard(landed);
+                var hereNow = fs.path;
+                var leftNow = [];
+                var dropped = false;
+                for (var s2 = 0; s2 < fs.selected.length; s2++) {
+                    var selPath = String(fs.selected[s2]);
+                    var cut2 = selPath.lastIndexOf("/");
+                    var parent2 = cut2 > 0 ? selPath.slice(0, cut2) : "/";
+                    if (parent2 === hereNow && landed.indexOf(selPath) !== -1) {
+                        dropped = true;
+                        continue;
+                    }
+                    leftNow.push(fs.selected[s2]);
+                }
+                if (dropped)
+                    fs.selected = leftNow;
+                fs.refresh();
+                fs.treeChanged();
             }
         }
         if (status.running) {

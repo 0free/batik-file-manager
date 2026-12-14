@@ -5443,6 +5443,18 @@ struct FinishedJob {
     error: String,
 }
 
+/// One item of a job that is done, told while the job itself goes on, so
+/// that the window shows the item gone or arrived as soon as it happens
+/// and not only when the last item of the job is done.
+#[derive(Clone)]
+struct CompletedItem {
+    job_id: String,
+    index: usize,
+    path: String,
+    kind: String,
+    destination: String,
+}
+
 struct JobStatus {
     pid: u32,
     running: bool,
@@ -5458,6 +5470,7 @@ struct JobStatus {
     current: String,
     queue: Vec<WaitingJob>,
     finished: Vec<FinishedJob>,
+    completed: Vec<CompletedItem>,
     active: Vec<ActiveJobStatus>,
 }
 
@@ -5478,6 +5491,7 @@ impl JobStatus {
             current: String::new(),
             queue: Vec::new(),
             finished: Vec::new(),
+            completed: Vec::new(),
             active: Vec::new(),
         }
     }
@@ -5530,8 +5544,22 @@ impl JobStatus {
                 )
             })
             .collect();
+        let completed: Vec<String> = self
+            .completed
+            .iter()
+            .map(|item| {
+                format!(
+                    "{{\"jobId\":{},\"index\":{},\"path\":{},\"kind\":{},\"destination\":{}}}",
+                    jstr(&item.job_id),
+                    item.index,
+                    jstr(&item.path),
+                    jstr(&item.kind),
+                    jstr(&item.destination)
+                )
+            })
+            .collect();
         format!(
-            "{{\"pid\":{},\"running\":{},\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{},\"queue\":[{}],\"finished\":[{}],\"active\":[{}]}}",
+            "{{\"pid\":{},\"running\":{},\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{},\"queue\":[{}],\"finished\":[{}],\"completed\":[{}],\"active\":[{}]}}",
             self.pid,
             jbool(self.running),
             jstr(&self.job_id),
@@ -5546,6 +5574,7 @@ impl JobStatus {
             jstr(&self.current),
             queue.join(","),
             finished.join(","),
+            completed.join(","),
             active.join(",")
         )
     }
@@ -5980,6 +6009,7 @@ fn build_status(
     me: u32,
     pending: &[RunningJob],
     finished: &[FinishedJob],
+    completed: &[CompletedItem],
 ) -> JobStatus {
     let mut active: Vec<ActiveJobStatus> = Vec::new();
     for running in pending {
@@ -6041,6 +6071,7 @@ fn build_status(
 
     let mut status = JobStatus::idle(me);
     status.finished = finished.to_vec();
+    status.completed = completed.to_vec();
     status.queue = waiting;
     if let Some(first) = active.first() {
         status.running = true;
@@ -6114,6 +6145,9 @@ fn cmd_queue_runner() -> Result<String, String> {
 
     let exe = env::current_exe().map_err(|e| format!("the helper cannot find itself: {}", e))?;
     let mut finished: Vec<FinishedJob> = Vec::new();
+    // The items that are done while their jobs go on. Kept to the newest
+    // few hundred, which is far more than a window needs to catch up on.
+    let mut completed: Vec<CompletedItem> = Vec::new();
     let mut pending: Vec<RunningJob> = Vec::new();
     let mut active: std::collections::HashMap<(String, usize), UnitWork> =
         std::collections::HashMap::new();
@@ -6191,12 +6225,16 @@ fn cmd_queue_runner() -> Result<String, String> {
             }
         }
 
-        write_job_status(&root, &build_status(&root, me, &pending, &finished));
+        write_job_status(
+            &root,
+            &build_status(&root, me, &pending, &finished, &completed),
+        );
 
         if pending.is_empty() && active.is_empty() {
             if queued_jobs(&root).is_empty() {
                 let mut status = JobStatus::idle(me);
                 status.finished = finished.clone();
+                status.completed = completed.clone();
                 write_job_status(&root, &status);
                 let _ = fs::remove_file(&lock_path);
                 return Ok("{\"ok\":true,\"done\":true}".into());
@@ -6237,6 +6275,21 @@ fn cmd_queue_runner() -> Result<String, String> {
                 if let Some(running) = pending.iter_mut().find(|job| job.job.id == job_id) {
                     running.units.remove(&index);
                     running.done += 1;
+                    if ok {
+                        if let Some(path) = running.job.paths.get(index) {
+                            completed.push(CompletedItem {
+                                job_id: running.job.id.clone(),
+                                index,
+                                path: path.clone(),
+                                kind: running.job.kind.clone(),
+                                destination: running.job.destination.clone(),
+                            });
+                            if completed.len() > 200 {
+                                let drop = completed.len() - 200;
+                                completed.drain(0..drop);
+                            }
+                        }
+                    }
                     if !ok {
                         running.failed += 1;
                         if !error.is_empty() {
