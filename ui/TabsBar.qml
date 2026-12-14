@@ -64,6 +64,12 @@ Item {
                 property real dragOffsetX: 0
                 property real dragOffsetY: 0
                 readonly property bool active: index === Config.activeTabIndex
+                // While Alt is held, the first ten tabs carry the number
+                // of the key that switches to them where the close button
+                // stands. Tabs past the tenth have no key and keep theirs.
+                readonly property bool showNumber: Fs.altKeyHeld && index < 10
+                readonly property string numberKey: index === 9 ? "0" : String(index + 1)
+                readonly property bool endShown: closeButton.visible || numberBubble.visible
                 readonly property int column: index % bar.columns
                 readonly property int row: Math.floor(index / bar.columns)
 
@@ -84,9 +90,9 @@ Item {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: I18n.rtl && closeButton.visible ? closeButton.width + 6 : 10
+                    anchors.leftMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
                     anchors.right: parent.right
-                    anchors.rightMargin: !I18n.rtl && closeButton.visible ? closeButton.width + 6 : 10
+                    anchors.rightMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: Config.tabLabel(tab.modelData)
                     color: tab.active ? Theme.text : Theme.textDim
@@ -99,8 +105,8 @@ Item {
                 MouseArea {
                     id: tabMouse
                     anchors.fill: parent
-                    anchors.leftMargin: I18n.rtl && closeButton.visible ? closeButton.width + 6 : 0
-                    anchors.rightMargin: !I18n.rtl && closeButton.visible ? closeButton.width + 6 : 0
+                    anchors.leftMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
+                    anchors.rightMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     z: 1
@@ -150,9 +156,41 @@ Item {
                     buttonSize: tab.height * 0.65
                     icon: "close"
                     tooltip: I18n.t("tabs.close")
-                    visible: Config.openTabs.length > 1
+                    visible: Config.openTabs.length > 1 && !tab.showNumber
                     z: 3
                     onClicked: bar.tabCloseRequested(tab.index)
+                }
+
+                // The key that switches to this tab, while Alt is held.
+                // It stands where the close button stands; pressing the
+                // number key does the switching, and so does clicking it.
+                Rectangle {
+                    id: numberBubble
+                    anchors.left: I18n.rtl ? parent.left : undefined
+                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: tab.height * 0.75
+                    height: tab.height * 0.75
+                    radius: width / 2
+                    color: Theme.accent
+                    visible: tab.showNumber
+                    z: 2
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: tab.numberKey
+                        color: Theme.accentText
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: bar.tabSelected(tab.index)
+                    }
                 }
             }
         }

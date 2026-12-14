@@ -128,6 +128,10 @@ QtObject {
     // action.
     property var clipboard: []
     property string clipboardMode: "copy"
+    // Alt is held down right now. While it is, the tabs show the number
+    // of the key that switches to them, in place of their close button.
+    property bool altKeyHeld: false
+
     // Progress of a running batch operation (copy, move, delete, trash,
     // compress, unpack). The bar above the status bar shows it.
     property bool progressActive: false

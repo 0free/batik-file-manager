@@ -1024,6 +1024,22 @@ FloatingWindow {
         spacing: 0
         LayoutMirroring.enabled: I18n.rtl
 
+        // Holding Alt shows the number of the switching key on the tabs.
+        // The keys are only watched here, never taken: every key goes on
+        // to the item that has it and to the shortcuts as before.
+        Keys.onPressed: (event) => {
+            if (event.key === Qt.Key_Alt || (event.modifiers & Qt.AltModifier)) {
+                Fs.altKeyHeld = true;
+                altHeldTimer.restart();
+            }
+        }
+        Keys.onReleased: (event) => {
+            if (event.key === Qt.Key_Alt || !(event.modifiers & Qt.AltModifier)) {
+                Fs.altKeyHeld = false;
+                altHeldTimer.stop();
+            }
+        }
+
         TitleBar {
             id: titleBar
             Layout.fillWidth: true
@@ -1633,6 +1649,14 @@ FloatingWindow {
                 onActivated: window.activateTab(index)
             }
         }
+    }
+
+    // If the release of Alt was never seen (the focus went somewhere
+    // quiet), the numbers on the tabs do not stay forever.
+    Timer {
+        id: altHeldTimer
+        interval: 6000
+        onTriggered: Fs.altKeyHeld = false
     }
 
     Connections {
