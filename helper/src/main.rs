@@ -3210,6 +3210,202 @@ pub(crate) fn archive_has_links_with_password(
     Ok(false)
 }
 
+/// Does a link of this name, pointing at this target, stay inside the
+/// folder it is unpacked into? The name and the target are taken as the
+/// archive tells them, and the way of the target is walked step by step
+/// from the folder the link stands in: a step up past the root of the
+/// unpacking, or an absolute target, leaves the place and is not safe.
+/// A hard link names another file of the archive itself, so it never
+/// leaves; only a symbolic link is judged here.
+fn link_stays_inside(link_name: &str, target: &str) -> bool {
+    let target = target.trim();
+    if target.is_empty() || target.starts_with('/') {
+        return false;
+    }
+    // The steps from the root of the unpacking to the folder of the link.
+    let mut depth: i64 = link_name
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.split('/').filter(|part| !part.is_empty() && *part != ".").count() as i64)
+        .unwrap_or(0);
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => depth += 1,
+        }
+    }
+    true
+}
+
+/// The words of a zip symlink: its target is the content of the entry
+/// itself, so it is read out of the archive. None when it cannot be read,
+/// and then the link is treated as one that leaves the destination.
+fn zip_link_target(archive: &Path, password: Option<&str>, name: &str) -> Option<String> {
+    let mut command = Command::new("7z");
+    command.arg("e").arg("-so");
+    command.arg(format!("-p{}", password.unwrap_or("")));
+    command.arg(tool_path(archive)).arg(name);
+    command.stdin(Stdio::null());
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).trim_end_matches(['\r', '\n']).to_string())
+}
+
+/// The first link of the archive that points outside the destination, as
+/// "name -> target", or None when every link stays inside (or there are
+/// none). Links inside the destination are unpacked as the tools make
+/// them; a link out of it could let a later file of the archive write
+/// outside the place, so the unpacking is refused and told by name.
+fn unsafe_archive_link(
+    archive: &Path,
+    kind: &str,
+    password: Option<&str>,
+) -> Result<Option<String>, String> {
+    let normalized;
+    let archive = if kind == "rar" {
+        normalized = crate::archive::first_volume(archive);
+        &normalized
+    } else {
+        archive
+    };
+    let argument = match kind {
+        "tar" => "-tvf",
+        "tar.gz" => "-tzvf",
+        "tar.bz2" => "-tjvf",
+        "tar.xz" => "-tJvf",
+        _ => "",
+    };
+    if !argument.is_empty() {
+        let output = Command::new("tar")
+            .arg(argument)
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("tar is not available: {}", e))?;
+        if !output.status.success() {
+            let why = last_line(&String::from_utf8_lossy(&output.stderr));
+            return Err(if why.is_empty() {
+                "tar failed".into()
+            } else {
+                why
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let line = line.trim_start();
+            let mode = line.as_bytes().first().copied();
+            // A hard link ("name link to target") points at another file
+            // of this same archive, so it cannot leave the destination.
+            // Only a symbolic link ("name -> target") is judged.
+            if mode != Some(b'l') {
+                continue;
+            }
+            let Some((named, target)) = line.split_once(" -> ") else {
+                continue;
+            };
+            // The name stands after mode, owner, size, date and time.
+            let name = named.split_whitespace().skip(5).collect::<Vec<_>>().join(" ");
+            if !link_stays_inside(&name, target) {
+                return Ok(Some(format!("{} -> {}", name, target.trim())));
+            }
+        }
+        return Ok(None);
+    }
+    if tool_exists("7z") {
+        let mut command = Command::new("7z");
+        command.arg("l").arg("-slt");
+        command.arg(format!("-p{}", password.unwrap_or("")));
+        let output = command
+            .arg(tool_path(archive))
+            .output()
+            .map_err(|e| format!("7z is not available: {}", e))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let readable = text.contains("Mode =")
+            || text.lines().filter(|l| l.trim_start().starts_with("Path = ")).count() >= 2;
+        if !output.status.success() && !readable {
+            let why = last_line(&String::from_utf8_lossy(&output.stderr));
+            return Err(if why.is_empty() {
+                "7z failed".into()
+            } else {
+                why
+            });
+        }
+        // One entry at a time: its path with the link fields of its block.
+        let mut path = String::new();
+        let mut symbolic = String::new();
+        let mut zip_link = false;
+        let judge = |path: &str,
+                     symbolic: &str,
+                     zip_link: bool|
+         -> Result<Option<String>, String> {
+            if path.is_empty() {
+                return Ok(None);
+            }
+            if !symbolic.is_empty() {
+                if link_stays_inside(path, symbolic) {
+                    return Ok(None);
+                }
+                return Ok(Some(format!("{} -> {}", path, symbolic)));
+            }
+            // A zip shows no target in its listing; the target is the
+            // content of the entry, and it is read to be judged.
+            if zip_link {
+                match zip_link_target(archive, password, path) {
+                    Some(target) if link_stays_inside(path, &target) => Ok(None),
+                    Some(target) => Ok(Some(format!("{} -> {}", path, target))),
+                    None => Ok(Some(path.to_string())),
+                }
+            } else {
+                Ok(None)
+            }
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                if let Some(bad) = judge(&path, &symbolic, zip_link)? {
+                    return Ok(Some(bad));
+                }
+                path.clear();
+                symbolic.clear();
+                zip_link = false;
+                continue;
+            }
+            if let Some(value) = line.strip_prefix("Path = ") {
+                path = value.trim().to_string();
+            } else if let Some(value) = line.strip_prefix("Symbolic Link =") {
+                symbolic = value.trim().to_string();
+            } else if let Some(attributes) = line.strip_prefix("Attributes =") {
+                // The mode of a zip entry stands after its DOS letters:
+                // "lrwxrwxrwx" is a symbolic link whose target the
+                // listing does not tell.
+                if kind == "zip" && attributes.trim_start().starts_with('l') {
+                    zip_link = true;
+                }
+            } else if let Some(mode) = line.strip_prefix("Mode = ") {
+                if kind == "zip" && mode.trim_start().starts_with('l') {
+                    zip_link = true;
+                }
+            }
+        }
+        if let Some(bad) = judge(&path, &symbolic, zip_link)? {
+            return Ok(Some(bad));
+        }
+        return Ok(None);
+    }
+    // Without 7z a zip is read by unzip, which tells the links but not
+    // where they point, so any link of it is refused by name.
+    if archive_has_links_with_password(archive, kind, password)? {
+        return Ok(Some("a link".to_string()));
+    }
+    Ok(None)
+}
+
 /// Unpack into a private folder beside the destination and put the files in
 /// their place only when none of them would replace a file that is there.
 fn extract_safely(
@@ -3219,8 +3415,14 @@ fn extract_safely(
     names: &[String],
     password: Option<&str>,
 ) -> Result<(), String> {
-    if archive_has_links_with_password(archive, kind, password)? {
-        return Err("the archive holds a link, it is not unpacked".into());
+    // A link that stays inside the destination is unpacked with the rest;
+    // one that points out of it is refused by name, so that a later file
+    // of the archive cannot write through it to the outside.
+    if let Some(link) = unsafe_archive_link(archive, kind, password)? {
+        return Err(format!(
+            "the archive holds a link that points outside the destination: {}",
+            link
+        ));
     }
     let seed = dest_dir.join(".batik-extract");
     let staging = sibling_temp(&seed, "dir")?;
@@ -7547,6 +7749,21 @@ mod tests {
         assert!(status.success());
         assert!(archive_has_links(&archive, "zip").unwrap());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_link_staying_inside_is_safe_and_one_leaving_is_not() {
+        // Beside its file, in a folder, and up but not out of the place.
+        assert!(link_stays_inside("inner_link", "sub/file.txt"));
+        assert!(link_stays_inside("sub/link", "../file.txt"));
+        assert!(link_stays_inside("a/b/link", "../../file.txt"));
+        assert!(link_stays_inside("a/link", "b/../file.txt"));
+        // Out of the place: too many steps up, or an absolute target.
+        assert!(!link_stays_inside("link", "../outside.txt"));
+        assert!(!link_stays_inside("a/link", "../../outside.txt"));
+        assert!(!link_stays_inside("a/b/link", "../../../outside.txt"));
+        assert!(!link_stays_inside("link", "/etc/passwd"));
+        assert!(!link_stays_inside("link", ""));
     }
 
     #[test]
