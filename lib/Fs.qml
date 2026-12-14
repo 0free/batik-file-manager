@@ -71,9 +71,10 @@ QtObject {
     // of the control means a copy.
     property int dragModifiers: 0
     property string searchText: ""
-    // "Find similar": the entry that is compared with, and the files that
-    // match it in size and the time they were changed — pictures also in
-    // width and height, videos also in their bitrate.
+    // "Find similar": the entry that is compared with, and the files of
+    // this folder that are like it — pictures by their width and height,
+    // videos and sound files by how long they run (and the shape of the
+    // picture), every other file by size and the day it was changed.
     property bool similarSearch: false
     property var similarReference: null
     property bool filtering: false
@@ -1254,16 +1255,60 @@ QtObject {
         return p;
     }
 
-    // Is the entry like the reference: the same size and changed on the
-    // same day. A picture is also the same width and height, a video
-    // also the same bitrate (when the reference has one). The reference
-    // itself is not a similar file. The day, not the exact second: a
-    // copy or a fresh download gets a new time, but keeps its day.
+    // Is the entry like the reference? The reference itself is not a
+    // similar file.
+    //
+    // A picture is like the reference when it has the same width and
+    // height: a resized or recompressed copy keeps its measures, even
+    // though its size and day change.
+    //
+    // A video (or a sound file) is like the reference when it lasts just
+    // as long — within two seconds or two percent, whichever is more —
+    // and, for a video, has about the same shape of picture. Two
+    // downloads of the same clip differ in size and bitrate, but not in
+    // how long they run.
+    //
+    // Every other file must match exactly: the same size and changed on
+    // the same day. The day, not the exact second: a copy or a fresh
+    // download gets a new time, but keeps its day.
     function similarTo(reference, entry) {
         if (!reference || !entry || entry.dir)
             return false;
         if (entry.path === reference.path)
             return false;
+        var kind = String(reference.cat || reference.category || "");
+        var entryKind = String(entry.cat || entry.category || "");
+        var refWidth = Number(reference.width) || 0;
+        var refHeight = Number(reference.height) || 0;
+        var width = Number(entry.width) || 0;
+        var height = Number(entry.height) || 0;
+        var refDuration = Number(reference.duration) || 0;
+        var duration = Number(entry.duration) || 0;
+        if (kind === "image" && refWidth > 0 && refHeight > 0) {
+            return entryKind === "image" && width === refWidth && height === refHeight;
+        }
+        if ((kind === "video" || kind === "audio") && refDuration > 0 && duration > 0) {
+            if (entryKind !== kind)
+                return false;
+            var tolerance = Math.max(2, Math.ceil(refDuration * 0.02));
+            if (Math.abs(duration - refDuration) > tolerance)
+                return false;
+            // A portrait clip is not like a wide one, however long both
+            // run. Five percent of leeway covers a cropped or padded
+            // copy of the same clip.
+            if (kind === "video" && refWidth > 0 && refHeight > 0
+                    && width > 0 && height > 0) {
+                var refShape = refWidth / refHeight;
+                var shape = width / height;
+                if (Math.abs(shape - refShape) / refShape > 0.05)
+                    return false;
+            }
+            return true;
+        }
+        if (kind === "video" && refWidth > 0 && refHeight > 0) {
+            // No length is known: the measures are all there is.
+            return entryKind === "video" && width === refWidth && height === refHeight;
+        }
         if (Number(entry.size) !== Number(reference.size))
             return false;
         var refDay = new Date(Number(reference.mtime) * 1000);
@@ -1273,25 +1318,8 @@ QtObject {
                 || refDay.getMonth() !== day.getMonth()
                 || refDay.getDate() !== day.getDate())
             return false;
-        var kind = String(reference.cat || reference.category || "");
-        if (kind === "image") {
-            if (String(entry.cat || entry.category || "") !== "image")
-                return false;
-            if (Number(reference.width) > 0
-                    && (Number(entry.width) !== Number(reference.width)
-                        || Number(entry.height) !== Number(reference.height)))
-                return false;
-        } else if (kind === "video") {
-            if (String(entry.cat || entry.category || "") !== "video")
-                return false;
-            if (Number(reference.width) > 0
-                    && (Number(entry.width) !== Number(reference.width)
-                        || Number(entry.height) !== Number(reference.height)))
-                return false;
-            if (Number(reference.bitrate) > 0
-                    && Number(entry.bitrate) !== Number(reference.bitrate))
-                return false;
-        }
+        if (kind === "image" || kind === "video" || kind === "audio")
+            return entryKind === kind;
         return true;
     }
 
