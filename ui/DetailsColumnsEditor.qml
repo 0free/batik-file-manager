@@ -7,7 +7,7 @@ Rectangle {
 
     property bool open: false
     property string scope: "all"
-    width: 340
+    width: Math.min(Config.settingsPanelWidth, parent ? parent.width : Config.settingsPanelWidth)
     height: parent ? parent.height : 0
     color: Theme.bgAlt
     z: 850
@@ -30,6 +30,8 @@ Rectangle {
         height: parent.height
         color: Theme.border
     }
+
+    PanelResizeHandle {}
 
     function show() {
         scope = Config.filters && Config.filters.length === 1 ? Config.filters[0] : "all";

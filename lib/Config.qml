@@ -660,6 +660,9 @@ QtObject {
     property real mainPanelWidth: 250
     // Width of the tree view panel inside ViewArea.
     property real treeViewWidth: 300
+    // Width of the settings panel that slides in from the edge. Its inner
+    // edge is dragged to change it, and the width is kept.
+    property real settingsPanelWidth: 340
     // The sizes of the thumbnails that the settings offer. They stand in a
     // table together with the width of the tile that holds them.
     readonly property var thumbnailSizes: [32, 64, 128, 256, 512, 1024, 2048]
@@ -785,6 +788,7 @@ QtObject {
     onRadiusChanged: touch()
     onMainPanelWidthChanged: touch()
     onTreeViewWidthChanged: touch()
+    onSettingsPanelWidthChanged: touch()
     onTreeTextSizeChanged: touch()
     onTreeIconSizeChanged: touch()
     onTreeArrowSizeChanged: touch()
@@ -1171,6 +1175,7 @@ QtObject {
             "videoWindowWidth": videoWindowWidth,
             "videoWindowHeight": videoWindowHeight,
             "treeViewWidth": treeViewWidth,
+            "settingsPanelWidth": settingsPanelWidth,
             "treeTextSize": treeTextSize,
             "treeIconSize": treeIconSize,
             "treeArrowSize": treeArrowSize,
@@ -1387,6 +1392,8 @@ QtObject {
         videoWindowHeight = Math.max(0, Math.min(16384,
             data["videoWindowHeight"] !== undefined ? data["videoWindowHeight"] : videoWindowHeight));
         treeViewWidth = data["treeViewWidth"] !== undefined ? data["treeViewWidth"] : treeViewWidth;
+        settingsPanelWidth = Math.max(240, Math.min(1200,
+            data["settingsPanelWidth"] !== undefined ? data["settingsPanelWidth"] : settingsPanelWidth));
         var legacyTreeSize = data["treeItemSize"] !== undefined ? data["treeItemSize"] : 12;
         treeTextSize = Math.max(10, Math.min(24,
             data["treeTextSize"] !== undefined ? data["treeTextSize"] : legacyTreeSize));

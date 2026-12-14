@@ -11,7 +11,7 @@ Rectangle {
     signal aboutRequested()
     signal detailColumnsRequested()
 
-    width: Math.min(340, parent ? parent.width : 340)
+    width: Math.min(Config.settingsPanelWidth, parent ? parent.width : Config.settingsPanelWidth)
     x: I18n.rtl ? 0 : (parent ? parent.width - width : 0)
     color: Theme.bgAlt
     visible: Config.showSettings
@@ -101,6 +101,8 @@ Rectangle {
         height: parent.height
         color: Theme.border
     }
+
+    PanelResizeHandle {}
 
     // Header ---------------------------------------------------------------
     Item {

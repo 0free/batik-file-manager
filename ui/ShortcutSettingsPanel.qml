@@ -8,7 +8,7 @@ Rectangle {
 
     property bool shown: false
 
-    width: 340
+    width: Math.min(Config.settingsPanelWidth, parent ? parent.width : Config.settingsPanelWidth)
     height: parent.height
     color: Theme.bgAlt
     z: 890
@@ -41,6 +41,8 @@ Rectangle {
     // The escape key closes the panel when it holds the focus. The window
     // closes it as well, the key is taken by the window first.
     Keys.onEscapePressed: panel.shown = false
+
+    PanelResizeHandle {}
 
     // Header ---------------------------------------------------------------
     Item {
