@@ -471,7 +471,15 @@ FloatingWindow {
     }
 
     function contextMenuModel() {
+        // The work at hand comes first, the same five actions as the strip
+        // of icons over the files.
         var items = [
+            { "id": "clipcopy", "label": I18n.t("address.copy"), "icon": "copy" },
+            { "id": "clippaste", "label": I18n.t("address.paste"), "icon": "paste" },
+            { "id": "clipcut", "label": I18n.t("address.cut"), "icon": "cut" },
+            { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
+            { "id": "delete", "label": I18n.t("menu.deletePermanently"), "icon": "trash" },
+            { "id": "sep" },
             { "id": "open", "label": I18n.t("menu.open"), "icon": "external" }
         ];
         // While searching, the file may lie in another folder than the one
@@ -502,7 +510,6 @@ FloatingWindow {
             items.push({ "id": "audioPlayer", "label": I18n.t("menu.audioPlayer"), "icon": "volume" });
         items.push(
             { "id": "copypath", "label": I18n.t("menu.copyPath"), "icon": "copy" },
-            { "id": "rename", "label": I18n.t("menu.rename"), "icon": "pencil" },
             { "id": "copy", "label": I18n.t("menu.copyTo"), "icon": "copy" },
             { "id": "move", "label": I18n.t("menu.moveTo"), "icon": "move" },
             { "id": "compress", "label": I18n.t("menu.compress"), "icon": "compress" }
@@ -518,8 +525,7 @@ FloatingWindow {
         }
         items.push(
             { "id": "details", "label": I18n.t("menu.details"), "icon": "info" },
-            { "id": "trash", "label": I18n.t("menu.trash"), "icon": "trash" },
-            { "id": "delete", "label": I18n.t("menu.deletePermanently"), "icon": "trash" }
+            { "id": "trash", "label": I18n.t("menu.trash"), "icon": "trash" }
         );
         return items;
     }
@@ -529,6 +535,7 @@ FloatingWindow {
     // folder.
     function backgroundMenuModel() {
         var items = [
+            { "id": "clippaste", "label": I18n.t("address.paste"), "icon": "paste" },
             {
                 "id": "view", "label": I18n.t("menu.view"), "icon": "grid",
                 "items": [
@@ -722,6 +729,15 @@ FloatingWindow {
         }
         case "columneditor":
             window.showDetailColumnsEditor();
+            break;
+        case "clipcopy":
+            Fs.copyPaths(window.contextPaths());
+            break;
+        case "clipcut":
+            Fs.cutPaths(window.contextPaths());
+            break;
+        case "clippaste":
+            Fs.paste();
             break;
         case "copypath":
             Helper.exec(["clipboard", contextEntry.path], function (res) {
