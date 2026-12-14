@@ -20,6 +20,7 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod apps;
@@ -1168,6 +1169,256 @@ impl ProgressReporter {
     }
 }
 
+/// The answer of an unpacking tool that was run while its work was
+/// watched. It holds the same three things as a finished process, so that
+/// the words of a failure can be read the same way.
+struct ToolRun {
+    status: std::process::ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// The bytes and the files that an unpacking has written under a folder so
+/// far. Links count as nothing, a link is written as a link.
+fn written_so_far(dir: &Path) -> (u64, usize) {
+    let mut bytes = 0;
+    let mut files = 0;
+    let read = match fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(_) => return (0, 0),
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            let (inside, count) = written_so_far(&path);
+            bytes += inside;
+            files += count;
+        } else if meta.is_file() {
+            bytes += meta.len();
+            files += 1;
+        }
+    }
+    (bytes, files)
+}
+
+/// The file that the unpacking tool is writing, as its own output tells it.
+/// Every tool says it in its own way: 7z with "-bb1" behind the percentage,
+/// unzip behind "inflating:", tar with "-v" as the name alone.
+fn current_extract_name(text: &str, kind: &str) -> Option<String> {
+    for raw in text.split(['\n', '\r']).rev() {
+        // 7z redraws its percentage line with backspaces.
+        let clean = raw.replace('\u{8}', " ");
+        let line = clean.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let name = if kind == "zip" {
+            line.strip_prefix("inflating: ")
+                .or_else(|| line.strip_prefix("extracting: "))
+                .or_else(|| line.strip_prefix("creating: "))
+        } else if kind == "tar" || kind.starts_with("tar.") {
+            if line.starts_with("tar:") {
+                None
+            } else {
+                Some(line)
+            }
+        } else if let Some(rest) = line.strip_prefix("- ") {
+            Some(rest)
+        } else {
+            // The percentage and the name stand on one line.
+            line.find(" - ").map(|at| &line[at + 3..])
+        };
+        if let Some(name) = name {
+            let name = name.trim();
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The name of a file in hand without the private folder the unpacking
+/// writes into. unzip names the whole path, 7z and tar only the name in the
+/// archive.
+fn shown_name(name: &str, dest_dir: &Path) -> String {
+    let folder = dest_dir.to_string_lossy();
+    let folder = folder.trim_end_matches('/');
+    let name = name.strip_prefix(folder).unwrap_or(name);
+    name.trim_start_matches('/').to_string()
+}
+
+/// Tell how far an unpacking has come: the bytes written, the files written
+/// and the file in hand. The line is printed ahead of the answer that ends
+/// the command, as the lines of a copy are.
+fn emit_extract_progress(
+    done: u64,
+    total: u64,
+    files_done: usize,
+    files_total: usize,
+    current: &str,
+) {
+    println!(
+        "PROGRESS {{\"done\":{},\"total\":{},\"phase\":\"extract\",\"current\":{},\"files_done\":{},\"files_total\":{}}}",
+        done,
+        total,
+        jstr(current),
+        files_done,
+        files_total
+    );
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+}
+
+/// The bytes and the number of files that an unpacking of `names` will
+/// write. An empty list of names means every file of the archive. When the
+/// listing cannot be read, the work goes on without a total.
+fn extraction_totals(
+    archive: &Path,
+    kind: &str,
+    names: &[String],
+    password: Option<&str>,
+) -> (u64, usize) {
+    let entries = match archive::entries_with_password(archive, kind, password) {
+        Ok(entries) => entries,
+        Err(_) => return (0, names.len()),
+    };
+    let mut bytes = 0u64;
+    let mut files = 0usize;
+    for entry in &entries {
+        if entry.dir {
+            continue;
+        }
+        if !names.is_empty() && !names.iter().any(|name| name == &entry.name) {
+            continue;
+        }
+        bytes += entry.size;
+        files += 1;
+    }
+    if files == 0 {
+        files = names.len();
+    }
+    (bytes, files)
+}
+
+/// Run an unpacking tool while telling how far its work has come. The
+/// output of the tool is read as it comes, so that the file in hand can be
+/// named, and the folder it writes into is looked at for the bytes.
+fn run_extract_tool(
+    command: &mut Command,
+    dest_dir: &Path,
+    total_bytes: u64,
+    files_total: usize,
+    kind: &str,
+    what: &str,
+) -> Result<ToolRun, String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("{} is not available: {}", what, e))?;
+    let out = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let err = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let read_into = |pipe: Option<std::process::ChildStdout>,
+                     into: Arc<Mutex<Vec<u8>>>|
+     -> Option<std::thread::JoinHandle<()>> {
+        pipe.map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            let mut text = into.lock().unwrap();
+                            text.extend_from_slice(&buf[..n]);
+                            // A very long list of names would grow without
+                            // an end; the last words are the ones a failure
+                            // is told in.
+                            if text.len() > 512 * 1024 {
+                                let cut = text.len() - 512 * 1024;
+                                text.drain(..cut);
+                            }
+                        }
+                    }
+                }
+            })
+        })
+    };
+    let out_thread = read_into(child.stdout.take(), out.clone());
+    // The error pipe has a type of its own; the same reader is written
+    // out for it with a small bridge.
+    let err_thread = child.stderr.take().map(|mut pipe| {
+        let into = err.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let mut text = into.lock().unwrap();
+                        text.extend_from_slice(&buf[..n]);
+                        if text.len() > 512 * 1024 {
+                            let cut = text.len() - 512 * 1024;
+                            text.drain(..cut);
+                        }
+                    }
+                }
+            }
+        })
+    });
+    let mut last_emit = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{}: {}", what, e));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        if last_emit.elapsed() >= std::time::Duration::from_millis(250) {
+            last_emit = std::time::Instant::now();
+            let name = {
+                let text = out.lock().unwrap();
+                current_extract_name(&String::from_utf8_lossy(&text), kind)
+            };
+            let (done, files_done) = written_so_far(dest_dir);
+            let name = shown_name(&name.unwrap_or_default(), dest_dir);
+            emit_extract_progress(done, total_bytes, files_done, files_total, &name);
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|e| format!("{}: {}", what, e))?;
+    if let Some(thread) = out_thread {
+        let _ = thread.join();
+    }
+    if let Some(thread) = err_thread {
+        let _ = thread.join();
+    }
+    let stdout = out.lock().unwrap().clone();
+    let stderr = err.lock().unwrap().clone();
+    let name = current_extract_name(&String::from_utf8_lossy(&stdout), kind);
+    let (done, files_done) = written_so_far(dest_dir);
+    let name = shown_name(&name.unwrap_or_default(), dest_dir);
+    emit_extract_progress(done, total_bytes, files_done, files_total, &name);
+    Ok(ToolRun {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
 /// The bytes of every file inside an entry, links counted as nothing: a
 /// link is copied as a link, not by the bytes it points at.
 fn tree_bytes(path: &Path) -> u64 {
@@ -2007,16 +2258,16 @@ fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
     if output.status.success() {
         return Ok(());
     }
-    Err(tool_error_message(&output, what))
+    Err(tool_error_message(&output.stdout, &output.stderr, what))
 }
 
 /// The words of a failed tool run: the last line of its error output, or
 /// an "ERROR ..." line of its normal output when the errors went there
 /// (7z tells a missing volume of a split rar in its listing output).
-fn tool_error_message(output: &std::process::Output, what: &str) -> String {
-    let mut message = last_line(&String::from_utf8_lossy(&output.stderr));
+fn tool_error_message(stdout: &[u8], stderr: &[u8], what: &str) -> String {
+    let mut message = last_line(&String::from_utf8_lossy(stderr));
     if message.is_empty() {
-        let text = String::from_utf8_lossy(&output.stdout);
+        let text = String::from_utf8_lossy(stdout);
         for line in text.lines().rev() {
             let line = line.trim();
             if line.starts_with("ERROR") {
@@ -2496,6 +2747,7 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     if entry_exists(&target) {
         return Err(format!("{} already exists", target.display()));
     }
+    emit_extract_progress(0, 0, 0, 1, &name);
     // The file is written as it comes, not held in memory first: a
     // compressed file can hold more than the memory of the computer. The
     // temporary file is opened anew and private, so a link that was put in
@@ -2532,6 +2784,7 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
         let _ = fs::remove_file(&part);
         format!("{}: {}", target.display(), e)
     })?;
+    emit_extract_progress(0, 0, 1, 1, &name);
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":1}}",
         jstr(&archive.to_string_lossy()),
@@ -2777,6 +3030,10 @@ fn extract_entries(
     };
     require_regular_file(archive)?;
     check_names_can_be_given(names)?;
+    // The bytes and the number of files tell how far the unpacking has
+    // come. A listing that cannot be read leaves them unknown, the work
+    // goes on with the names it was given.
+    let (total_bytes, files_total) = extraction_totals(archive, kind, names, password);
     match kind {
         "zip" => {
             let mut command = Command::new("unzip");
@@ -2787,12 +3044,21 @@ fn extract_entries(
             command
                 .arg(tool_path(archive))
                 .arg("-d")
-                .arg(dest_dir)
-                .stdin(Stdio::null());
+                .arg(dest_dir);
             for name in names {
                 command.arg(glob_escape(name));
             }
-            run_tool(&mut command, "unzip")?;
+            let run = run_extract_tool(
+                &mut command,
+                dest_dir,
+                total_bytes,
+                files_total,
+                kind,
+                "unzip",
+            )?;
+            if !run.status.success() {
+                return Err(tool_error_message(&run.stdout, &run.stderr, "unzip"));
+            }
         }
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
             let flag = match kind {
@@ -2809,13 +3075,24 @@ fn extract_entries(
                 .arg(tool_path(archive))
                 .arg("-C")
                 .arg(dest_dir)
+                .arg("-v")
                 .arg("--no-same-owner")
                 .arg("--no-same-permissions")
                 .arg("--no-wildcards");
             for name in names {
                 command.arg(name);
             }
-            run_tool(&mut command, "tar")?;
+            let run = run_extract_tool(
+                &mut command,
+                dest_dir,
+                total_bytes,
+                files_total,
+                kind,
+                "tar",
+            )?;
+            if !run.status.success() {
+                return Err(tool_error_message(&run.stdout, &run.stderr, "tar"));
+            }
         }
         _ => {
             if !tool_exists("7z") {
@@ -2823,30 +3100,37 @@ fn extract_entries(
             }
             let mut command = Command::new("7z");
             command.arg("x").arg("-y");
+            // The log level makes 7z name each file it writes, so that the
+            // file in hand can be shown while the unpacking runs.
+            command.arg("-bb1");
             // An empty password keeps 7z from asking on its pipe, so a
             // locked archive fails with a message about its password.
             command.arg(format!("-p{}", password.unwrap_or("")));
             command
                 .arg(format!("-o{}", dest_dir.to_string_lossy()))
-                .arg(tool_path(archive))
-                .stdin(Stdio::null());
+                .arg(tool_path(archive));
             for name in names {
                 command.arg(glob_escape(name));
             }
-            let output = command
-                .output()
-                .map_err(|e| format!("7z is not available: {}", e))?;
-            if !output.status.success() {
+            let run = run_extract_tool(
+                &mut command,
+                dest_dir,
+                total_bytes,
+                files_total,
+                kind,
+                "7z",
+            )?;
+            if !run.status.success() {
                 // A wrong password makes 7z leave empty placeholder
                 // files behind, which the check below would take for a
                 // good unpacking. Say so plainly instead.
                 let report = format!(
                     "{}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
+                    String::from_utf8_lossy(&run.stdout),
+                    String::from_utf8_lossy(&run.stderr)
                 );
                 if report.contains("Wrong password") {
-                    return Err(tool_error_message(&output, "7z"));
+                    return Err(tool_error_message(&run.stdout, &run.stderr, "7z"));
                 }
                 // 7z leaves with an error over a volume the chosen files
                 // do not need (a missing part of a split rar, say) even
@@ -2857,7 +3141,7 @@ fn extract_entries(
                         .iter()
                         .all(|name| entry_exists(&dest_dir.join(name)));
                 if !all_there {
-                    return Err(tool_error_message(&output, "7z"));
+                    return Err(tool_error_message(&run.stdout, &run.stderr, "7z"));
                 }
             }
         }

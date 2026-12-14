@@ -154,6 +154,53 @@ QtObject {
             ? Math.min(1, progressItemDone / progressItemTotal) : 0;
         return Math.max(0, Math.min(1, (progressCurrent + part) / progressTotal));
     }
+    // The copying, moving, deleting and trashing that waits while another
+    // one is in hand. Each job is {kind, paths, destination}; a job that
+    // waits is named in the words of the progress.
+    property var operationQueue: []
+
+    // A new job stands at the end of the line. It begins by itself when
+    // nothing else is in hand.
+    function enqueueOperation(job) {
+        operationQueue = operationQueue.concat([job]);
+        if (!progressActive)
+            startNextOperation();
+    }
+
+    function startNextOperation() {
+        if (progressActive || operationQueue.length === 0)
+            return;
+        var job = operationQueue[0];
+        operationQueue = operationQueue.slice(1);
+        if (job.kind === "copy")
+            runCopy(job.paths, job.destination);
+        else if (job.kind === "move")
+            runMove(job.paths, job.destination);
+        else if (job.kind === "delete")
+            runDelete(job.paths);
+        else if (job.kind === "trash")
+            runTrash(job.paths);
+    }
+
+    // The work in hand is over; the next one in the line takes its place.
+    function endOperation() {
+        progressActive = false;
+        resetProgressItem();
+    }
+
+    // The user stops the work: what waits in the line is let go too.
+    function cancelOperations() {
+        operationQueue = [];
+        Helper.cancelTransfers();
+    }
+
+    onProgressActiveChanged: {
+        // An unpacking or a compressing can hold the place as well; the
+        // line of copying, moving, deleting and trashing moves on when
+        // the place is free again.
+        if (!progressActive && operationQueue.length > 0)
+            Qt.callLater(startNextOperation);
+    }
 
     function resetProgressItem() {
         progressName = "";
@@ -186,6 +233,12 @@ QtObject {
             fs.progressItemDone = Number(detail.done) || 0;
             fs.progressItemTotal = Number(detail.total) || 0;
             fs.progressName = detail.current ? String(detail.current) : "";
+            // An unpacking counts files of its own; the other work counts
+            // them where it was begun.
+            if (detail.files_total !== undefined) {
+                fs.progressCurrent = Number(detail.files_done) || 0;
+                fs.progressTotal = Number(detail.files_total) || 0;
+            }
             var now = Date.now();
             var cumulative = fs._progressBase + fs.progressItemDone;
             if (fs._progressLastAt > 0 && now > fs._progressLastAt && cumulative >= fs._progressLastCum) {
@@ -1560,8 +1613,10 @@ QtObject {
     function trashEntries(paths) {
         if (!paths || paths.length === 0)
             return;
-        if (progressActive)
-            return;
+        enqueueOperation({ "kind": "trash", "paths": paths.slice() });
+    }
+
+    function runTrash(paths) {
         // The row the entries stand on is kept, so the view does not jump
         // back to the first row when they are gone.
         var target = path;
@@ -1594,7 +1649,7 @@ QtObject {
                     forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
-                    progressActive = false;
+                    endOperation();
                     if (canceled) {
                         // The user stopped the work, the files that are
                         // still there stay as they are.
@@ -1615,8 +1670,10 @@ QtObject {
     function deleteEntries(paths) {
         if (!paths || paths.length === 0)
             return;
-        if (progressActive)
-            return;
+        enqueueOperation({ "kind": "delete", "paths": paths.slice() });
+    }
+
+    function runDelete(paths) {
         // The row the entries stand on is kept, so the view does not jump
         // back to the first row when they are gone.
         var target = path;
@@ -1649,7 +1706,7 @@ QtObject {
                     forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
-                    progressActive = false;
+                    endOperation();
                     if (canceled) {
                         // The user stopped the work.
                     } else if (failed > 0)
@@ -1673,8 +1730,14 @@ QtObject {
             checkTransferTargets("move", paths, destination);
             return;
         }
-        if (progressActive)
-            return;
+        enqueueOperation({
+            "kind": "move",
+            "paths": paths.slice(),
+            "destination": destination
+        });
+    }
+
+    function runMove(paths, destination) {
         // The row the entries stood on is kept, so that the view does not
         // jump back to the first row when they are gone.
         var target = path;
@@ -1713,7 +1776,7 @@ QtObject {
                         forgetFromClipboard([item]);
                 }
                 if (done === paths.length) {
-                    progressActive = false;
+                    endOperation();
                     if (canceled) {
                         // The user stopped the work, the files that were
                         // moved already stay where they are.
@@ -1743,8 +1806,14 @@ QtObject {
             checkTransferTargets("copy", paths, destination);
             return;
         }
-        if (progressActive)
-            return;
+        enqueueOperation({
+            "kind": "copy",
+            "paths": paths.slice(),
+            "destination": destination
+        });
+    }
+
+    function runCopy(paths, destination) {
         var origin = path;
         var done = 0;
         var failed = 0;
@@ -1767,7 +1836,7 @@ QtObject {
                     lastError = res && res.error ? res.error : I18n.t("op.cannotCopy");
                 }
                 if (done === paths.length) {
-                    progressActive = false;
+                    endOperation();
                     if (canceled) {
                         // The user stopped the work.
                     } else if (failed > 0)

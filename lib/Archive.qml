@@ -378,7 +378,6 @@ QtObject {
         if (!job || archive.busy || archive.extracting || Fs.progressActive)
             return;
         var args = [];
-        var total = 1;
         if (job.mode === "folder") {
             args = ["extract-to-folder", job.path];
         } else if (job.mode === "here") {
@@ -388,7 +387,6 @@ QtObject {
         } else if (job.mode === "selected") {
             var names = job.names || [];
             args = ["archive-extract", job.path].concat(names);
-            total = Math.max(1, names.length);
         } else {
             return;
         }
@@ -397,8 +395,11 @@ QtObject {
         archive.extractRequest += 1;
         var wanted = archive.extractRequest;
         Fs.progressOperation = I18n.t("progress.extracting");
+        // The helper says how many files and bytes the unpacking has in
+        // hand, so the count begins at nothing and fills as the work goes.
         Fs.progressCurrent = 0;
-        Fs.progressTotal = total;
+        Fs.progressTotal = 0;
+        Fs.resetProgressItem();
         Fs.progressActive = true;
         // A newline closes the pipe when there is no password; without it
         // the helper would wait for words that are never written.

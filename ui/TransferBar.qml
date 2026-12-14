@@ -23,6 +23,27 @@ Item {
     // from the picture to the words does not close them.
     property bool popupShown: false
 
+    // The name of a kind of work, as the file manager calls it.
+    function operationLabel(kind) {
+        if (kind === "copy")
+            return I18n.t("progress.copying");
+        if (kind === "move")
+            return I18n.t("progress.moving");
+        if (kind === "delete")
+            return I18n.t("progress.deleting");
+        if (kind === "trash")
+            return I18n.t("progress.trashing");
+        return "";
+    }
+
+    // A line for the work that waits behind the one in hand.
+    function queueLine(job) {
+        if (!job)
+            return "";
+        return operationLabel(job.kind) + " · "
+            + I18n.t("progress.items", job.paths ? job.paths.length : 0);
+    }
+
     Rectangle {
         id: bubble
         anchors.fill: parent
@@ -170,6 +191,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
+                    visible: Fs.progressTotal > 0
                     text: I18n.t("progress.current", Fs.progressCurrent, Fs.progressTotal)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -204,8 +226,9 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     visible: Fs.progressPhase.length > 0
-                    text: Fs.progressPhase === "copy"
-                        ? I18n.t("progress.phaseCopy") : I18n.t("progress.phaseRemove")
+                    text: Fs.progressPhase === "copy" ? I18n.t("progress.phaseCopy")
+                        : Fs.progressPhase === "extract" ? I18n.t("progress.phaseExtract")
+                        : I18n.t("progress.phaseRemove")
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
@@ -221,6 +244,42 @@ Item {
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
+
+                // The work that waits behind the one in hand: copying,
+                // moving, deleting and trashing, one after the other.
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.operationQueue.length > 0
+                    Layout.topMargin: Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
+                    text: I18n.t("progress.queue", Fs.operationQueue.length)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Repeater {
+                    // A long line would make the words taller than the
+                    // screen; the rest is counted in one line.
+                    model: Fs.operationQueue.slice(0, 3)
+
+                    delegate: Text {
+                        Layout.fillWidth: true
+                        text: bar.queueLine(modelData)
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSizeSmall
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.operationQueue.length > 3
+                    text: I18n.t("progress.queueMore", Fs.operationQueue.length - 3)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                }
             }
 
             Rectangle {
@@ -232,7 +291,7 @@ Item {
                 color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.t("common.cancel")
-                Accessible.onPressAction: Helper.cancelTransfers()
+                Accessible.onPressAction: Fs.cancelOperations()
 
                 Text {
                     id: cancelText
@@ -247,7 +306,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Helper.cancelTransfers()
+                    onClicked: Fs.cancelOperations()
                 }
             }
         }
