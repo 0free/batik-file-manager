@@ -12,12 +12,22 @@ Item {
     implicitHeight: bubbleSize
     z: 10
 
-    readonly property int bubbleSize: 42
+    readonly property int bubbleSize: 48
+    // The two rings speak of two scopes: the outer one is the whole work,
+    // the inner one is the item in hand.
     readonly property real ratio: Fs.progressFraction
+    readonly property real itemRatio: Fs.progressItemTotal > 0
+        ? Math.max(0, Math.min(1, Fs.progressItemDone / Fs.progressItemTotal)) : 0
     readonly property int percent: Fs.progressItemTotal > 0
         ? Math.round(100 * Math.min(1, Fs.progressItemDone / Fs.progressItemTotal)) : -1
     readonly property color ringBack: Theme.borderSoft
-    readonly property color ringFront: Theme.accent
+    // The whole work has a colour of its own, so that it is not taken for
+    // the item in hand.
+    readonly property color ringFront: Theme.success
+    readonly property color ringItem: Theme.accent
+    // The angle of the turning part while the whole work does not say how
+    // far it has come.
+    property real spinAngle: 0
     readonly property bool hovered: iconHover.hovered || popupHover.hovered
     // The words stay a little while after the mouse leaves, so that the way
     // from the picture to the words does not close them.
@@ -41,7 +51,9 @@ Item {
         if (!job)
             return "";
         return operationLabel(job.kind) + " · "
-            + I18n.t("progress.items", job.paths ? job.paths.length : 0);
+            + I18n.t("progress.items",
+                job.count !== undefined ? job.count
+                : (job.paths ? job.paths.length : 0));
     }
 
     Rectangle {
@@ -69,32 +81,54 @@ Item {
                 var ctx = getContext("2d");
                 ctx.reset();
                 var middle = Math.min(width, height) / 2;
-                var lineRadius = Math.max(1, middle - 2);
-                ctx.lineWidth = 3;
+                // Two circles, one inside the other, with a little room
+                // between them.
+                var outer = Math.max(1, middle - 3);
+                var inner = Math.max(1, middle - 8);
                 ctx.lineCap = "round";
+
+                // The paths the work runs on, so that both rings are read
+                // even where they have not begun.
+                ctx.lineWidth = 3;
                 ctx.strokeStyle = colour(bar.ringBack, 1);
                 ctx.beginPath();
-                ctx.arc(middle, middle, lineRadius, 0, Math.PI * 2);
+                ctx.arc(middle, middle, outer, 0, Math.PI * 2);
                 ctx.stroke();
-                ctx.strokeStyle = colour(bar.ringFront, 1);
-                var span = bar.ratio > 0
-                    ? Math.PI * 2 * bar.ratio : Math.PI * 0.65;
+                ctx.lineWidth = 2;
                 ctx.beginPath();
-                ctx.arc(middle, middle, lineRadius, -Math.PI / 2,
-                    -Math.PI / 2 + span);
+                ctx.arc(middle, middle, inner, 0, Math.PI * 2);
                 ctx.stroke();
+
+                // The whole work: the files that are done and the part of
+                // the one in hand. While it does not say how far it is, a
+                // part of the line turns.
+                ctx.strokeStyle = colour(bar.ringFront, 1);
+                ctx.lineWidth = 3;
+                var start = -Math.PI / 2;
+                var span = Math.PI * 2;
+                if (bar.ratio <= 0) {
+                    start = -Math.PI / 2 + bar.spinAngle * Math.PI / 180;
+                    span = Math.PI * 0.65;
+                } else {
+                    span *= bar.ratio;
+                }
+                ctx.beginPath();
+                ctx.arc(middle, middle, outer, start, start + span);
+                ctx.stroke();
+
+                // The item in hand, in the circle within.
+                if (bar.itemRatio > 0) {
+                    ctx.strokeStyle = colour(bar.ringItem, 1);
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(middle, middle, inner, -Math.PI / 2,
+                        -Math.PI / 2 + Math.PI * 2 * bar.itemRatio);
+                    ctx.stroke();
+                }
             }
 
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
-
-            RotationAnimator on rotation {
-                from: 0
-                to: 360
-                duration: 1200
-                loops: Animation.Infinite
-                running: Fs.progressActive && bar.ratio <= 0
-            }
         }
 
         Text {
@@ -130,8 +164,9 @@ Item {
     }
 
     onRatioChanged: {
+        // A work that begins again does not begin in the middle of a turn.
         if (ratio > 0)
-            ring.rotation = 0;
+            spinAngle = 0;
     }
 
     Timer {
@@ -146,9 +181,23 @@ Item {
         function onProgressTotalChanged() { ring.requestPaint() }
         function onProgressActiveChanged() { ring.requestPaint() }
         function onProgressFractionChanged() { ring.requestPaint() }
+        function onProgressItemDoneChanged() { ring.requestPaint() }
+        function onProgressItemTotalChanged() { ring.requestPaint() }
     }
 
     Component.onCompleted: ring.requestPaint()
+
+    // While the whole work does not say how far it has come, the outer
+    // ring turns.
+    NumberAnimation on spinAngle {
+        from: 0
+        to: 360
+        duration: 1200
+        loops: Animation.Infinite
+        running: Fs.progressActive && bar.ratio <= 0
+    }
+
+    onSpinAngleChanged: ring.requestPaint()
 
     // The words that belong to the work. They are only in the way when the
     // mouse asks for them.

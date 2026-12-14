@@ -154,52 +154,64 @@ QtObject {
             ? Math.min(1, progressItemDone / progressItemTotal) : 0;
         return Math.max(0, Math.min(1, (progressCurrent + part) / progressTotal));
     }
-    // The copying, moving, deleting and trashing that waits while another
-    // one is in hand. Each job is {kind, paths, destination}; a job that
-    // waits is named in the words of the progress.
+    // The jobs the helper has in hand and the ones that wait behind the one
+    // in hand. Each is {id, kind, count}. The helper owns the queue; this is
+    // a mirror of it, so that the window may close and open again and find
+    // the work going on.
     property var operationQueue: []
+    // The jobs that were done before this window was opened are history;
+    // they are not told again.
+    property bool _queueBaselineSeen: false
+    property var _seenFinished: ({})
+    property bool _backgroundProgress: false
+    property string _backgroundKey: ""
+    property int _idlePolls: 0
 
-    // A new job stands at the end of the line. It begins by itself when
-    // nothing else is in hand.
+    function startQueueWatch() {
+        Helper.startQueueWatch();
+    }
+
+    // A new job is given to the helper, which works through it on its own.
+    // The window may close; the work goes on.
     function enqueueOperation(job) {
-        operationQueue = operationQueue.concat([job]);
-        if (!progressActive)
-            startNextOperation();
+        var kind = job.kind;
+        var destination = job.destination ? job.destination : "-";
+        Helper.exec(["queue-add", kind, destination], function (res) {
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : I18n.t("op.cannotCheck"));
+                return;
+            }
+            fs.startQueueWatch();
+        }, false, JSON.stringify(job.paths || []));
+        startQueueWatch();
     }
 
-    function startNextOperation() {
-        if (progressActive || operationQueue.length === 0)
-            return;
-        var job = operationQueue[0];
-        operationQueue = operationQueue.slice(1);
-        if (job.kind === "copy")
-            runCopy(job.paths, job.destination);
-        else if (job.kind === "move")
-            runMove(job.paths, job.destination);
-        else if (job.kind === "delete")
-            runDelete(job.paths);
-        else if (job.kind === "trash")
-            runTrash(job.paths);
-    }
-
-    // The work in hand is over; the next one in the line takes its place.
-    function endOperation() {
-        progressActive = false;
-        resetProgressItem();
-    }
-
-    // The user stops the work: what waits in the line is let go too.
+    // The user stops the work: the helper stops the job in hand and lets go
+    // of the ones that wait. An unpacking that this window runs is stopped
+    // as well.
     function cancelOperations() {
-        operationQueue = [];
         Helper.cancelTransfers();
+        Helper.exec(["queue-cancel"], function (res) {
+            fs.operationQueue = [];
+            fs.progressActive = false;
+            fs._backgroundProgress = false;
+            fs.resetProgressItem();
+            fs.startQueueWatch();
+        });
     }
 
-    onProgressActiveChanged: {
-        // An unpacking or a compressing can hold the place as well; the
-        // line of copying, moving, deleting and trashing moves on when
-        // the place is free again.
-        if (!progressActive && operationQueue.length > 0)
-            Qt.callLater(startNextOperation);
+    function updateProgressSpeed() {
+        var now = Date.now();
+        var cumulative = fs._progressBase + fs.progressItemDone;
+        if (fs._progressLastAt > 0 && now > fs._progressLastAt
+                && cumulative >= fs._progressLastCum) {
+            var instant = (cumulative - fs._progressLastCum) * 1000
+                / (now - fs._progressLastAt);
+            fs.progressSpeed = fs.progressSpeed > 0
+                ? fs.progressSpeed * 0.6 + instant * 0.4 : instant;
+        }
+        fs._progressLastAt = now;
+        fs._progressLastCum = cumulative;
     }
 
     function resetProgressItem() {
@@ -214,42 +226,171 @@ QtObject {
     }
 
     // The helper's progress lines land here. A QtObject holds no child
-    // objects, so the signal is connected by hand.
-    Component.onCompleted: Helper.progressDetail.connect(function (detail) {
-            if (!fs.progressActive || !detail)
-                return;
-            var phase = detail.phase ? String(detail.phase) : "";
-            if (phase !== "" && phase !== fs.progressPhase) {
-                // A new phase of the same item (a move first copies, then
-                // removes): the bytes of the phase that is done stay in
-                // the count the speed is measured on.
-                if (fs.progressPhase !== "")
-                    fs._progressBase += fs.progressItemTotal;
-                fs.progressPhase = phase;
-                fs._progressLastAt = 0;
-                fs._progressLastCum = fs._progressBase;
-                fs.progressSpeed = 0;
+    // objects, so the signals are connected by hand.
+    Component.onCompleted: {
+        Helper.progressDetail.connect(function (detail) {
+            fs.applyProgressDetail(detail);
+        });
+        Helper.queueStatus.connect(function (status) {
+            fs.applyQueueStatus(status);
+        });
+        fs.startQueueWatch();
+        // Work that still waits from the last time (after a restart, say)
+        // is taken up again.
+        Helper.exec(["queue-resume"], null, true);
+    }
+
+    function applyProgressDetail(detail) {
+        if (!fs.progressActive || !detail)
+            return;
+        var phase = detail.phase ? String(detail.phase) : "";
+        if (phase !== "" && phase !== fs.progressPhase) {
+            // A new phase of the same item (a move first copies, then
+            // removes): the bytes of the phase that is done stay in the
+            // count the speed is measured on.
+            if (fs.progressPhase !== "")
+                fs._progressBase += fs.progressItemTotal;
+            fs.progressPhase = phase;
+            fs._progressLastAt = 0;
+            fs._progressLastCum = fs._progressBase;
+            fs.progressSpeed = 0;
+        }
+        fs.progressItemDone = Number(detail.done) || 0;
+        fs.progressItemTotal = Number(detail.total) || 0;
+        fs.progressName = detail.current ? String(detail.current) : "";
+        // An unpacking counts files of its own; the other work counts
+        // them where it was begun.
+        if (detail.files_total !== undefined) {
+            fs.progressCurrent = Number(detail.files_done) || 0;
+            fs.progressTotal = Number(detail.files_total) || 0;
+        }
+        fs.updateProgressSpeed();
+    }
+
+    // The state of the helper's queue. The window only reads it; the work
+    // itself does not live here and is not stopped when the window closes.
+    function applyQueueStatus(status) {
+        if (!status)
+            return;
+        var waiting = status.queue || [];
+        operationQueue = waiting.slice();
+        var finished = status.finished || [];
+        if (!_queueBaselineSeen) {
+            _queueBaselineSeen = true;
+            for (var b = 0; b < finished.length; b++)
+                _seenFinished[String(finished[b].id)] = true;
+        } else {
+            for (var i = 0; i < finished.length; i++) {
+                var job = finished[i];
+                var id = String(job.id);
+                if (_seenFinished[id])
+                    continue;
+                _seenFinished[id] = true;
+                fs.applyFinishedJob(job);
             }
-            fs.progressItemDone = Number(detail.done) || 0;
-            fs.progressItemTotal = Number(detail.total) || 0;
-            fs.progressName = detail.current ? String(detail.current) : "";
-            // An unpacking counts files of its own; the other work counts
-            // them where it was begun.
-            if (detail.files_total !== undefined) {
-                fs.progressCurrent = Number(detail.files_done) || 0;
-                fs.progressTotal = Number(detail.files_total) || 0;
+        }
+        if (status.running) {
+            _idlePolls = 0;
+            _backgroundProgress = true;
+            progressActive = true;
+            var kind = String(status.kind || "");
+            progressOperation = kind === "move" ? I18n.t("progress.moving")
+                : kind === "copy" ? I18n.t("progress.copying")
+                : kind === "trash" ? I18n.t("progress.trashing")
+                : I18n.t("progress.deleting");
+            var filesDone = Number(status.filesDone) || 0;
+            progressCurrent = filesDone;
+            progressTotal = Number(status.filesTotal) || 0;
+            // A new file begins with its own count of bytes, and a move
+            // starts a second phase on the same file.
+            var key = String(status.jobId || "") + ":" + filesDone;
+            if (key !== _backgroundKey) {
+                _backgroundKey = key;
+                progressPhase = "";
+                _progressBase = 0;
+                _progressLastAt = 0;
+                _progressLastCum = 0;
+                progressSpeed = 0;
             }
-            var now = Date.now();
-            var cumulative = fs._progressBase + fs.progressItemDone;
-            if (fs._progressLastAt > 0 && now > fs._progressLastAt && cumulative >= fs._progressLastCum) {
-                var instant = (cumulative - fs._progressLastCum) * 1000
-                    / (now - fs._progressLastAt);
-                fs.progressSpeed = fs.progressSpeed > 0
-                    ? fs.progressSpeed * 0.6 + instant * 0.4 : instant;
+            var phase = status.phase ? String(status.phase) : "";
+            if (phase !== progressPhase) {
+                if (progressPhase !== "")
+                    _progressBase += progressItemTotal;
+                progressPhase = phase;
+                _progressLastAt = 0;
+                _progressLastCum = _progressBase;
+                progressSpeed = 0;
             }
-            fs._progressLastAt = now;
-            fs._progressLastCum = cumulative;
-    });
+            progressItemDone = Number(status.bytesDone) || 0;
+            progressItemTotal = Number(status.bytesTotal) || 0;
+            progressName = status.current ? String(status.current) : "";
+            fs.updateProgressSpeed();
+        } else {
+            _backgroundKey = "";
+            if (waiting.length > 0 || _backgroundProgress) {
+                _idlePolls = 0;
+            } else {
+                _idlePolls = _idlePolls + 1;
+                if (_idlePolls >= 4)
+                    Helper.stopQueueWatch();
+            }
+            if (_backgroundProgress && waiting.length === 0) {
+                _backgroundProgress = false;
+                // An unpacking may hold the place as well.
+                if (!Helper.transferBusy) {
+                    progressActive = false;
+                    resetProgressItem();
+                }
+            }
+        }
+    }
+
+    // A job of the helper is done. The files are told to the user and the
+    // folder is read anew, also when this window was closed while it ran.
+    function applyFinishedJob(job) {
+        var paths = job.paths || [];
+        var count = paths.length;
+        forgetFromClipboard(paths);
+        var here = fs.path;
+        var touched = false;
+        for (var i = 0; i < paths.length; i++) {
+            var p = String(paths[i]);
+            var cut = p.lastIndexOf("/");
+            var parent = cut > 0 ? p.slice(0, cut) : "/";
+            if (parent === here)
+                touched = true;
+        }
+        if (touched) {
+            var left = [];
+            for (var s = 0; s < fs.selected.length; s++) {
+                if (paths.indexOf(fs.selected[s]) === -1)
+                    left.push(fs.selected[s]);
+            }
+            fs.selected = left;
+        }
+        var failed = Number(job.failed) || 0;
+        var kind = String(job.kind || "");
+        if (failed > 0) {
+            var why = job.error ? String(job.error) : "";
+            if (why === "") {
+                why = kind === "copy" ? I18n.t("op.cannotCopy")
+                    : kind === "move" ? I18n.t("op.cannotMove")
+                    : kind === "trash" ? I18n.t("op.cannotTrash")
+                    : I18n.t("op.cannotDelete");
+            }
+            fs.error(failed === 1 ? why : why + " (" + failed + ")");
+        } else if (kind === "copy") {
+            fs.notice(I18n.t("op.copied", job.destination));
+        } else if (kind === "move") {
+            fs.notice(I18n.t("op.moved", job.destination));
+        } else if (kind === "trash") {
+            fs.notice(count === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", count));
+        } else if (kind === "delete") {
+            fs.notice(count === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", count));
+        }
+        fs.refresh();
+        fs.treeChanged();
+    }
 
     property Timer directoryWatch: Timer {
         interval: 2000
@@ -1377,31 +1518,35 @@ QtObject {
     // ---------------------------------------------------------- operations
     // Put the selected files on the clipboard.
     function copySelection() {
-        if (selectedCount === 0)
+        copyPaths(selected.slice());
+    }
+
+    // Put the given files on the clipboard, whether they are picked out or
+    // only the entry of the context menu.
+    function copyPaths(paths) {
+        if (!paths || paths.length === 0)
             return;
-        var paths = [];
-        var list = selectedEntries();
-        for (var i = 0; i < list.length; i++)
-            paths.push(list[i].path);
-        clipboard = paths;
+        var list = paths.slice();
+        clipboard = list;
         clipboardMode = "copy";
-        putOnSystemClipboard(paths);
-        notice(I18n.t("menu.copied", paths.length));
+        putOnSystemClipboard(list);
+        notice(I18n.t("menu.copied", list.length));
     }
 
     // Put the selected files on the clipboard, they are moved when they are
     // pasted.
     function cutSelection() {
-        if (selectedCount === 0)
+        cutPaths(selected.slice());
+    }
+
+    function cutPaths(paths) {
+        if (!paths || paths.length === 0)
             return;
-        var paths = [];
-        var list = selectedEntries();
-        for (var i = 0; i < list.length; i++)
-            paths.push(list[i].path);
-        clipboard = paths;
+        var list = paths.slice();
+        clipboard = list;
         clipboardMode = "cut";
-        putOnSystemClipboard(paths);
-        notice(I18n.t("menu.cut", paths.length));
+        putOnSystemClipboard(list);
+        notice(I18n.t("menu.cut", list.length));
     }
 
     // A file that is gone from where it was is of no use on the clipboard:
@@ -1451,8 +1596,6 @@ QtObject {
             pasteFromSystemClipboard();
             return;
         }
-        if (progressActive)
-            return;
         var items = clipboard.slice();
         checkTransferTargets(clipboardMode === "cut" ? "move" : "copy", items, path);
     }
@@ -1462,8 +1605,6 @@ QtObject {
     // clipboard that holds no files is not a failure, there is nothing to
     // paste.
     function pasteFromSystemClipboard() {
-        if (progressActive)
-            return;
         Helper.exec(["clipboard-files-read"], function (res) {
             if (!res || res.ok !== true || !res.paths || res.paths.length === 0)
                 return;
@@ -1616,111 +1757,10 @@ QtObject {
         enqueueOperation({ "kind": "trash", "paths": paths.slice() });
     }
 
-    function runTrash(paths) {
-        // The row the entries stand on is kept, so the view does not jump
-        // back to the first row when they are gone.
-        var target = path;
-        var row = visibleRowOfAny(paths);
-        var done = 0;
-        var failed = 0;
-        var canceled = false;
-        var lastError = "";
-        progressOperation = I18n.t("progress.trashing");
-        progressCurrent = 0;
-        progressTotal = paths.length;
-        progressActive = true;
-        resetProgressItem();
-        for (var i = 0; i < paths.length; i++) {
-            // The name of the file is kept for the answer about its own
-            // trashing, the answer comes when the loop is over.
-            let item = paths[i];
-            Helper.execLong(["trash", item], function (res) {
-                done = done + 1;
-                progressCurrent = done;
-                resetProgressItem();
-                if (res && res.canceled) {
-                    canceled = true;
-                } else if (res && !res.ok) {
-                    failed = failed + 1;
-                    lastError = res && res.error ? res.error : I18n.t("op.cannotTrash");
-                } else if (res && res.ok) {
-                    // The file is gone, it is of no use on the clipboard
-                    // any more.
-                    forgetFromClipboard([item]);
-                }
-                if (done === paths.length) {
-                    endOperation();
-                    if (canceled) {
-                        // The user stopped the work, the files that are
-                        // still there stay as they are.
-                    } else if (failed > 0)
-                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
-                    else
-                        notice(paths.length === 1 ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
-                    selectIndexAfterLoad = path === target ? row : -1;
-                    if (path === target)
-                        selected = [];
-                    refresh();
-                    treeChanged();
-                }
-            });
-        }
-    }
-
     function deleteEntries(paths) {
         if (!paths || paths.length === 0)
             return;
         enqueueOperation({ "kind": "delete", "paths": paths.slice() });
-    }
-
-    function runDelete(paths) {
-        // The row the entries stand on is kept, so the view does not jump
-        // back to the first row when they are gone.
-        var target = path;
-        var row = visibleRowOfAny(paths);
-        var done = 0;
-        var failed = 0;
-        var canceled = false;
-        var lastError = "";
-        progressOperation = I18n.t("progress.deleting");
-        progressCurrent = 0;
-        progressTotal = paths.length;
-        progressActive = true;
-        resetProgressItem();
-        for (var i = 0; i < paths.length; i++) {
-            // The name of the file is kept for the answer about its own
-            // deleting, the answer comes when the loop is over.
-            let item = paths[i];
-            Helper.execLong(["delete", item], function (res) {
-                done = done + 1;
-                progressCurrent = done;
-                resetProgressItem();
-                if (res && res.canceled) {
-                    canceled = true;
-                } else if (res && !res.ok) {
-                    failed = failed + 1;
-                    lastError = res && res.error ? res.error : I18n.t("op.cannotDelete");
-                } else if (res && res.ok) {
-                    // The file is gone, it is of no use on the clipboard
-                    // any more.
-                    forgetFromClipboard([item]);
-                }
-                if (done === paths.length) {
-                    endOperation();
-                    if (canceled) {
-                        // The user stopped the work.
-                    } else if (failed > 0)
-                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
-                    else
-                        notice(paths.length === 1 ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
-                    selectIndexAfterLoad = path === target ? row : -1;
-                    if (path === target)
-                        selected = [];
-                    refresh();
-                    treeChanged();
-                }
-            });
-        }
     }
 
     function moveEntries(paths, destination, overwrite) {
@@ -1737,68 +1777,6 @@ QtObject {
         });
     }
 
-    function runMove(paths, destination) {
-        // The row the entries stood on is kept, so that the view does not
-        // jump back to the first row when they are gone.
-        var target = path;
-        var row = visibleRowOfAny(paths);
-        var done = 0;
-        var failed = 0;
-        var canceled = false;
-        var lastError = "";
-        progressOperation = I18n.t("progress.moving");
-        progressCurrent = 0;
-        progressTotal = paths.length;
-        progressActive = true;
-        resetProgressItem();
-        for (var i = 0; i < paths.length; i++) {
-            // The name of the file is kept for the answer about its own
-            // moving, the answer comes when the loop is over.
-            let item = paths[i];
-            Helper.execLong(["move", item, destination, "--overwrite"], function (res) {
-                done = done + 1;
-                progressCurrent = done;
-                resetProgressItem();
-                if (res && res.canceled) {
-                    canceled = true;
-                } else if (res && !res.ok) {
-                    failed = failed + 1;
-                    lastError = res && res.error ? res.error : I18n.t("op.cannotMove");
-                } else if (res && res.ok) {
-                    // The file is no longer where it was, it is of no use
-                    // on the clipboard any more. A cut that has been pasted
-                    // leaves the clipboard empty this way. A move onto the
-                    // place where the file already stands changes nothing,
-                    // such a file stays on the clipboard.
-                    var from = res.from === undefined ? "" : String(res.from);
-                    var to = res.to === undefined ? "" : String(res.to);
-                    if (from === "" || to === "" || from !== to)
-                        forgetFromClipboard([item]);
-                }
-                if (done === paths.length) {
-                    endOperation();
-                    if (canceled) {
-                        // The user stopped the work, the files that were
-                        // moved already stay where they are.
-                    } else if (failed > 0)
-                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
-                    else
-                        notice(I18n.t("op.moved", destination));
-                    // The entries that were moved leave the folder that is
-                    // shown: the entry that takes their place is picked out,
-                    // so that the view keeps its place. When they were not
-                    // in this folder, the selection stays as it is.
-                    if (row >= 0 && path === target) {
-                        selectIndexAfterLoad = row;
-                        selected = [];
-                    }
-                    refresh();
-                    treeChanged();
-                }
-            });
-        }
-    }
-
     function copyEntries(paths, destination, overwrite) {
         if (!paths || paths.length === 0 || !destination)
             return;
@@ -1811,45 +1789,6 @@ QtObject {
             "paths": paths.slice(),
             "destination": destination
         });
-    }
-
-    function runCopy(paths, destination) {
-        var origin = path;
-        var done = 0;
-        var failed = 0;
-        var canceled = false;
-        var lastError = "";
-        progressOperation = I18n.t("progress.copying");
-        progressCurrent = 0;
-        progressTotal = paths.length;
-        progressActive = true;
-        resetProgressItem();
-        for (var i = 0; i < paths.length; i++) {
-            Helper.execLong(["copy", paths[i], destination, "--overwrite"], function (res) {
-                done = done + 1;
-                progressCurrent = done;
-                resetProgressItem();
-                if (res && res.canceled) {
-                    canceled = true;
-                } else if (res && !res.ok) {
-                    failed = failed + 1;
-                    lastError = res && res.error ? res.error : I18n.t("op.cannotCopy");
-                }
-                if (done === paths.length) {
-                    endOperation();
-                    if (canceled) {
-                        // The user stopped the work.
-                    } else if (failed > 0)
-                        error(failed === 1 ? lastError : lastError + " (" + failed + ")");
-                    else
-                        notice(I18n.t("op.copied", destination));
-                    if (path === origin)
-                        selected = [];
-                    refresh();
-                    treeChanged();
-                }
-            });
-        }
     }
 
     // The files that a drag carries: the ones that are picked, or the entry

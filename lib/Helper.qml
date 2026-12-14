@@ -16,6 +16,10 @@ QtObject {
     // The work in the transfer queue says how far it has come, in bytes:
     // {done, total, phase ("copy"/"remove"), current (the file it is on)}.
     signal progressDetail(var detail)
+    // The state of the queue of copying, moving, deleting and trashing that
+    // the helper works through on its own, apart from this window. It keeps
+    // going when the window is closed.
+    signal queueStatus(var status)
 
     readonly property string binary: resolveBinary()
 
@@ -125,6 +129,61 @@ QtObject {
         onTriggered: {
             if (helper.transferProc.running)
                 helper.transferProc.signal(9);
+        }
+    }
+
+    // Copying, moving, deleting and trashing are not done by this window but
+    // by a helper that works through a queue of its own. The window only
+    // looks at how far that work has come, now and then, so that closing
+    // the window does not stop it and opening it again shows the work that
+    // still goes on.
+    property bool queueWatching: false
+    property var _queueStatusOut: []
+
+    property Process queueStatusProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._queueStatusOut.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishQueueStatus(exitCode)
+    }
+
+    property Timer queueStatusTimer: Timer {
+        interval: 600
+        repeat: true
+        running: helper.queueWatching
+        onTriggered: helper.readQueueStatus()
+    }
+
+    function startQueueWatch() {
+        queueWatching = true;
+        readQueueStatus();
+    }
+
+    function stopQueueWatch() {
+        queueWatching = false;
+    }
+
+    function readQueueStatus() {
+        if (queueStatusProc.running)
+            return;
+        _queueStatusOut = [];
+        queueStatusProc.command = [binary, "queue-status"];
+        queueStatusProc.running = true;
+    }
+
+    function finishQueueStatus(exitCode) {
+        var text = _queueStatusOut.join("").trim();
+        _queueStatusOut = [];
+        if (text.length === 0)
+            return;
+        try {
+            var status = JSON.parse(text);
+            if (status && typeof status === "object")
+                queueStatus(status);
+        } catch (e) {
         }
     }
 

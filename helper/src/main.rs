@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{IsTerminal, Read, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
@@ -4885,6 +4885,33 @@ fn paths_from_stdin() -> Vec<String> {
     split_paths(&text)
 }
 
+/// The files of a job in the background come as a JSON list through the
+/// pipe: a name may hold a newline, and a selection of thousands does not
+/// fit in a command line.
+fn json_paths_from_stdin() -> Vec<String> {
+    if std::io::stdin().is_terminal() {
+        return Vec::new();
+    }
+    let mut text = String::new();
+    if std::io::stdin()
+        .take(16 * 1024 * 1024)
+        .read_to_string(&mut text)
+        .is_err()
+    {
+        return Vec::new();
+    }
+    match json_parse(&text) {
+        Some(J::Arr(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                J::Str(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The files that are put on the clipboard come from the command line or,
 /// when it is empty, from the words that are written to the helper.
 fn cmd_clipboard_files(args: &[String]) -> Result<String, String> {
@@ -5144,6 +5171,594 @@ fn cmd_icon_themes() -> Result<String, String> {
     ))
 }
 
+// ------------------------------------------------ work in the background
+
+// Copying, moving, deleting and trashing outlive the window. The files
+// wait in a queue of their own on the disk, and a runner that was taken
+// out of the session of the window works through it. The window only
+// watches the state the runner writes, so closing it stops nothing.
+
+/// The folder of the queue and the state: the cache of the user, beside
+/// the pictures of the editor.
+fn jobs_root() -> PathBuf {
+    let cache = match env::var("XDG_CACHE_HOME") {
+        Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+        _ => PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/".to_string())).join(".cache"),
+    };
+    cache.join("batik").join("jobs")
+}
+
+fn jobs_queue(root: &Path) -> PathBuf {
+    root.join("queue")
+}
+
+fn pid_is_alive(pid: u32) -> bool {
+    pid > 0 && Path::new("/proc").join(pid.to_string()).exists()
+}
+
+/// The runner that holds the queue, when it is still alive.
+fn runner_pid(root: &Path) -> Option<u32> {
+    let text = fs::read_to_string(root.join("runner.lock")).ok()?;
+    let pid = text.trim().parse::<u32>().ok()?;
+    pid_is_alive(pid).then_some(pid)
+}
+
+/// Take the runner out of the session of the window, so that the work goes
+/// on when the window is closed (setsid is the tool of the system for it).
+fn ensure_runner(root: &Path) -> Result<(), String> {
+    if runner_pid(root).is_some() {
+        return Ok(());
+    }
+    fs::create_dir_all(jobs_queue(root))
+        .map_err(|e| format!("{}: {}", jobs_queue(root).display(), e))?;
+    let exe = env::current_exe()
+        .map_err(|e| format!("the helper cannot find itself: {}", e))?;
+    let log_path = root.join("runner.log");
+    let log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|e| format!("{}: {}", log_path.display(), e))?;
+    let errors = log
+        .try_clone()
+        .map_err(|e| format!("{}: {}", log_path.display(), e))?;
+    let started = Command::new("setsid")
+        .arg(&exe)
+        .arg("queue-runner")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(errors))
+        .spawn();
+    match started {
+        Ok(mut child) => {
+            // The runner is no child of the window, it is on its own now.
+            let _ = child.try_wait();
+            Ok(())
+        }
+        Err(_) => {
+            // A system without setsid: the work is done as well, it only
+            // stays in the session of the window.
+            Command::new(&exe)
+                .arg("queue-runner")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("cannot start the background work: {}", e))?;
+            Ok(())
+        }
+    }
+}
+
+struct QueueJob {
+    id: String,
+    kind: String,
+    destination: String,
+    paths: Vec<String>,
+}
+
+fn read_queue_job(dir: &Path) -> Option<QueueJob> {
+    let id = dir.file_name()?.to_string_lossy().to_string();
+    let kind = fs::read_to_string(dir.join("kind")).ok()?.trim().to_string();
+    if !matches!(kind.as_str(), "copy" | "move" | "delete" | "trash") {
+        return None;
+    }
+    let destination = fs::read_to_string(dir.join("destination")).unwrap_or_default();
+    let raw = fs::read(dir.join("paths")).ok()?;
+    let paths: Vec<String> = raw
+        .split(|b| *b == 0)
+        .filter(|part| !part.is_empty())
+        .map(|part| String::from_utf8_lossy(part).into_owned())
+        .collect();
+    if paths.is_empty() {
+        return None;
+    }
+    Some(QueueJob {
+        id,
+        kind,
+        destination,
+        paths,
+    })
+}
+
+/// The jobs that wait, oldest first. Their names are the time they were
+/// put in, so the order of copying them is the order they were asked for.
+fn queued_jobs(root: &Path) -> Vec<QueueJob> {
+    let mut jobs = Vec::new();
+    if let Ok(read) = fs::read_dir(jobs_queue(root)) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if entry.path().is_dir() {
+                if let Some(job) = read_queue_job(&entry.path()) {
+                    jobs.push(job);
+                }
+            }
+        }
+    }
+    jobs.sort_by(|a, b| a.id.cmp(&b.id));
+    jobs
+}
+
+struct WaitingJob {
+    id: String,
+    kind: String,
+    count: usize,
+}
+
+#[derive(Clone)]
+struct FinishedJob {
+    id: String,
+    kind: String,
+    paths: Vec<String>,
+    destination: String,
+    failed: usize,
+    error: String,
+}
+
+struct JobStatus {
+    pid: u32,
+    running: bool,
+    job_id: String,
+    kind: String,
+    destination: String,
+    path_count: usize,
+    files_done: usize,
+    files_total: usize,
+    bytes_done: u64,
+    bytes_total: u64,
+    phase: String,
+    current: String,
+    queue: Vec<WaitingJob>,
+    finished: Vec<FinishedJob>,
+}
+
+impl JobStatus {
+    fn idle(pid: u32) -> Self {
+        JobStatus {
+            pid,
+            running: false,
+            job_id: String::new(),
+            kind: String::new(),
+            destination: String::new(),
+            path_count: 0,
+            files_done: 0,
+            files_total: 0,
+            bytes_done: 0,
+            bytes_total: 0,
+            phase: String::new(),
+            current: String::new(),
+            queue: Vec::new(),
+            finished: Vec::new(),
+        }
+    }
+
+    fn render(&self) -> String {
+        let queue: Vec<String> = self
+            .queue
+            .iter()
+            .map(|job| {
+                format!(
+                    "{{\"id\":{},\"kind\":{},\"count\":{}}}",
+                    jstr(&job.id),
+                    jstr(&job.kind),
+                    job.count
+                )
+            })
+            .collect();
+        let finished: Vec<String> = self
+            .finished
+            .iter()
+            .map(|job| {
+                let paths: Vec<String> = job.paths.iter().map(|p| jstr(p)).collect();
+                format!(
+                    "{{\"id\":{},\"kind\":{},\"paths\":[{}],\"destination\":{},\"failed\":{},\"error\":{}}}",
+                    jstr(&job.id),
+                    jstr(&job.kind),
+                    paths.join(","),
+                    jstr(&job.destination),
+                    job.failed,
+                    jstr(&job.error)
+                )
+            })
+            .collect();
+        format!(
+            "{{\"pid\":{},\"running\":{},\"jobId\":{},\"kind\":{},\"destination\":{},\"pathCount\":{},\"filesDone\":{},\"filesTotal\":{},\"bytesDone\":{},\"bytesTotal\":{},\"phase\":{},\"current\":{},\"queue\":[{}],\"finished\":[{}]}}",
+            self.pid,
+            jbool(self.running),
+            jstr(&self.job_id),
+            jstr(&self.kind),
+            jstr(&self.destination),
+            self.path_count,
+            self.files_done,
+            self.files_total,
+            self.bytes_done,
+            self.bytes_total,
+            jstr(&self.phase),
+            jstr(&self.current),
+            queue.join(","),
+            finished.join(",")
+        )
+    }
+}
+
+/// The state is written beside it and moved over the old one, so that a
+/// reader never sees half a line.
+fn write_job_status(root: &Path, status: &JobStatus) {
+    let path = root.join("status.json");
+    let temp = root.join(format!("status.json.tmp.{}", std::process::id()));
+    if fs::write(&temp, status.render()).is_ok() {
+        let _ = fs::rename(&temp, &path);
+    }
+}
+
+fn waiting_jobs(root: &Path) -> Vec<WaitingJob> {
+    queued_jobs(root)
+        .iter()
+        .map(|job| WaitingJob {
+            id: job.id.clone(),
+            kind: job.kind.clone(),
+            count: job.paths.len(),
+        })
+        .collect()
+}
+
+fn jget_number(v: &J, key: &str) -> u64 {
+    match jget(v, key) {
+        Some(J::Num(n)) if n.is_finite() && *n > 0.0 => *n as u64,
+        _ => 0,
+    }
+}
+
+fn jget_text(v: &J, key: &str) -> String {
+    match jget(v, key) {
+        Some(J::Str(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+fn jget_true(v: &J, key: &str) -> bool {
+    matches!(jget(v, key), Some(J::Bool(true)))
+}
+
+/// A job is put in the queue and the runner is woken. The paths come as a
+/// JSON list through the pipe: a selection of thousands of files does not
+/// fit in a command line, and a name may hold every byte.
+fn cmd_queue_add(kind: &str, destination: &str, paths: &[String]) -> Result<String, String> {
+    if !matches!(kind, "copy" | "move" | "delete" | "trash") {
+        return Err(format!("unknown kind of work: {}", kind));
+    }
+    if paths.is_empty() {
+        return Err("nothing to work on".into());
+    }
+    if (kind == "copy" || kind == "move") && destination.is_empty() {
+        return Err("the place to work on is missing".into());
+    }
+    let root = jobs_root();
+    let queue = jobs_queue(&root);
+    fs::create_dir_all(&queue).map_err(|e| format!("{}: {}", queue.display(), e))?;
+    let id = format!(
+        "{:020}-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        std::process::id()
+    );
+    // The job is written out of the way first, so that the runner never
+    // reads half of it.
+    let temp = queue.join(format!(".new-{}", id));
+    let place = queue.join(&id);
+    fs::create_dir_all(&temp).map_err(|e| format!("{}: {}", temp.display(), e))?;
+    fs::write(temp.join("kind"), format!("{}\n", kind))
+        .map_err(|e| format!("{}: {}", temp.display(), e))?;
+    fs::write(temp.join("destination"), destination.as_bytes())
+        .map_err(|e| format!("{}: {}", temp.display(), e))?;
+    let mut list = Vec::new();
+    for path in paths {
+        list.extend_from_slice(path.as_bytes());
+        list.push(0);
+    }
+    fs::write(temp.join("paths"), &list).map_err(|e| format!("{}: {}", temp.display(), e))?;
+    fs::rename(&temp, &place).map_err(|e| format!("{}: {}", place.display(), e))?;
+    ensure_runner(&root)?;
+    let count = queued_jobs(&root).len();
+    Ok(format!(
+        "{{\"ok\":true,\"id\":{},\"queued\":{}}}",
+        jstr(&id),
+        count
+    ))
+}
+
+fn cmd_queue_resume() -> Result<String, String> {
+    let root = jobs_root();
+    if !queued_jobs(&root).is_empty() {
+        ensure_runner(&root)?;
+    }
+    Ok("{\"ok\":true}".into())
+}
+
+/// What the window reads: the state of the runner, or an empty state when
+/// no work has begun yet. A state that claims to run while its runner is
+/// gone is not believed.
+fn cmd_queue_status() -> Result<String, String> {
+    let root = jobs_root();
+    if let Ok(text) = fs::read_to_string(root.join("status.json")) {
+        if let Some(v) = json_parse(&text) {
+            if !jget_true(&v, "running") || runner_pid(&root).is_some() {
+                return Ok(text);
+            }
+        }
+    }
+    let mut status = JobStatus::idle(0);
+    status.queue = waiting_jobs(&root);
+    Ok(status.render())
+}
+
+/// Stop the whole work: the runner and the files it is working on are one
+/// session of their own, so the signal reaches them all.
+fn cmd_queue_cancel() -> Result<String, String> {
+    let root = jobs_root();
+    if let Some(pid) = runner_pid(&root) {
+        let _ = Command::new("kill")
+            .arg("-TERM")
+            .arg(format!("-{}", pid))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let _ = Command::new("kill")
+            .arg("-TERM")
+            .arg(pid.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        for _ in 0..10 {
+            if runner_pid(&root).is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    if let Ok(read) = fs::read_dir(jobs_queue(&root)) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || entry.path().is_dir() {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    if let Ok(read) = fs::read_dir(&root) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("current-") {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let _ = fs::remove_file(root.join("runner.lock"));
+    let status = JobStatus::idle(0);
+    write_job_status(&root, &status);
+    Ok("{\"ok\":true}".into())
+}
+
+/// Work through the queue, one job and one file after the other. Every
+/// file is its own command of the helper, so that the reports of the work
+/// and the words of a failure are the ones the file manager already knows.
+fn cmd_queue_runner() -> Result<String, String> {
+    let root = jobs_root();
+    let queue = jobs_queue(&root);
+    fs::create_dir_all(&queue).map_err(|e| format!("{}: {}", queue.display(), e))?;
+
+    // One runner per queue.
+    let lock_path = root.join("runner.lock");
+    let mut locked = None;
+    for _ in 0..2 {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(mut file) => {
+                let _ = write!(file, "{}", std::process::id());
+                locked = Some(file);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if runner_pid(&root).is_some() {
+                    return Ok("{\"ok\":true,\"running\":true}".into());
+                }
+                let _ = fs::remove_file(&lock_path);
+            }
+            Err(e) => return Err(format!("{}: {}", lock_path.display(), e)),
+        }
+    }
+    if locked.is_none() {
+        return Err("the background work is already running".into());
+    }
+    let me = std::process::id();
+
+    // A job that a runner was working on when it died is put back in the
+    // line: the files that were already done are skipped or replaced by
+    // the work itself.
+    if let Ok(read) = fs::read_dir(&root) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(id) = name.strip_prefix("current-") {
+                let target = queue.join(id);
+                if !entry_exists(&target) {
+                    let _ = fs::rename(entry.path(), &target);
+                } else {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+    }
+
+    let exe = env::current_exe().map_err(|e| format!("the helper cannot find itself: {}", e))?;
+    let mut finished: Vec<FinishedJob> = Vec::new();
+
+    loop {
+        let mut jobs = queued_jobs(&root);
+        if jobs.is_empty() {
+            let mut status = JobStatus::idle(me);
+            status.finished = finished.clone();
+            write_job_status(&root, &status);
+            let _ = fs::remove_file(&lock_path);
+            return Ok("{\"ok\":true,\"done\":true}".into());
+        }
+        let job = jobs.remove(0);
+        let waiting: Vec<WaitingJob> = jobs
+            .iter()
+            .map(|j| WaitingJob {
+                id: j.id.clone(),
+                kind: j.kind.clone(),
+                count: j.paths.len(),
+            })
+            .collect();
+        let from = queue.join(&job.id);
+        let current = root.join(format!("current-{}", job.id));
+        if fs::rename(&from, &current).is_err() {
+            // Another runner took it between the reading and the taking.
+            continue;
+        }
+
+        let mut status = JobStatus {
+            pid: me,
+            running: true,
+            job_id: job.id.clone(),
+            kind: job.kind.clone(),
+            destination: job.destination.clone(),
+            path_count: job.paths.len(),
+            files_done: 0,
+            files_total: job.paths.len(),
+            bytes_done: 0,
+            bytes_total: 0,
+            phase: if job.kind == "copy" || job.kind == "move" {
+                "copy".into()
+            } else {
+                "remove".into()
+            },
+            current: String::new(),
+            queue: waiting,
+            finished: finished.clone(),
+        };
+        write_job_status(&root, &status);
+
+        let mut failed = 0usize;
+        let mut last_error = String::new();
+        for (index, path) in job.paths.iter().enumerate() {
+            status.files_done = index;
+            status.files_total = job.paths.len();
+            status.bytes_done = 0;
+            status.bytes_total = 0;
+            status.phase = if job.kind == "copy" || job.kind == "move" {
+                "copy".into()
+            } else {
+                "remove".into()
+            };
+            status.current = path.clone();
+            write_job_status(&root, &status);
+
+            let mut command = Command::new(&exe);
+            command.arg(&job.kind).arg(path);
+            if job.kind == "copy" || job.kind == "move" {
+                command.arg(&job.destination).arg("--overwrite");
+            }
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let mut child = match command.spawn() {
+                Ok(child) => child,
+                Err(e) => {
+                    failed += 1;
+                    last_error = format!("cannot start the work: {}", e);
+                    status.files_done = index + 1;
+                    write_job_status(&root, &status);
+                    continue;
+                }
+            };
+            let mut answer: Option<String> = None;
+            if let Some(stdout) = child.stdout.take() {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(rest) = line.strip_prefix("PROGRESS ") {
+                        if let Some(v) = json_parse(rest) {
+                            status.bytes_done = jget_number(&v, "done");
+                            status.bytes_total = jget_number(&v, "total");
+                            let phase = jget_text(&v, "phase");
+                            if !phase.is_empty() {
+                                status.phase = phase;
+                            }
+                            let current = jget_text(&v, "current");
+                            if !current.is_empty() {
+                                status.current = current;
+                            }
+                            write_job_status(&root, &status);
+                        }
+                    } else if line.trim_start().starts_with('{') {
+                        answer = Some(line);
+                    }
+                }
+            }
+            let _ = child.wait();
+            status.files_done = index + 1;
+
+            let parsed = answer.as_deref().and_then(json_parse);
+            let ok = parsed.as_ref().map(|v| jget_true(v, "ok")).unwrap_or(false);
+            if !ok {
+                failed += 1;
+                last_error = parsed
+                    .as_ref()
+                    .and_then(|v| jget(v, "error"))
+                    .and_then(|v| match v {
+                        J::Str(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| "the work failed".into());
+            }
+            write_job_status(&root, &status);
+        }
+
+        finished.push(FinishedJob {
+            id: job.id.clone(),
+            kind: job.kind.clone(),
+            paths: job.paths.clone(),
+            destination: job.destination.clone(),
+            failed,
+            error: last_error,
+        });
+        if finished.len() > 20 {
+            finished.remove(0);
+        }
+        let _ = fs::remove_dir_all(&current);
+    }
+}
+
 // --------------------------------------------------------------------- main
 
 fn main() {
@@ -5277,6 +5892,22 @@ fn main() {
                 )
             }
         }
+        "queue-add" => {
+            if rest.len() < 2 {
+                Err("queue-add requires <kind> <destination>".into())
+            } else {
+                let destination = if rest[1] == "-" {
+                    String::new()
+                } else {
+                    rest[1].clone()
+                };
+                cmd_queue_add(&rest[0], &destination, &json_paths_from_stdin())
+            }
+        }
+        "queue-resume" => cmd_queue_resume(),
+        "queue-status" => cmd_queue_status(),
+        "queue-cancel" => cmd_queue_cancel(),
+        "queue-runner" => cmd_queue_runner(),
         "delete" => {
             if rest.is_empty() {
                 Err("delete requires a path".into())
