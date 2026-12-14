@@ -138,6 +138,12 @@ QtObject {
     // the helper's progress lines. progressCurrent counts the items that
     // are done; these say how far the one in hand has come.
     property string progressName: ""
+    // Where the work takes the item from and puts it, and the name of the
+    // item itself. A delete has no destination, an unpacking has no folder
+    // of its own to name.
+    property string progressSourceDir: ""
+    property string progressDestination: ""
+    property string progressItemName: ""
     property string progressPhase: ""
     property real progressItemDone: 0
     property real progressItemTotal: 0
@@ -214,8 +220,24 @@ QtObject {
         fs._progressLastCum = cumulative;
     }
 
+    // The folder and the name of a file in a path: the words of the progress
+    // window tell them apart, so that a long folder does not hide the name.
+    function splitPath(path) {
+        var text = String(path ? path : "");
+        var cut = text.lastIndexOf("/");
+        if (cut < 0)
+            return { dir: "", name: text };
+        return {
+            dir: cut === 0 ? "/" : text.substring(0, cut),
+            name: text.substring(cut + 1)
+        };
+    }
+
     function resetProgressItem() {
         progressName = "";
+        progressSourceDir = "";
+        progressDestination = "";
+        progressItemName = "";
         progressPhase = "";
         progressItemDone = 0;
         progressItemTotal = 0;
@@ -258,6 +280,7 @@ QtObject {
         fs.progressItemDone = Number(detail.done) || 0;
         fs.progressItemTotal = Number(detail.total) || 0;
         fs.progressName = detail.current ? String(detail.current) : "";
+        fs.progressItemName = fs.splitPath(fs.progressName).name;
         // An unpacking counts files of its own; the other work counts
         // them where it was begun.
         if (detail.files_total !== undefined) {
@@ -324,6 +347,12 @@ QtObject {
             progressItemDone = Number(status.bytesDone) || 0;
             progressItemTotal = Number(status.bytesTotal) || 0;
             progressName = status.current ? String(status.current) : "";
+            var source = fs.splitPath(progressName);
+            progressSourceDir = source.dir;
+            progressItemName = source.name;
+            // A delete and a move to the trash have no folder that they
+            // put the item into.
+            progressDestination = status.destination ? String(status.destination) : "";
             fs.updateProgressSpeed();
         } else {
             _backgroundKey = "";

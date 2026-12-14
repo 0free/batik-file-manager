@@ -247,15 +247,33 @@ Item {
                     horizontalAlignment: I18n.alignment
                 }
 
-                // The item in hand, as the work itself reports it: the
-                // place it works on, the bytes, the phase and how fast
-                // they go by. A move first writes to the destination and
-                // only then removes from the source, so the phase says
-                // which of the two is happening.
+                // Where the item comes from, where it goes and what it is
+                // called: three lines, so that a long folder does not hide
+                // the name of the item itself.
                 Text {
                     Layout.fillWidth: true
-                    visible: Fs.progressName.length > 0
-                    text: Fs.progressName
+                    visible: Fs.progressSourceDir.length > 0
+                    text: I18n.t("progress.sourceDir") + ": " + Fs.progressSourceDir
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideMiddle
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressDestination.length > 0
+                    text: I18n.t("progress.destDir") + ": " + Fs.progressDestination
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideMiddle
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: Fs.progressItemName.length > 0
+                    text: I18n.t("progress.item") + ": " + Fs.progressItemName
                     color: Theme.text
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
