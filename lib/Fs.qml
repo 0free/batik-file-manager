@@ -806,9 +806,11 @@ QtObject {
         var target = path;
         var token = ++listRequestToken;
         var query = searchText.trim();
-        // A search for similar files walks the tree with an empty needle
-        // and compares the entries by their numbers in applyFilter().
-        var useRecursive = (query.length > 0 || similarSearch) && Config.searchSubfolders;
+        // A search for similar files stays in this folder: the plain
+        // listing of the folder is read and the entries are compared by
+        // their numbers in applyFilter(), so every file of the folder is
+        // looked at, not only the first ones a tree walk would bring.
+        var useRecursive = query.length > 0 && Config.searchSubfolders;
         // A plain text is matched in the helper while the tree is walked, so
         // matches in the sub-folders are found however deep they lie and
         // however many files the tree holds. A regular expression is looked
@@ -819,7 +821,7 @@ QtObject {
         var args;
         if (useRecursive) {
             var run = Config.searchRegex ? fs.literalRunOf(query) : "";
-            var needle = similarSearch ? "" : (Config.searchRegex ? run : query);
+            var needle = Config.searchRegex ? run : query;
             args = ["search", target, needle, "5000",
                 Config.searchFolders ? "1" : "0",
                 Config.searchFiles ? "1" : "0"];
@@ -1336,6 +1338,13 @@ QtObject {
             notice(I18n.t("search.similarNeedFile"));
             return;
         }
+        // The similar ones are looked for in the folder the reference
+        // lives in. When it was picked out of search results from deeper
+        // down, go there first, so the folder and the matches are shown
+        // together.
+        var home = fs.parentDirOf(reference.path);
+        if (home.length > 0 && home !== path)
+            navigate(home);
         similarReference = reference;
         similarSearch = true;
         // The comparison takes the place of the name search.
@@ -1402,13 +1411,17 @@ QtObject {
                 // Time periods only apply when there is no search text.
                 if (!searching && period !== null && !matchesPeriod(e, period))
                     continue;
-                // The search for similar files: only the files that match
-                // the reference in size and change time (and, for pictures
-                // and videos, in their measures) stay.
+                // The search for similar files: only the files of this
+                // folder that match the reference in size and change time
+                // (and, for pictures and videos, in their measures) stay.
+                // The reference itself stays too, at the front below, so
+                // that the similar ones stand side by side with the file
+                // they are compared with.
                 if (similarSearch && similarReference) {
                     if (!Config.searchFiles)
                         continue;
-                    if (!similarTo(similarReference, e))
+                    if (e.path !== similarReference.path
+                            && !similarTo(similarReference, e))
                         continue;
                 }
                 // Case-insensitive regular expression search. An invalid
@@ -1432,6 +1445,18 @@ QtObject {
                 out.push(e);
             }
             var newVisible = sortEntries(out);
+            // The reference leads the similar files, so that in the grid
+            // and the list the ones that match stand right beside it.
+            if (similarSearch && similarReference && newVisible.length > 1) {
+                for (var r = 0; r < newVisible.length; r++) {
+                    if (newVisible[r].path === similarReference.path) {
+                        if (r > 0)
+                            newVisible = [newVisible[r]].concat(
+                                newVisible.slice(0, r), newVisible.slice(r + 1));
+                        break;
+                    }
+                }
+            }
             // Always assign: a filter that keeps the same number of entries
             // can still change which entries (or their order) are visible.
             visible = newVisible;
