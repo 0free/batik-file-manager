@@ -1464,10 +1464,17 @@ Item {
         Fs.progressOperation = I18n.t("progress.compressing");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
+        Fs.resetProgressItem();
+        // Where the first thing packed stands, and the folder the archive
+        // is made in: the same words every other picture carries.
+        Fs.progressSourceDir = Fs.parentDirOf(sources[0]);
+        Fs.progressDestination = Fs.parentDirOf(targetPath);
+        Fs.progressItemName = Fs.splitPath(sources[0]).name;
         Fs.progressActive = true;
         var password = canEncrypt() ? compressPassword : "";
         Helper.execLong(["compress", compressFormat, targetPath].concat(sources), function (res) {
             Fs.progressActive = false;
+            Fs.resetProgressItem();
             if (res && res.ok) {
                 toast.show(I18n.t("menu.compressed"));
                 Fs.refresh();

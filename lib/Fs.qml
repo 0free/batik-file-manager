@@ -267,6 +267,45 @@ QtObject {
         fs._backgroundLastCum = cumulative;
     }
 
+    // The folder that holds a path, and the name a folder for an archive
+    // gets: the same words the helper uses, so that the progress window of
+    // an unpacking or a packing can say where the work comes from and
+    // where it goes, like every other picture.
+    function parentDirOf(path) {
+        return splitPath(path).dir;
+    }
+
+    function folderNameOf(path) {
+        var name = splitPath(path).name;
+        var lower = name.toLowerCase();
+        var endings = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz"];
+        for (var i = 0; i < endings.length; i++) {
+            if (lower.endsWith(endings[i])) {
+                var head = name.substring(0, name.length - endings[i].length);
+                while (head.endsWith("."))
+                    head = head.substring(0, head.length - 1);
+                return head.length > 0 ? head : "archive";
+            }
+        }
+        var cut = name.lastIndexOf(".");
+        if (cut > 0 && cut < name.length - 1) {
+            var head2 = name.substring(0, cut);
+            var tail = name.substring(cut + 1);
+            if (tail.toLowerCase() === "rar") {
+                var lowerHead = head2.toLowerCase();
+                var start = lowerHead.length;
+                while (start > 0 && lowerHead.charAt(start - 1) >= "0"
+                        && lowerHead.charAt(start - 1) <= "9")
+                    start--;
+                if (start < lowerHead.length && lowerHead.substring(start - 4, start) === "part"
+                        && start > 4)
+                    return head2.substring(0, start - 4);
+            }
+            return head2;
+        }
+        return name;
+    }
+
     // The folder and the name of a file in a path: the words of the progress
     // window tell them apart, so that a long folder does not hide the name.
     function splitPath(path) {

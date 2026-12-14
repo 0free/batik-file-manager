@@ -340,8 +340,8 @@ Item {
                 // moving, deleting and trashing, one after the other.
                 Text {
                     Layout.fillWidth: true
-                    visible: !bar.localWork && Fs.operationQueue.length > 0
-                    Layout.topMargin: !bar.localWork && Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
+                    visible: Fs.operationQueue.length > 0
+                    Layout.topMargin: Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
                     text: I18n.t("progress.queue", Fs.operationQueue.length)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall
@@ -351,7 +351,7 @@ Item {
                 Repeater {
                     // A long line would make the words taller than the
                     // screen; the rest is counted in one line.
-                    model: bar.localWork ? [] : Fs.operationQueue.slice(0, 3)
+                    model: Fs.operationQueue.slice(0, 3)
 
                     delegate: Text {
                         Layout.fillWidth: true
@@ -365,7 +365,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: !bar.localWork && Fs.operationQueue.length > 3
+                    visible: Fs.operationQueue.length > 3
                     text: I18n.t("progress.queueMore", Fs.operationQueue.length - 3)
                     color: Theme.textDim
                     font.pixelSize: Theme.fontSizeSmall

@@ -241,6 +241,7 @@ QtObject {
     // Close the archive.
     function close() {
         Fs.progressActive = false;
+        Fs.resetProgressItem();
         archive.request += 1;
         archive.extractRequest += 1;
         archive.extracting = false;
@@ -404,6 +405,19 @@ QtObject {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 0;
         Fs.resetProgressItem();
+        // Where the archive stands, and where the unpacked files land, so
+        // that this picture's words say as much as any other's.
+        Fs.progressSourceDir = Fs.parentDirOf(job.path);
+        if (job.mode === "to") {
+            Fs.progressDestination = job.dest || "";
+        } else if (job.mode === "folder" || job.mode === "selected") {
+            var folder = Fs.folderNameOf(job.path);
+            Fs.progressDestination = Fs.progressSourceDir === "/"
+                ? "/" + folder
+                : Fs.progressSourceDir + "/" + folder;
+        } else {
+            Fs.progressDestination = Fs.progressSourceDir;
+        }
         Fs.progressActive = true;
         // A newline closes the pipe when there is no password; without it
         // the helper would wait for words that are never written.
@@ -416,6 +430,7 @@ QtObject {
                 return;
             archive.extracting = false;
             Fs.progressActive = false;
+            Fs.resetProgressItem();
             archive.busy = false;
             if (res && res.ok) {
                 archive.pendingPasswordJob = null;
