@@ -1800,6 +1800,23 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut Pr
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
+    // An item that is not there yet is copied straight to its name, so
+    // that it is seen in the destination while it is still arriving and
+    // fills up in the open. The place did not exist before, so a failure
+    // may take the half-made item away again. An item that replaces what
+    // is there still goes through the staged copy below, whose backup can
+    // be put back when the replacing copy fails.
+    if !entry_exists(target) {
+        return match copy_recursive(from, target, reporter) {
+            Ok(()) => Ok(None),
+            Err(error) => {
+                if entry_exists(target) {
+                    let _ = remove_entry(target);
+                }
+                Err(error)
+            }
+        };
+    }
     let staged = sibling_temp(target, "copy")?;
     if let Err(error) = copy_recursive(from, &staged, reporter) {
         if entry_exists(&staged) {
