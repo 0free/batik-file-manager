@@ -91,7 +91,8 @@ Rectangle {
         editValues = values;
     }
 
-    // The keys that pass the filter, by their name or their English text.
+    // The keys that pass the search, by their name, their English text
+    // or the text of the language itself.
     function filteredKeys() {
         var out = [];
         var needle = editFilter.toLowerCase();
@@ -99,10 +100,24 @@ Rectangle {
             var key = editKeys[i];
             if (!needle || key.toLowerCase().indexOf(needle) >= 0
                     || String(editReference[key] ? editReference[key] : "")
+                        .toLowerCase().indexOf(needle) >= 0
+                    || String(editValues[key] ? editValues[key] : "")
                         .toLowerCase().indexOf(needle) >= 0)
                 out.push(key);
         }
         return out;
+    }
+
+    // The first match is brought into sight, for the Enter key of the
+    // search field.
+    function jumpToFirstString() {
+        var item = stringResults.itemAt(0);
+        if (!item)
+            return;
+        var point = item.mapToItem(body, 0, 0);
+        var maxY = Math.max(0, scroll.contentHeight - scroll.height);
+        scroll.contentY = Math.max(0,
+            Math.min(maxY, body.y + point.y - Theme.spacing));
     }
 
     // Every string is written to the file of the language. The texts
@@ -125,6 +140,15 @@ Rectangle {
     Connections {
         target: Config
         function onLanguageChanged() { panel.loadEditStrings() }
+    }
+
+    // Ctrl+F brings the keyboard to the search of the strings, in the
+    // language section where hundreds of them stand.
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: panel.shown && panel.sectionIndex === 10
+        context: Qt.WindowShortcut
+        onActivated: stringFilter.focusInput()
     }
 
     // The panel slides in from the right (LTR) or left (RTL). It is anchored
@@ -1746,12 +1770,45 @@ Rectangle {
                     wrapMode: Text.Wrap
                 }
 
-                AppInput {
-                    id: stringFilter
+                Item {
                     width: body.width
-                    placeholder: I18n.t("settings.filterStrings")
-                    showClear: true
-                    onEdited: (v) => panel.editFilter = v
+                    height: 32
+
+                    AppInput {
+                        id: stringFilter
+                        anchors.fill: parent
+                        leadingSpace: 30
+                        placeholder: I18n.t("settings.filterStrings")
+                        showClear: true
+                        onEdited: (v) => {
+                            panel.editFilter = v;
+                            // The matches begin at the top, wherever the
+                            // reading had got to.
+                            scroll.contentY = 0;
+                        }
+                        onAccepted: panel.jumpToFirstString()
+                    }
+
+                    Icon {
+                        anchors.left: I18n.rtl ? undefined : parent.left
+                        anchors.right: I18n.rtl ? parent.right : undefined
+                        anchors.leftMargin: I18n.rtl ? 0 : 8
+                        anchors.rightMargin: I18n.rtl ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 18
+                        height: 18
+                        iconSize: 18
+                        source: Icons.file("search")
+                    }
+                }
+
+                Text {
+                    width: body.width
+                    visible: panel.editFilter.length > 0
+                    text: I18n.t("settings.stringsFound", panel.filteredKeys().length)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
                 }
 
                 AppButton {
@@ -1761,6 +1818,7 @@ Rectangle {
                 }
 
                 Repeater {
+                    id: stringResults
                     model: panel.filteredKeys()
 
                     delegate: Column {
