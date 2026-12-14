@@ -315,6 +315,11 @@ QtObject {
         if (status.running) {
             _idlePolls = 0;
             _backgroundProgress = true;
+            // An unpacking or packing that this window runs owns the
+            // progress picture. The background work goes on all the same,
+            // unseen until that other work is done.
+            if (Helper.transferBusy)
+                return;
             progressActive = true;
             var kind = String(status.kind || "");
             progressOperation = kind === "move" ? I18n.t("progress.moving")

@@ -375,7 +375,11 @@ QtObject {
     // archive puts the work aside and asks for the password instead of
     // telling that the work failed.
     function runExtract(job, password) {
-        if (!job || archive.busy || archive.extracting || Fs.progressActive)
+        // Copying and moving in the background show their own progress, but
+        // they do not hold the unpacking back: the two are separate kinds
+        // of work, and a transfer that runs for a long time must not stand
+        // in the way of an extraction.
+        if (!job || archive.busy || archive.extracting)
             return;
         var args = [];
         if (job.mode === "folder") {
@@ -411,7 +415,10 @@ QtObject {
             if (wanted !== archive.extractRequest)
                 return;
             archive.extracting = false;
-            Fs.progressActive = false;
+            // A background copy or move may still be going on; the next
+            // look at the queue takes the picture back without a gap.
+            if (!Fs._backgroundProgress)
+                Fs.progressActive = false;
             archive.busy = false;
             if (res && res.ok) {
                 archive.pendingPasswordJob = null;
