@@ -104,7 +104,9 @@ Rectangle {
     // Can the device be taken out of the machine? The drives of the system
     // cannot, the ones that are plugged in can.
     function canEject(device) {
-        return device.kind === "usb" || device.removable === true;
+        // The root mount is never taken out: the system lives on it.
+        return device.path !== "/"
+            && (device.kind === "usb" || device.removable === true);
     }
 
     // The menu of a device: it can be mounted, unmounted or taken out.
@@ -113,7 +115,8 @@ Rectangle {
             return;
         menuDevice = device;
         var items = [];
-        if (device.mounted)
+        // The root mount cannot be unmounted; the system lives on it.
+        if (device.mounted && device.path !== "/")
             items.push({ "id": "deviceunmount", "label": I18n.t("device.unmount"), "icon": "unmount" });
         else
             items.push({ "id": "devicemount", "label": I18n.t("device.mount"), "icon": "mount" });

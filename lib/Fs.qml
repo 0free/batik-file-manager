@@ -113,11 +113,12 @@ QtObject {
     // ones that are not. The ones that are not can be mounted, the ones
     // that are can be unmounted and taken out.
     property var devices: []
-    // Mounts excluding system disks (/ /boot /efi) so they are not shown
-    // in the devices sidebar by default.
+    // Mounts excluding system disks (/dev /boot /efi) so they are not shown
+    // in the devices sidebar by default. The root mount is shown: it is the
+    // drive the system lives on, and its free space matters.
     readonly property var userMounts: mounts.filter(function (m) {
         var p = String(m.path);
-        return m.total > 0 && p !== "/" && p !== "/dev" && !p.startsWith("/boot") && !p.startsWith("/efi");
+        return m.total > 0 && p !== "/dev" && !p.startsWith("/boot") && !p.startsWith("/efi");
     })
     property var history: []
     property int historyIndex: -1
