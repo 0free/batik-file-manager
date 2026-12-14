@@ -16,6 +16,10 @@ Item {
     property string compressPassword: ""
     // The files that are packed, they keep the names they have.
     property var compressSources: []
+    // An archive that is made over an existing file waits here until the
+    // question of replacing it is answered.
+    property string pendingCompressTarget: ""
+    property var pendingCompressSources: []
     property string extractSource: ""
     property string overwriteOperation: ""
     property var overwritePaths: []
@@ -876,6 +880,8 @@ Item {
             return "batik";
         case "compress":
             return I18n.t("dialog.compress");
+        case "compress-overwrite":
+            return I18n.t("dialog.overwriteTitle");
         case "password":
             return I18n.t("dialog.passwordTitle");
         case "extract-to":
@@ -908,6 +914,9 @@ Item {
             return I18n.t("dialog.aboutMessage");
         case "compress":
             return I18n.t("dialog.compressMessage", Fs.path);
+        case "compress-overwrite":
+            return I18n.t("dialog.compressExists",
+                Fs.splitPath(dialogs.pendingCompressTarget).name);
         case "password":
             return I18n.t("dialog.passwordMessage", Archive.passwordName());
         case "extract-to":
@@ -950,6 +959,8 @@ Item {
             return I18n.t("openWith.open");
         case "compress":
             return I18n.t("common.create");
+        case "compress-overwrite":
+            return I18n.t("dialog.replace");
         case "password":
             return I18n.t("common.ok");
         case "extract-to":
@@ -1081,6 +1092,10 @@ Item {
         case "compress":
             ok = dialogs.acceptCompress();
             break;
+        case "compress-overwrite":
+            dialogs.startCompress(dialogs.pendingCompressTarget,
+                dialogs.pendingCompressSources);
+            break;
         case "password":
             if (passwordInput.text.length === 0) {
                 nameError = I18n.t("dialog.passwordEmpty");
@@ -1117,6 +1132,8 @@ Item {
         compressLocation = "";
         compressPassword = "";
         compressSources = [];
+        pendingCompressTarget = "";
+        pendingCompressSources = [];
         openWithApp = null;
         openWithSearch = "";
         detailsQuestion++;
@@ -1461,6 +1478,28 @@ Item {
             nameError = I18n.t("dialog.badName");
             return false;
         }
+        // An archive made over a file that is already there replaces it.
+        // That is asked before anything is packed, with the file named.
+        Helper.exec(["stat", targetPath], function (res) {
+            if (dialogs.type !== "compress")
+                return;
+            if (res && res.ok) {
+                dialogs.pendingCompressTarget = targetPath;
+                dialogs.pendingCompressSources = sources.slice();
+                dialogs.type = "compress-overwrite";
+            } else {
+                dialogs.startCompress(targetPath, sources);
+                dialogs.close();
+            }
+        }, true);
+        // The dialog stays open while the helper answers; the answer
+        // either closes it or turns it into the question above.
+        return false;
+    }
+
+    // The packing itself, begun once the name is free or the replacing of
+    // what is there has been agreed to.
+    function startCompress(targetPath, sources) {
         Fs.progressOperation = I18n.t("progress.compressing");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;

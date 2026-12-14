@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "Tout sélectionner",
         "dialog.overwriteTitle": "Remplacer les éléments existants ?",
         "dialog.replace": "Écraser",
+        "dialog.compressExists": "\"{0}\" est déjà là. L'archive le remplace.",
         "dialog.badName": "Un nom ne peut pas contenir de chemin",
         "dialog.folderName": "Nom",
         "dialog.aboutMessage": "Un gestionnaire de fichiers pour le bureau.",

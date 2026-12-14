@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "تحديد الكل",
         "dialog.overwriteTitle": "استبدال العناصر الموجودة؟",
         "dialog.replace": "الكتابة فوق",
+        "dialog.compressExists": "\"{0}\" موجود بالفعل. سيستبدله الأرشيف.",
         "dialog.badName": "اسم الملف لا يمكن أن يحتوي على مسار",
         "dialog.folderName": "الاسم",
         "dialog.aboutMessage": "مدير ملفات لسطح المكتب.",

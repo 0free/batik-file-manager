@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "全选",
         "dialog.overwriteTitle": "替换已存在的项目？",
         "dialog.replace": "覆盖",
+        "dialog.compressExists": "\"{0}\" 已存在。创建压缩包将替换它。",
         "dialog.badName": "名称不能包含路径",
         "dialog.folderName": "名称",
         "dialog.aboutMessage": "一款桌面文件管理器。",

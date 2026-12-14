@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "Выбрать все",
         "dialog.overwriteTitle": "Заменить существующие элементы?",
         "dialog.replace": "Перезаписать",
+        "dialog.compressExists": "\"{0}\" уже здесь. Архив заменит его.",
         "dialog.badName": "Имя не может содержать путь",
         "dialog.folderName": "Имя",
         "dialog.aboutMessage": "Файловый менеджер для рабочего стола.",

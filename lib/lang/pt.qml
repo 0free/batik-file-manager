@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "Selecionar tudo",
         "dialog.overwriteTitle": "Substituir os itens existentes?",
         "dialog.replace": "Sobrescrever",
+        "dialog.compressExists": "\"{0}\" já está aqui. O arquivo o substitui.",
         "dialog.badName": "Um nome não pode conter um caminho",
         "dialog.folderName": "Nome",
         "dialog.aboutMessage": "Um gerenciador de arquivos para a área de trabalho.",

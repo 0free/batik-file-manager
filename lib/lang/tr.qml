@@ -23,6 +23,7 @@ QtObject {
         "dialog.overwriteSelectAll": "Tümünü seç",
         "dialog.overwriteTitle": "Mevcut öğeler değiştirilsin mi?",
         "dialog.replace": "Üzerine yaz",
+        "dialog.compressExists": "\"{0}\" zaten burada. Arşiv onu değiştirecek.",
         "dialog.badName": "Bir ad bir yol içeremez",
         "dialog.folderName": "Ad",
         "dialog.aboutMessage": "Masaüstü için bir dosya yöneticisi.",
