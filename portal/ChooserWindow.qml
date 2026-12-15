@@ -36,13 +36,11 @@ ShellRoot {
     property string message: ""
     property bool done: false
     property bool gridView: false
-    // While saving: the name tried now, and the number added to it
-    // when the plain name is already there ("_1", "_2", ...).
-    property string pendingName: ""
-    property string pendingExt: ""
+    // While saving: asking before a file that is already there is
+    // replaced by the save.
+    property bool confirmShown: false
     property string pendingUri: ""
     property string pendingFilename: ""
-    property int pendingSuffix: 0
 
     // Colours, as in Batik's own dark theme.
     readonly property color bg: "#161a21"
@@ -77,6 +75,7 @@ ShellRoot {
         folder = path;
         selectedPaths = [];
         message = "";
+        confirmShown = false;
         loadEntries();
     }
 
@@ -137,22 +136,9 @@ ShellRoot {
             message = "Please enter a name.";
             return;
         }
-        pendingName = name;
-        pendingExt = extInput.text;
-        pendingSuffix = 0;
-        trySaveName();
-    }
-
-    // Ask after the name in hand: the plain name first, then with
-    // "_1", "_2", ... added before the extension until the name is
-    // free. The boxes are filled with the name that is taken, so it
-    // can be read back from the dialog.
-    function trySaveName() {
-        var stem = pendingName + (pendingSuffix > 0 ? "_" + pendingSuffix : "");
-        var filename = joinNameExt(stem, pendingExt);
-        var target = (folder === "/" ? "" : folder) + "/" + filename;
+        pendingFilename = joinNameExt(name, extInput.text);
+        var target = (folder === "/" ? "" : folder) + "/" + pendingFilename;
         pendingUri = uriFor(target);
-        pendingFilename = filename;
         statOut = [];
         statProc.command = [helper, "stat", target];
         statProc.running = true;
@@ -336,10 +322,11 @@ ShellRoot {
         onExited: (exitCode) => {
             var res = root.parseOut(root.statOut);
             if (res && res.ok) {
-                root.pendingSuffix += 1;
-                root.trySaveName();
+                // Warn first: saving now replaces the file that is
+                // already there. Nothing is finished until the user
+                // chooses Replace in the popup.
+                root.confirmShown = true;
             } else {
-                root.fillNameBoxes(root.pendingFilename);
                 root.finish(0, [root.pendingUri]);
             }
         }
@@ -783,6 +770,85 @@ ShellRoot {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Warning, asked before a file that is already there is
+        // replaced by the save: Replace goes ahead, Cancel goes back
+        // to the dialog with the name boxes as they were.
+        Rectangle {
+            visible: root.confirmShown
+            anchors.fill: parent
+            color: "#000000"
+            opacity: 0.35
+            z: 9
+
+            MouseArea { anchors.fill: parent }
+        }
+
+        Rectangle {
+            visible: root.confirmShown
+            anchors.centerIn: parent
+            width: 400
+            height: 166
+            radius: 8
+            color: root.surface
+            border.width: 1
+            border.color: root.border
+            z: 10
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 12
+
+                Row {
+                    width: parent.width
+                    spacing: 10
+
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        source: "file://" + root.repoPath + "/icons/ui/exclamation.svg"
+                        smooth: true
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 32
+                        text: "Replace the existing file?"
+                        color: root.text
+                        font.pixelSize: 15
+                        font.bold: true
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: "\"" + root.pendingFilename + "\" already exists in this folder. Saving will replace it, and the file that is there now will be gone."
+                    color: root.text
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                }
+
+                Row {
+                    spacing: 8
+
+                    ChooserButton {
+                        caption: "Replace"
+                        primary: true
+                        onClicked: {
+                            root.confirmShown = false;
+                            root.finish(0, [root.pendingUri]);
+                        }
+                    }
+
+                    ChooserButton {
+                        caption: "Cancel"
+                        onClicked: root.confirmShown = false
                     }
                 }
             }
