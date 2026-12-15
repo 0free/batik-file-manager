@@ -327,6 +327,27 @@ binary.
   offers to mount it, to unmount it or to take it out of the machine. The
   disk manager of the desktop does the work, so that the rules of the system
   are kept.
+* **File dialog for other apps** – with the optional portal backend in
+  `portal/`, Batik can serve the `xdg-desktop-portal` file chooser of the
+  whole desktop, so the save and open dialogs of browsers and other apps
+  come from Batik. The save dialog holds the name and the extension in
+  separate boxes.
+
+## The portal file chooser (optional)
+
+Run `./portal/install.sh` to let Batik answer the `FileChooser` portal
+instead of the GTK backend. It installs `batik.portal` and a D-Bus service
+file for the current user and sets `org.freedesktop.impl.portal.FileChooser=batik`
+in `~/.config/xdg-desktop-portal/portals.conf`, then restarts the portal
+frontend. Only the file chooser is taken over; every other portal keeps
+its backend. In the save dialog the file name and its extension stand in
+separate boxes — the extension is prefilled from the name the app
+suggests and can be edited on its own; a compound ending such as
+`.tar.gz` is kept whole. To go back, set the `FileChooser` line in
+`portals.conf` to `gtk` again and restart `xdg-desktop-portal`.
+On systems where the session bus does not notice new service files at
+once (dbus-broker), a fresh login may be needed before the backend can
+be activated.
 
 ## Requirements
 
