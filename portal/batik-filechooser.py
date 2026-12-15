@@ -86,6 +86,30 @@ def as_str_list(value):
     return result
 
 
+def _unescape_mount(text):
+    # /proc/mounts writes a space in a path as \040, and friends.
+    return (text.replace("\\040", " ").replace("\\011", "\t")
+                .replace("\\012", "\n").replace("\\134", "\\"))
+
+
+def _fs_label(device):
+    """The volume label of a device, from /dev/disk/by-label."""
+    base = device.rsplit("/", 1)[-1]
+    if not base:
+        return None
+    folder = Path("/dev/disk/by-label")
+    try:
+        for link in folder.glob("*"):
+            try:
+                if link.resolve().name == base:
+                    return link.name
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return None
+
+
 class Chooser(Gtk.Window):
     """One portal question: save one file, open file(s), or save several."""
 
@@ -117,8 +141,11 @@ class Chooser(Gtk.Window):
                     ]
 
         self.set_title(title or self._default_title())
-        self.set_default_size(780, 540)
+        self.set_default_size(940, 540)
         self.set_modal(True)
+        # Set by the sidebar sync in _fill(): while it is on, a selection
+        # change in a sidebar list must not start another navigation.
+        self._sidebar_syncing = False
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         root.set_margin_top(12)
@@ -168,7 +195,163 @@ class Chooser(Gtk.Window):
             choose.connect("clicked", lambda _b: self._accept_folder(options))
             buttons.append(choose)
 
+        # The places and devices panel stands beside the list, as in
+        # Batik itself. The box built above (`root`) is the main column.
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        outer.append(self._build_sidebar())
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        root.set_hexpand(True)
+        outer.append(root)
+        self.set_child(outer)
+
         self._fill()
+
+    # ------------------------------------------------------------- sidebar
+
+    def _build_sidebar(self):
+        """The panel of places and devices beside the list."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.set_size_request(195, -1)
+        box.set_margin_top(10)
+        box.set_margin_bottom(10)
+        box.set_margin_start(8)
+        box.set_margin_end(8)
+
+        places_title = Gtk.Label(label="Places")
+        places_title.set_markup("<b>Places</b>")
+        places_title.set_xalign(0)
+        box.append(places_title)
+        self.places_list = Gtk.ListBox()
+        box.append(self.places_list)
+
+        devices_title = Gtk.Label(label="Devices")
+        devices_title.set_markup("<b>Devices</b>")
+        devices_title.set_xalign(0)
+        devices_title.set_margin_top(10)
+        box.append(devices_title)
+        self.devices_list = Gtk.ListBox()
+        box.append(self.devices_list)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_child(box)
+        scroll.set_vexpand(True)
+        self._build_sidebar_rows()
+        return scroll
+
+    def _build_sidebar_rows(self):
+        for lst in (self.places_list, self.devices_list):
+            while True:
+                child = lst.get_first_child()
+                if child is None:
+                    break
+                lst.remove(child)
+        for label, path in self._place_entries():
+            self.places_list.append(
+                self._sidebar_row(label, None, path, "folder-symbolic"))
+        for label, path in self._device_entries():
+            self.devices_list.append(
+                self._sidebar_row(label, str(path), path, "drive-harddisk-symbolic"))
+
+    def _sidebar_row(self, label, sublabel, path, icon_name):
+        row = Gtk.ListBoxRow()
+        row._path = path
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.set_margin_top(4)
+        box.set_margin_bottom(4)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
+        box.append(Gtk.Image.new_from_icon_name(icon_name))
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        name = Gtk.Label(label=label)
+        name.set_xalign(0)
+        name.set_ellipsize(Pango.EllipsizeMode.END)
+        texts.append(name)
+        if sublabel:
+            sub = Gtk.Label(label=sublabel)
+            sub.set_xalign(0)
+            sub.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            sub.get_style_context().add_class("dim-label")
+            texts.append(sub)
+        box.append(texts)
+        row.set_child(box)
+        # Navigation listens to real clicks on the row, not to the
+        # row-selected signal: GTK also sends that one, late and
+        # queued, for the selection the sidebar itself makes while it
+        # is rebuilt, and following those would jump to their folder.
+        click = Gtk.GestureClick(button=1)
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed",
+                      lambda _g, _n, _x, _y, p=path: self._navigate_sidebar(p))
+        row.add_controller(click)
+        return row
+
+    def _place_entries(self):
+        entries = [("Home", Path.home())]
+        dirs = [
+            ("Desktop", GLib.UserDirectory.DIRECTORY_DESKTOP, "Desktop"),
+            ("Documents", GLib.UserDirectory.DIRECTORY_DOCUMENTS, "Documents"),
+            ("Downloads", GLib.UserDirectory.DIRECTORY_DOWNLOAD, "Downloads"),
+            ("Music", GLib.UserDirectory.DIRECTORY_MUSIC, "Music"),
+            ("Pictures", GLib.UserDirectory.DIRECTORY_PICTURES, "Pictures"),
+            ("Videos", GLib.UserDirectory.DIRECTORY_VIDEOS, "Videos"),
+        ]
+        for label, kind, fallback in dirs:
+            where = GLib.get_user_special_dir(kind)
+            # Without an xdg-user-dirs setup every special folder is
+            # reported as the home folder itself; then the usual names
+            # under it are the places to offer.
+            if where and Path(where) != Path.home():
+                path = Path(where)
+            else:
+                path = Path.home() / fallback
+            if path.is_dir() and path != Path.home():
+                entries.append((label, path))
+        return entries
+
+    def _device_entries(self):
+        """The mounted devices, root first: the mounts of the kernel
+        without the virtual filesystems, each with the label of its
+        volume when the system gives it one."""
+        virtual = {
+            "squashfs", "autofs", "tmpfs", "cgroup2", "efivarfs", "debugfs",
+            "tracefs", "configfs", "fusectl", "bpf", "securityfs", "pstore",
+            "mqueue", "hugetlbfs", "binfmt_misc", "devtmpfs", "proc", "sysfs",
+        }
+        entries = []
+        seen = set()
+        try:
+            lines = Path("/proc/mounts").read_text().splitlines()
+        except OSError:
+            return entries
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 3 or parts[2] in virtual:
+                continue
+            device = _unescape_mount(parts[0])
+            mount = _unescape_mount(parts[1])
+            if mount in seen or not Path(mount).is_dir():
+                continue
+            seen.add(mount)
+            name = mount.rstrip("/").rsplit("/", 1)[-1]
+            label = _fs_label(device) or name or device.rsplit("/", 1)[-1]
+            entries.append((mount != "/", label, Path(mount)))
+        # Root is a device like the others, and it stands first.
+        entries.sort(key=lambda e: (e[0], str(e[2])))
+        return [(label, path) for _not_root, label, path in entries]
+
+    def _sync_sidebar(self):
+        for lst in (self.places_list, self.devices_list):
+            chosen = None
+            for row in lst:
+                if getattr(row, "_path", None) == self.folder:
+                    chosen = row
+                    break
+            lst.select_row(chosen)
+
+    def _navigate_sidebar(self, path):
+        if path is not None and path.is_dir() and path != self.folder:
+            self.folder = path
+            self._fill()
 
     # ------------------------------------------------------------- building
 
@@ -239,6 +422,15 @@ class Chooser(Gtk.Window):
                 break
             self.listbox.remove(child)
         self.path_label.set_text(str(self.folder))
+        # The places and devices panel follows the folder in hand; its
+        # rows are read again so that a device mounted meanwhile stands
+        # in it too.
+        self._sidebar_syncing = True
+        try:
+            self._build_sidebar_rows()
+            self._sync_sidebar()
+        finally:
+            self._sidebar_syncing = False
         if self.mode in ("directory", "savefiles"):
             self.folder_label.set_text(str(self.folder))
         try:
