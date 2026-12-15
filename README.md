@@ -340,10 +340,14 @@ instead of the GTK backend. It installs `batik.portal` and a D-Bus service
 file for the current user and sets `org.freedesktop.impl.portal.FileChooser=batik`
 in `~/.config/xdg-desktop-portal/portals.conf`, then restarts the portal
 frontend. Only the file chooser is taken over; every other portal keeps
-its backend. In the save dialog the file name and its extension stand in
-separate boxes — the extension is prefilled from the name the app
-suggests and can be edited on its own; a compound ending such as
-`.tar.gz` is kept whole. To go back, set the `FileChooser` line in
+its backend. The dialog itself is drawn with Quickshell, in Batik's own
+look — a small Python program only answers the portal on D-Bus and opens
+the Quickshell window (the quickshell binary of this repository, under
+`.vendor/`, is used when no `quickshell` is on the path), so Python with
+dbus is still needed for the backend. In the save dialog the file name
+and its extension stand in separate boxes — the extension is prefilled
+from the name the app suggests and can be edited on its own; a compound
+ending such as `.tar.gz` is kept whole. To go back, set the `FileChooser` line in
 `portals.conf` to `gtk` again and restart `xdg-desktop-portal`.
 On systems where the session bus does not notice new service files at
 once (dbus-broker), a fresh login may be needed before the backend can
