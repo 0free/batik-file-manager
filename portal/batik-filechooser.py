@@ -70,6 +70,31 @@ def as_str_list(value):
     return result
 
 
+def last_folder_file():
+    """Where the folder last used in a dialog is remembered."""
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(state) / "batik" / "portal-last-folder"
+
+
+def read_last_folder():
+    try:
+        saved = last_folder_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return saved if saved and Path(saved).is_dir() else None
+
+
+def remember_folder(folder):
+    if not folder or not Path(folder).is_dir():
+        return
+    try:
+        target = last_folder_file()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(folder) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def auto_answer(mode):
     """The testing answer of BATIK_PORTAL_AUTO, or None for a real dialog."""
     spec = os.environ.get("BATIK_PORTAL_AUTO", "")
@@ -119,7 +144,9 @@ def run_chooser(mode, title, options):
 
     start = as_path(options.get("directory")) or as_path(options.get("current_folder"))
     if not start or not Path(start).is_dir():
-        start = str(Path.home())
+        # No usable folder from the caller: where the last dialog was,
+        # else the home folder.
+        start = read_last_folder() or str(Path.home())
     suggested = str(options.get("current_name") or "")
 
     binary = quickshell_binary()
@@ -152,6 +179,7 @@ def run_chooser(mode, title, options):
                 continue
             response = int(answer.get("response", 1))
             uris = [str(u) for u in answer.get("uris") or []]
+            remember_folder(as_path(answer.get("folder")))
 
     if response != 0 or not uris:
         return response, {}

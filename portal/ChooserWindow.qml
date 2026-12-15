@@ -34,9 +34,15 @@ ShellRoot {
     property var entries: []
     property var selectedPaths: []
     property string message: ""
-    property bool confirmShown: false
-    property string pendingUri: ""
     property bool done: false
+    property bool gridView: false
+    // While saving: the name tried now, and the number added to it
+    // when the plain name is already there ("_1", "_2", ...).
+    property string pendingName: ""
+    property string pendingExt: ""
+    property string pendingUri: ""
+    property string pendingFilename: ""
+    property int pendingSuffix: 0
 
     // Colours, as in Batik's own dark theme.
     readonly property color bg: "#161a21"
@@ -58,7 +64,10 @@ ShellRoot {
         if (root.done)
             return;
         root.done = true;
-        console.log("CHOOSERRESULT " + JSON.stringify({ "response": response, "uris": uris }));
+        // The folder last browsed to goes with the answer, so the
+        // backend can remember it for the next dialog.
+        console.log("CHOOSERRESULT " + JSON.stringify(
+            { "response": response, "uris": uris, "folder": root.folder }));
         Qt.quit();
     }
 
@@ -68,7 +77,6 @@ ShellRoot {
         folder = path;
         selectedPaths = [];
         message = "";
-        confirmShown = false;
         loadEntries();
     }
 
@@ -129,9 +137,22 @@ ShellRoot {
             message = "Please enter a name.";
             return;
         }
-        var target = (folder === "/" ? "" : folder) + "/"
-            + joinNameExt(name, extInput.text);
+        pendingName = name;
+        pendingExt = extInput.text;
+        pendingSuffix = 0;
+        trySaveName();
+    }
+
+    // Ask after the name in hand: the plain name first, then with
+    // "_1", "_2", ... added before the extension until the name is
+    // free. The boxes are filled with the name that is taken, so it
+    // can be read back from the dialog.
+    function trySaveName() {
+        var stem = pendingName + (pendingSuffix > 0 ? "_" + pendingSuffix : "");
+        var filename = joinNameExt(stem, pendingExt);
+        var target = (folder === "/" ? "" : folder) + "/" + filename;
         pendingUri = uriFor(target);
+        pendingFilename = filename;
         statOut = [];
         statProc.command = [helper, "stat", target];
         statProc.running = true;
@@ -202,6 +223,27 @@ ShellRoot {
                 return true;
         }
         return false;
+    }
+
+    // The helper lives in <repo>/bin, so the repo's icons are beside it
+    // (a relative QML url resolves into Quickshell's own qrc tree).
+    readonly property string repoPath: {
+        var h = helper;
+        var cut = h.lastIndexOf("/bin/");
+        return cut > 0 ? h.substring(0, cut) : "";
+    }
+
+    function placeIcon(icon) {
+        var map = {
+            "home": "home", "desktop": "monitor", "document": "file",
+            "download": "download", "audio": "volume", "image": "image",
+            "video": "videoframe", "trash": "trash"
+        };
+        return "file://" + repoPath + "/icons/ui/" + (map[icon] || "folder") + ".svg";
+    }
+
+    function deviceIcon() {
+        return "file://" + repoPath + "/icons/ui/drive.svg";
     }
 
     function sizeText(size) {
@@ -294,8 +336,10 @@ ShellRoot {
         onExited: (exitCode) => {
             var res = root.parseOut(root.statOut);
             if (res && res.ok) {
-                root.confirmShown = true;
+                root.pendingSuffix += 1;
+                root.trySaveName();
             } else {
+                root.fillNameBoxes(root.pendingFilename);
                 root.finish(0, [root.pendingUri]);
             }
         }
@@ -377,10 +421,20 @@ ShellRoot {
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
-                            Text {
+                            Image {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: 8
+                                width: 16
+                                height: 16
+                                source: root.placeIcon(modelData.icon)
+                                smooth: true
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.leftMargin: 32
                                 anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 text: modelData.label
@@ -418,10 +472,20 @@ ShellRoot {
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
-                            Column {
+                            Image {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: 8
+                                width: 18
+                                height: 18
+                                source: root.deviceIcon()
+                                smooth: true
+                            }
+
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.leftMargin: 34
                                 anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 spacing: 0
@@ -461,13 +525,13 @@ ShellRoot {
                 color: root.border
             }
 
-            // The files of the folder in hand, and the bars below them.
+            // The files of the folder in hand; the save controls on top.
             Column {
                 width: parent.width - 195 - 1
                 height: parent.height
                 spacing: 0
 
-                // Header: up, and the place itself.
+                // Header: up, the place itself, and the view choice.
                 Row {
                     width: parent.width
                     height: 44
@@ -483,11 +547,16 @@ ShellRoot {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 110
+                        width: parent.width - 205
                         text: root.folder
                         color: root.text
                         font.pixelSize: 14
                         elide: Text.ElideMiddle
+                    }
+
+                    ChooserButton {
+                        caption: root.gridView ? "List" : "Grid"
+                        onClicked: root.gridView = !root.gridView
                     }
                 }
 
@@ -495,91 +564,6 @@ ShellRoot {
                     width: parent.width
                     height: 1
                     color: root.border
-                }
-
-                // The list of the folder.
-                ListView {
-                    id: fileList
-                    width: parent.width
-                    height: parent.height - 44 - 1
-                        - (root.mode === "save" ? 52 : 0) - 48
-                        - (root.message.length > 0 ? 22 : 0)
-                    clip: true
-                    model: root.entries
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        required property int index
-                        width: fileList.width
-                        height: 30
-                        readonly property bool chosen:
-                            root.selectedPaths.indexOf(modelData.path) >= 0
-                        color: chosen ? root.border
-                            : rowMouse.containsMouse ? root.surfaceHover : "transparent"
-
-                        Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 10
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.dir ? "▸" : "·"
-                                color: root.textDim
-                                font.pixelSize: 15
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 140
-                                text: modelData.name
-                                color: root.text
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.dir ? "" : root.sizeText(modelData.size)
-                                color: root.textDim
-                                font.pixelSize: 12
-                            }
-                        }
-
-                        MouseArea {
-                            id: rowMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (modelData.dir)
-                                    return;
-                                // A single click only picks the file
-                                // out. In the save dialog it must not
-                                // overwrite the name that was typed.
-                                if (root.multiple) {
-                                    var at = root.selectedPaths.indexOf(modelData.path);
-                                    if (at >= 0)
-                                        root.selectedPaths.splice(at, 1);
-                                    else
-                                        root.selectedPaths.push(modelData.path);
-                                    root.selectedPaths = root.selectedPaths.slice();
-                                } else {
-                                    root.selectedPaths = [modelData.path];
-                                }
-                            }
-                            onDoubleClicked: {
-                                if (modelData.dir) {
-                                    root.navigate(modelData.path);
-                                } else if (root.mode === "save") {
-                                    root.fillNameBoxes(String(modelData.name));
-                                } else if (root.mode === "open" && !root.multiple) {
-                                    root.finish(0, [root.uriFor(modelData.path)]);
-                                }
-                            }
-                        }
-                    }
                 }
 
                 // The name of the file to save, in its own two boxes.
@@ -600,7 +584,7 @@ ShellRoot {
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 250
+                        width: parent.width - 360
                         height: 32
                         radius: 6
                         color: root.surface
@@ -646,18 +630,7 @@ ShellRoot {
                     }
                 }
 
-                Text {
-                    visible: root.message.length > 0
-                    width: parent.width
-                    height: root.message.length > 0 ? 22 : 0
-                    leftPadding: 12
-                    text: root.message
-                    color: root.danger
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                }
-
-                // Cancel, and the action that takes the dialog's answer.
+                // Save (or Open/Choose), and Cancel.
                 Row {
                     width: parent.width
                     height: 48
@@ -678,49 +651,138 @@ ShellRoot {
                         onClicked: root.finish(1, [])
                     }
                 }
-            }
-        }
-
-        // Asked before a file that is already there is overwritten.
-        Rectangle {
-            visible: root.confirmShown
-            anchors.centerIn: parent
-            width: 380
-            height: 150
-            radius: 8
-            color: root.surface
-            border.width: 1
-            border.color: root.border
-            z: 10
-
-            Column {
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
 
                 Text {
+                    visible: root.message.length > 0
                     width: parent.width
-                    text: "This file is already here. Saving replaces it."
-                    color: root.text
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
+                    height: root.message.length > 0 ? 22 : 0
+                    leftPadding: 12
+                    text: root.message
+                    color: root.danger
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
                 }
 
-                Row {
-                    spacing: 8
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: root.border
+                }
 
-                    ChooserButton {
-                        caption: "Overwrite"
-                        primary: true
-                        onClicked: {
-                            root.confirmShown = false;
-                            root.finish(0, [root.pendingUri]);
+                // The files of the folder, as a list or as a grid.
+                GridView {
+                    id: fileGrid
+                    width: parent.width
+                    height: parent.height - 44 - 1 - 48 - 1
+                        - (root.mode === "save" ? 52 : 0)
+                        - (root.message.length > 0 ? 22 : 0)
+                    clip: true
+                    cellWidth: root.gridView ? 112 : width
+                    cellHeight: root.gridView ? 98 : 30
+                    model: root.entries
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        width: fileGrid.cellWidth
+                        height: fileGrid.cellHeight
+                        radius: 6
+                        readonly property bool chosen:
+                            root.selectedPaths.indexOf(modelData.path) >= 0
+                        color: chosen ? root.border
+                            : rowMouse.containsMouse ? root.surfaceHover : "transparent"
+
+                        // List layout: one line per file.
+                        Row {
+                            visible: !root.gridView
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 10
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.dir ? "▸" : "·"
+                                color: root.textDim
+                                font.pixelSize: 15
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 140
+                                text: modelData.name
+                                color: root.text
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.dir ? "" : root.sizeText(modelData.size)
+                                color: root.textDim
+                                font.pixelSize: 12
+                            }
                         }
-                    }
 
-                    ChooserButton {
-                        caption: "Cancel"
-                        onClicked: root.confirmShown = false
+                        // Grid layout: a big mark over the name.
+                        Column {
+                            visible: root.gridView
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 6
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData.dir ? "▸" : "·"
+                                color: modelData.dir ? root.accent : root.textDim
+                                font.pixelSize: 34
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: modelData.name
+                                color: root.text
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                maximumLineCount: 2
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        MouseArea {
+                            id: rowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (modelData.dir)
+                                    return;
+                                // A single click only picks the file
+                                // out. In the save dialog it must not
+                                // overwrite the name that was typed.
+                                if (root.multiple) {
+                                    var at = root.selectedPaths.indexOf(modelData.path);
+                                    if (at >= 0)
+                                        root.selectedPaths.splice(at, 1);
+                                    else
+                                        root.selectedPaths.push(modelData.path);
+                                    root.selectedPaths = root.selectedPaths.slice();
+                                } else {
+                                    root.selectedPaths = [modelData.path];
+                                }
+                            }
+                            onDoubleClicked: {
+                                if (modelData.dir) {
+                                    root.navigate(modelData.path);
+                                } else if (root.mode === "save") {
+                                    root.fillNameBoxes(String(modelData.name));
+                                } else if (root.mode === "open" && !root.multiple) {
+                                    root.finish(0, [root.uriFor(modelData.path)]);
+                                }
+                            }
+                        }
                     }
                 }
             }
