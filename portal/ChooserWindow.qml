@@ -356,11 +356,14 @@ ShellRoot {
     // --- a button --------------------------------------------------------
     component ChooserButton: Rectangle {
         property string caption: ""
+        // Name of an icons/ui mark ("" for none): the white uiw/ set
+        // is used on the blue primary buttons, ui/ on the others.
+        property string icon: ""
         property bool primary: false
         property bool enabledButton: true
         signal clicked
-        implicitWidth: Math.max(76, buttonText.implicitWidth + 24)
-        implicitHeight: 30
+        implicitWidth: Math.max(76, buttonRow.implicitWidth + 24)
+        implicitHeight: 32
         radius: 6
         color: !enabledButton ? root.surface
             : primary ? root.accent
@@ -369,12 +372,29 @@ ShellRoot {
         border.color: primary ? root.accent : root.border
         opacity: enabledButton ? 1 : 0.45
 
-        Text {
-            id: buttonText
+        Row {
+            id: buttonRow
             anchors.centerIn: parent
-            text: parent.caption
-            color: parent.primary && parent.enabledButton ? "#ffffff" : root.text
-            font.pixelSize: 13
+            spacing: 7
+
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: parent.parent.icon.length > 0
+                width: 16
+                height: 16
+                source: "file://" + root.repoPath + "/icons/"
+                    + (parent.parent.primary && parent.parent.enabledButton ? "uiw/" : "ui/")
+                    + parent.parent.icon + ".svg"
+                smooth: true
+            }
+
+            Text {
+                id: buttonText
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent.caption
+                color: parent.parent.primary && parent.parent.enabledButton ? "#ffffff" : root.text
+                font.pixelSize: 13
+            }
         }
 
         MouseArea {
@@ -549,6 +569,7 @@ ShellRoot {
 
                     ChooserButton {
                         caption: "Up"
+                        icon: "up"
                         enabledButton: root.folder !== "/"
                         onClicked: root.goUp()
                     }
@@ -564,6 +585,7 @@ ShellRoot {
 
                     ChooserButton {
                         caption: root.gridView ? "List" : "Grid"
+                        icon: root.gridView ? "list" : "grid"
                         onClicked: root.gridView = !root.gridView
                     }
                 }
@@ -650,12 +672,15 @@ ShellRoot {
                         caption: root.mode === "directory" ? "Choose"
                             : root.mode === "savefiles" ? "Save"
                             : root.mode === "open" ? "Open" : "Save"
+                        icon: root.mode === "open" || root.mode === "directory"
+                            ? "folderopen" : "save"
                         primary: true
                         onClicked: root.accept()
                     }
 
                     ChooserButton {
                         caption: "Cancel"
+                        icon: "close"
                         onClicked: root.finish(1, [])
                     }
                 }
@@ -862,6 +887,7 @@ ShellRoot {
 
                     ChooserButton {
                         caption: "Replace"
+                        icon: "save"
                         primary: true
                         onClicked: {
                             root.confirmShown = false;
@@ -871,6 +897,7 @@ ShellRoot {
 
                     ChooserButton {
                         caption: "Cancel"
+                        icon: "close"
                         onClicked: root.confirmShown = false
                     }
                 }
