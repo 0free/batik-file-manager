@@ -297,10 +297,13 @@ class Chooser(Gtk.Window):
             self._finish((0, {"uris": [path.as_uri()]}))
 
     def _on_selection_changed(self, _box, _row=None):
-        rows = self.listbox.get_selected_rows()
-        if self.mode == "save" and len(rows) == 1 and not rows[0]._is_dir:
-            self._fill_name_boxes(rows[0]._path.name)
+        # Selection alone never changes the save name. Browsing into a
+        # folder rebuilds the list and GTK selects its first row, which
+        # used to overwrite the typed/suggested name with that first
+        # file's name. Only activating a file (double click or Enter,
+        # see _on_row_activated) fills the name boxes.
         if self.mode == "open":
+            rows = self.listbox.get_selected_rows()
             names = [r._path.name for r in rows if not r._is_dir]
             self.chosen_label.set_text(", ".join(names))
 
