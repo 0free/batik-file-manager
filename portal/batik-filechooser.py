@@ -24,6 +24,7 @@ is skipped and a fixed answer is given ("cancel", "save:/path/file" or
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +45,8 @@ OBJECT_PATH = "/org/freedesktop/portal/desktop"
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def as_path(value):
@@ -172,14 +175,22 @@ def run_chooser(mode, title, options):
 
     response, uris = 1, []
     for line in done.stdout.splitlines():
-        if line.startswith("CHOOSERRESULT "):
-            try:
-                answer = json.loads(line[len("CHOOSERRESULT "):])
-            except ValueError:
-                continue
-            response = int(answer.get("response", 1))
-            uris = [str(u) for u in answer.get("uris") or []]
-            remember_folder(as_path(answer.get("folder")))
+        # Quickshell does not print console.log() bare: the line
+        # arrives coloured and prefixed ("DEBUG qml: CHOOSERRESULT
+        # {...}"), so look for the marker inside the cleaned line.
+        # Matching only at the very start missed every answer and
+        # every save looked like a cancel.
+        clean = ANSI_RE.sub("", line)
+        at = clean.find("CHOOSERRESULT ")
+        if at < 0:
+            continue
+        try:
+            answer = json.loads(clean[at + len("CHOOSERRESULT "):])
+        except ValueError:
+            continue
+        response = int(answer.get("response", 1))
+        uris = [str(u) for u in answer.get("uris") or []]
+        remember_folder(as_path(answer.get("folder")))
 
     if response != 0 or not uris:
         return response, {}

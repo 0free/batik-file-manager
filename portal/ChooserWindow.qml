@@ -232,6 +232,27 @@ ShellRoot {
         return "file://" + repoPath + "/icons/ui/drive.svg";
     }
 
+    // The mark of a folder or a file, from the same coloured type
+    // icons the file manager itself uses.
+    function entryIcon(entry) {
+        var base = "file://" + repoPath + "/icons/type/";
+        if (!entry)
+            return base + "file.svg";
+        if (entry.dir)
+            return base + (entry.link ? "folderopen" : "folder") + ".svg";
+        if (entry.link)
+            return base + "link.svg";
+        var byCategory = {
+            "image": "image", "video": "video", "audio": "audio",
+            "pdf": "pdf", "document": "document", "ebook": "document",
+            "spreadsheet": "spreadsheet", "presentation": "presentation",
+            "archive": "archive", "code": "code", "config": "config",
+            "font": "font", "app": "app", "disk": "disk",
+            "hidden": "hidden", "file": "file"
+        };
+        return base + (byCategory[entry.cat] || "file") + ".svg";
+    }
+
     function sizeText(size) {
         var value = Number(size) || 0;
         var units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -687,11 +708,12 @@ ShellRoot {
                             anchors.rightMargin: 12
                             spacing: 10
 
-                            Text {
+                            Image {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.dir ? "▸" : "·"
-                                color: root.textDim
-                                font.pixelSize: 15
+                                width: 20
+                                height: 20
+                                source: root.entryIcon(modelData)
+                                smooth: true
                             }
 
                             Text {
@@ -718,11 +740,12 @@ ShellRoot {
                             anchors.margins: 8
                             spacing: 6
 
-                            Text {
+                            Image {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: modelData.dir ? "▸" : "·"
-                                color: modelData.dir ? root.accent : root.textDim
-                                font.pixelSize: 34
+                                width: 44
+                                height: 44
+                                source: root.entryIcon(modelData)
+                                smooth: true
                             }
 
                             Text {
