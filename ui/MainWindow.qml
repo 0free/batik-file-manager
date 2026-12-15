@@ -383,6 +383,10 @@ FloatingWindow {
         detailColumnsEditor.show();
     }
 
+    function showDevicesPanel() {
+        devicesPanel.show();
+    }
+
     function showPeriodsPanel() {
         titleBar.closeMenus();
         Config.showSettings = true;
@@ -1090,6 +1094,7 @@ FloatingWindow {
                 Layout.fillHeight: true
                 visible: Config.showMainPanel
                 menuHost: window
+                onDevicesPanelRequested: window.showDevicesPanel()
             }
 
             ViewArea {
@@ -1548,6 +1553,18 @@ FloatingWindow {
     }
 
 
+    DevicesPanel {
+        id: devicesPanel
+        anchors.left: I18n.rtl ? parent.left : undefined
+        anchors.right: I18n.rtl ? undefined : parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        onOpenChanged: {
+            if (open)
+                Config.showSettings = false;
+        }
+    }
+
     ShortcutSettingsPanel {
         id: shortcutSettings
         anchors.left: I18n.rtl ? parent.left : undefined
@@ -1572,6 +1589,7 @@ FloatingWindow {
         else if (addressBar.locationMenuOpen) addressBar.closeLocationMenu();
         else if (categoryEditor.active) categoryEditor.close();
         else if (detailColumnsEditor.open) detailColumnsEditor.close();
+        else if (devicesPanel.open) devicesPanel.close();
         else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen || aboveLocationBarToolbar.menuOpen

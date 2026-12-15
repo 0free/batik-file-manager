@@ -13,6 +13,9 @@ Rectangle {
     property var menuHost: null
     // The device the menu was opened for.
     property var menuDevice: null
+    // The header of the devices asks for the panel with every device and
+    // every location.
+    signal devicesPanelRequested()
 
     Rectangle {
         anchors.left: I18n.rtl ? parent.left : parent.right
@@ -543,17 +546,35 @@ Rectangle {
                 visible: Config.showDevices && side.deviceList.length > 0
             }
 
-            Text {
+            Item {
                 width: content.width
+                height: 26
                 visible: Config.showDevices && side.deviceList.length > 0
-                text: I18n.t("sidebar.devices")
-                color: Theme.textFaint
-                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
-                font.letterSpacing: 0.8
-                leftPadding: I18n.rtl ? 0 : 8
-                rightPadding: I18n.rtl ? 8 : 0
-                bottomPadding: 4
-                horizontalAlignment: I18n.alignment
+
+                Text {
+                    anchors.left: I18n.rtl ? expandDevicesButton.right : parent.left
+                    anchors.right: I18n.rtl ? parent.right : expandDevicesButton.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: I18n.rtl ? 4 : 8
+                    anchors.rightMargin: I18n.rtl ? 8 : 4
+                    text: I18n.t("sidebar.devices")
+                    color: Theme.textFaint
+                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                    font.letterSpacing: 0.8
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
+                }
+
+                AppButton {
+                    id: expandDevicesButton
+                    anchors.left: I18n.rtl ? parent.left : undefined
+                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    buttonSize: 24
+                    icon: "fullscreen"
+                    tooltip: I18n.t("devicesPanel.openPanel")
+                    onClicked: side.devicesPanelRequested()
+                }
             }
 
             Repeater {

@@ -483,15 +483,17 @@ Item {
                                     }, mapToItem(null, m.x, m.y));
                                     return;
                                 }
-                                // The mouse was dragged, not clicked: the
-                                // folder is not opened.
+                                // A single click only picks the folder
+                                // out; a double click, below, opens it —
+                                // like the files in the main view. The
+                                // mouse being moved since the button went
+                                // down means a drag, which never opens.
                                 if (moved)
                                     return;
-                                // A folder in the tree opens on a single click.
-                                if (modelData.path !== Fs.path)
-                                    Fs.navigate(modelData.path);
                             }
                             onDoubleClicked: {
+                                if (moved)
+                                    return;
                                 if (modelData.path !== Fs.path)
                                     Fs.navigate(modelData.path);
                             }
