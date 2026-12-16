@@ -75,10 +75,64 @@ ShellRoot {
         if (!path || path === folder)
             return;
         folder = path;
+        pathInput.text = folder;
         selectedPaths = [];
         message = "";
         confirmShown = false;
         loadEntries();
+    }
+
+    // --- typing a place in the path box --------------------------------
+    // The path box shows the folder being looked at and can be typed
+    // in: a folder path goes there, a file path goes to its folder
+    // and picks the file out (in the save dialog, its name goes in
+    // the name boxes instead).
+    property string pendingTypedPath: ""
+    property int pendingTypedStage: 0
+    property var pathOut: []
+
+    function normalizeTypedPath(raw) {
+        var p = String(raw || "").trim();
+        if (p.indexOf("file://") === 0) {
+            p = p.substring(7);
+            try { p = decodeURIComponent(p); } catch (e) { }
+        }
+        if (p === "~")
+            p = home;
+        else if (p.indexOf("~/") === 0)
+            p = home + p.substring(1);
+        if (p.charAt(0) !== "/")
+            p = (folder === "/" ? "" : folder) + "/" + p;
+        var parts = [];
+        var segs = p.split("/");
+        for (var i = 0; i < segs.length; i++) {
+            if (segs[i] === "" || segs[i] === ".")
+                continue;
+            if (segs[i] === "..") {
+                parts.pop();
+            } else {
+                parts.push(segs[i]);
+            }
+        }
+        return "/" + parts.join("/");
+    }
+
+    function parentOf(p) {
+        var cut = p.lastIndexOf("/");
+        return cut <= 0 ? "/" : p.substring(0, cut);
+    }
+
+    function baseOf(p) {
+        return p.substring(p.lastIndexOf("/") + 1);
+    }
+
+    function goToTypedPath() {
+        var target = normalizeTypedPath(pathInput.text);
+        pendingTypedPath = target;
+        pendingTypedStage = 0;
+        pathOut = [];
+        pathProc.command = [helper, "stat", target];
+        pathProc.running = true;
     }
 
     function goUp() {
@@ -361,6 +415,67 @@ ShellRoot {
         }
     }
 
+    // Answers goToTypedPath(): stage 0 stats the typed place itself,
+    // stage 1 (save dialog, place not there yet) stats its folder.
+    Process {
+        id: pathProc
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => root.pathOut.push(data)
+        }
+        onExited: (exitCode) => {
+            var res = root.parseOut(root.pathOut);
+            var target = root.pendingTypedPath;
+
+            if (root.pendingTypedStage === 0 && res && res.ok) {
+                if (res.entry && res.entry.dir) {
+                    root.navigate(target);
+                    root.pathInput.text = root.folder;
+                } else if (root.mode === "directory") {
+                    root.navigate(root.parentOf(target));
+                    root.pathInput.text = root.folder;
+                    root.message = "That is a file. Please choose a folder.";
+                } else {
+                    var parent = root.parentOf(target);
+                    if (parent !== root.folder)
+                        root.navigate(parent);
+                    root.selectedPaths = [target];
+                    root.pathInput.text = root.folder;
+                    if (root.mode === "save")
+                        root.fillNameBoxes(root.baseOf(target));
+                    else if (root.mode === "open" && !root.multiple)
+                        root.finish(0, [root.uriFor(target)]);
+                }
+                return;
+            }
+
+            if (root.mode === "save") {
+                if (root.pendingTypedStage === 0) {
+                    root.pendingTypedStage = 1;
+                    root.pathOut = [];
+                    root.pathProc.command = [root.helper, "stat", root.parentOf(target)];
+                    root.pathProc.running = true;
+                    return;
+                }
+                if (res && res.ok && res.entry && res.entry.dir) {
+                    var into = root.parentOf(target);
+                    if (into !== root.folder)
+                        root.navigate(into);
+                    root.fillNameBoxes(root.baseOf(target));
+                    root.pathInput.text = root.folder;
+                    root.message = "";
+                } else {
+                    root.message = "No such folder for that name: " + target;
+                    root.pathInput.text = root.folder;
+                }
+                return;
+            }
+
+            root.message = "No such folder or file: " + target;
+            root.pathInput.text = root.folder;
+        }
+    }
+
     // --- a button --------------------------------------------------------
     component ChooserButton: Rectangle {
         property string caption: ""
@@ -582,13 +697,42 @@ ShellRoot {
                         onClicked: root.goUp()
                     }
 
-                    Text {
+                    // The place being looked at, editable: type a
+                    // folder or file path and press Enter to go
+                    // there (Ctrl+L jumps into this box).
+                    Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 205
-                        text: root.folder
-                        color: root.text
-                        font.pixelSize: 14
-                        elide: Text.ElideMiddle
+                        height: 32
+                        radius: 6
+                        color: root.surface
+                        border.width: 1
+                        border.color: pathInput.activeFocus ? root.accent : root.border
+
+                        TextInput {
+                            id: pathInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            text: root.folder
+                            color: root.text
+                            font.pixelSize: 13
+                            verticalAlignment: TextInput.AlignVCenter
+                            selectByMouse: true
+                            onAccepted: root.goToTypedPath()
+                            onActiveFocusChanged: {
+                                if (!activeFocus)
+                                    text = root.folder;
+                            }
+                        }
+                    }
+
+                    Shortcut {
+                        sequence: "Ctrl+L"
+                        onActivated: {
+                            pathInput.forceActiveFocus();
+                            pathInput.selectAll();
+                        }
                     }
 
                     ChooserButton {
