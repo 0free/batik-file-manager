@@ -487,9 +487,9 @@ ShellRoot {
         property bool primary: false
         property bool enabledButton: true
         signal clicked
-        implicitWidth: 32
-        implicitHeight: 32
-        radius: 6
+        implicitWidth: 36
+        implicitHeight: 36
+        radius: 8
         color: !enabledButton ? root.surface
             : primary ? root.accent
             : buttonMouse.containsMouse ? root.surfaceHover : root.surface
@@ -499,8 +499,8 @@ ShellRoot {
 
         Image {
             anchors.centerIn: parent
-            width: 18
-            height: 18
+            width: 20
+            height: 20
             source: "file://" + root.repoPath + "/icons/"
                 + (buttonRoot.primary && buttonRoot.enabledButton ? "uiw/" : "ui/")
                 + buttonRoot.icon + ".svg"
@@ -541,34 +541,36 @@ ShellRoot {
     // --- the window --------------------------------------------------------
     FloatingWindow {
         title: Quickshell.env("BATIK_CHOOSER_TITLE") || "Save"
-        implicitWidth: 940
-        implicitHeight: 540
-        minimumSize: Qt.size(700, 440)
+        implicitWidth: 960
+        implicitHeight: 556
+        minimumSize: Qt.size(720, 460)
         color: root.bg
 
         onClosed: root.finish(1, [])
 
-        Row {
+        Item {
             anchors.fill: parent
-            spacing: 0
 
             // Sidebar: places and devices.
             Rectangle {
-                width: 195
-                height: parent.height
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 212
                 color: root.surface
 
                 Column {
                     anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 4
+                    anchors.margins: 14
+                    spacing: 6
 
                     Text {
-                        text: "Places"
-                        color: root.text
-                        font.pixelSize: 13
+                        text: "PLACES"
+                        color: root.textDim
+                        font.pixelSize: 11
                         font.bold: true
-                        bottomPadding: 4
+                        font.letterSpacing: 1.2
+                        bottomPadding: 6
                     }
 
                     Repeater {
@@ -576,17 +578,17 @@ ShellRoot {
                         delegate: Rectangle {
                             required property var modelData
                             width: parent.width
-                            height: 28
-                            radius: 5
+                            height: 34
+                            radius: 8
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
                             Image {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: 8
-                                width: 16
-                                height: 16
+                                anchors.leftMargin: 12
+                                width: 17
+                                height: 17
                                 source: root.placeIcon(modelData.icon)
                                 smooth: true
                             }
@@ -594,9 +596,9 @@ ShellRoot {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: 32
+                                anchors.leftMargin: 40
                                 anchors.right: parent.right
-                                anchors.rightMargin: 8
+                                anchors.rightMargin: 10
                                 text: modelData.label
                                 color: root.text
                                 font.pixelSize: 13
@@ -614,12 +616,13 @@ ShellRoot {
                     }
 
                     Text {
-                        topPadding: 12
-                        bottomPadding: 4
-                        text: "Devices"
-                        color: root.text
-                        font.pixelSize: 13
+                        topPadding: 18
+                        bottomPadding: 6
+                        text: "DEVICES"
+                        color: root.textDim
+                        font.pixelSize: 11
                         font.bold: true
+                        font.letterSpacing: 1.2
                     }
 
                     Repeater {
@@ -627,15 +630,15 @@ ShellRoot {
                         delegate: Rectangle {
                             required property var modelData
                             width: parent.width
-                            height: 28
-                            radius: 5
+                            height: 34
+                            radius: 8
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
                             Image {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: 8
+                                anchors.leftMargin: 12
                                 width: 18
                                 height: 18
                                 source: root.deviceIcon()
@@ -645,9 +648,9 @@ ShellRoot {
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: 34
+                                anchors.leftMargin: 42
                                 anchors.right: parent.right
-                                anchors.rightMargin: 8
+                                anchors.rightMargin: 10
                                 spacing: 0
 
                                 Text {
@@ -680,26 +683,36 @@ ShellRoot {
             }
 
             Rectangle {
+                anchors.left: parent.left
+                anchors.leftMargin: 212
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
                 width: 1
-                height: parent.height
                 color: root.border
             }
 
             // The files of the folder in hand; the save controls on top.
+            // The whole column stands inside a padding of its own, with
+            // breathing room between its parts.
             Column {
-                width: parent.width - 195 - 1
-                height: parent.height
-                spacing: 0
+                anchors.left: parent.left
+                anchors.leftMargin: 212 + 1 + 16
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.top: parent.top
+                anchors.topMargin: 14
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 14
+                spacing: 12
 
                 // Header: up, the place itself, and the view choice.
                 Row {
                     width: parent.width
-                    height: 44
-                    spacing: 8
-
-                    Item { width: 10; height: 1 }
+                    height: 40
+                    spacing: 10
 
                     ChooserButton {
+                        anchors.verticalCenter: parent.verticalCenter
                         toolTip: "Up"
                         icon: "up"
                         enabledButton: root.folder !== "/"
@@ -711,9 +724,9 @@ ShellRoot {
                     // there (Ctrl+L jumps into this box).
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 106
-                        height: 32
-                        radius: 6
+                        width: parent.width - 92
+                        height: 36
+                        radius: 8
                         color: root.surface
                         border.width: 1
                         border.color: pathInput.activeFocus ? root.accent : root.border
@@ -721,8 +734,8 @@ ShellRoot {
                         TextInput {
                             id: pathInput
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             text: root.folder
                             color: root.text
                             font.pixelSize: 13
@@ -745,6 +758,7 @@ ShellRoot {
                     }
 
                     ChooserButton {
+                        anchors.verticalCenter: parent.verticalCenter
                         toolTip: root.gridView ? "List view" : "Grid view"
                         icon: root.gridView ? "list" : "grid"
                         onClicked: root.gridView = !root.gridView
@@ -761,23 +775,21 @@ ShellRoot {
                 Row {
                     visible: root.mode === "save"
                     width: parent.width
-                    height: root.mode === "save" ? 52 : 0
-                    spacing: 8
-
-                    Item { width: 10; height: 1 }
+                    height: root.mode === "save" ? 40 : 0
+                    spacing: 10
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Name:"
-                        color: root.text
-                        font.pixelSize: 13
+                        color: root.textDim
+                        font.pixelSize: 12
                     }
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 360
-                        height: 32
-                        radius: 6
+                        width: parent.width - 250
+                        height: 36
+                        radius: 8
                         color: root.surface
                         border.width: 1
                         border.color: nameInput.activeFocus ? root.accent : root.border
@@ -785,7 +797,8 @@ ShellRoot {
                         TextInput {
                             id: nameInput
                             anchors.fill: parent
-                            anchors.margins: 6
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             color: root.text
                             font.pixelSize: 13
                             verticalAlignment: TextInput.AlignVCenter
@@ -796,15 +809,15 @@ ShellRoot {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Extension:"
-                        color: root.text
-                        font.pixelSize: 13
+                        color: root.textDim
+                        font.pixelSize: 12
                     }
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 110
-                        height: 32
-                        radius: 6
+                        width: 120
+                        height: 36
+                        radius: 8
                         color: root.surface
                         border.width: 1
                         border.color: extInput.activeFocus ? root.accent : root.border
@@ -812,7 +825,8 @@ ShellRoot {
                         TextInput {
                             id: extInput
                             anchors.fill: parent
-                            anchors.margins: 6
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             color: root.text
                             font.pixelSize: 13
                             verticalAlignment: TextInput.AlignVCenter
@@ -824,12 +838,11 @@ ShellRoot {
                 // Save (or Open/Choose), and Cancel.
                 Row {
                     width: parent.width
-                    height: 48
-                    spacing: 8
-
-                    Item { width: 10; height: 1 }
+                    height: 40
+                    spacing: 10
 
                     ChooserButton {
+                        anchors.verticalCenter: parent.verticalCenter
                         toolTip: root.mode === "directory" ? "Choose"
                             : root.mode === "savefiles" ? "Save"
                             : root.mode === "open" ? "Open" : "Save"
@@ -840,6 +853,7 @@ ShellRoot {
                     }
 
                     ChooserButton {
+                        anchors.verticalCenter: parent.verticalCenter
                         toolTip: "Cancel"
                         icon: "close"
                         onClicked: root.finish(1, [])
@@ -849,8 +863,8 @@ ShellRoot {
                 Text {
                     visible: root.message.length > 0
                     width: parent.width
-                    height: root.message.length > 0 ? 22 : 0
-                    leftPadding: 12
+                    height: root.message.length > 0 ? 24 : 0
+                    leftPadding: 2
                     text: root.message
                     color: root.danger
                     font.pixelSize: 12
@@ -867,12 +881,14 @@ ShellRoot {
                 GridView {
                     id: fileGrid
                     width: parent.width
-                    height: parent.height - 44 - 1 - 48 - 1
-                        - (root.mode === "save" ? 52 : 0)
-                        - (root.message.length > 0 ? 22 : 0)
+                    height: parent.height - 40 - 1 - 40 - 1
+                        - (root.mode === "save" ? 40 : 0)
+                        - (root.message.length > 0 ? 24 : 0)
+                        - 12 * (4 + (root.mode === "save" ? 1 : 0)
+                            + (root.message.length > 0 ? 1 : 0))
                     clip: true
-                    cellWidth: root.gridView ? 112 : width
-                    cellHeight: root.gridView ? 98 : 30
+                    cellWidth: root.gridView ? 120 : width
+                    cellHeight: root.gridView ? 104 : 34
                     model: root.entries
 
                     delegate: Rectangle {
@@ -880,7 +896,7 @@ ShellRoot {
                         required property int index
                         width: fileGrid.cellWidth
                         height: fileGrid.cellHeight
-                        radius: 6
+                        radius: 8
                         readonly property bool chosen:
                             root.selectedPaths.indexOf(modelData.path) >= 0
                         color: chosen ? root.border
@@ -890,14 +906,14 @@ ShellRoot {
                         Row {
                             visible: !root.gridView
                             anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 10
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            spacing: 12
 
                             Image {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 20
-                                height: 20
+                                width: 22
+                                height: 22
                                 source: root.entryIcon(modelData)
                                 smooth: true
                             }
@@ -923,13 +939,13 @@ ShellRoot {
                         Column {
                             visible: root.gridView
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 6
+                            anchors.margins: 10
+                            spacing: 8
 
                             Image {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: 44
-                                height: 44
+                                width: 48
+                                height: 48
                                 source: root.entryIcon(modelData)
                                 smooth: true
                             }
@@ -1007,9 +1023,9 @@ ShellRoot {
         Rectangle {
             visible: root.confirmShown
             anchors.centerIn: parent
-            width: 400
-            height: 166
-            radius: 8
+            width: 410
+            height: 176
+            radius: 12
             color: root.surface
             border.width: 1
             border.color: root.border
@@ -1017,8 +1033,8 @@ ShellRoot {
 
             Column {
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
+                anchors.margins: 20
+                spacing: 14
 
                 Row {
                     width: parent.width
@@ -1037,7 +1053,7 @@ ShellRoot {
                         width: parent.width - 32
                         text: "Replace the existing file?"
                         color: root.text
-                        font.pixelSize: 15
+                        font.pixelSize: 16
                         font.bold: true
                     }
                 }
@@ -1051,7 +1067,7 @@ ShellRoot {
                 }
 
                 Row {
-                    spacing: 8
+                    spacing: 10
 
                     ChooserButton {
                         toolTip: "Replace"
