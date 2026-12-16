@@ -11,7 +11,7 @@
 // language.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -1431,6 +1431,35 @@ pub fn cmd_text_read(path: &str) -> Result<String, String> {
         lines_json(&lines),
         states_json(&states)
     ))
+}
+
+/// Write the text given on the pipe into a file. The file is opened in
+/// place and cut to its new length, so it keeps its owner and rights:
+/// a file of the administrator stays his, and writing it needs his
+/// password, which the interface asks for when this is refused.
+pub fn cmd_text_write(path: &str) -> Result<String, String> {
+    let file = Path::new(path);
+    let mut content = Vec::new();
+    std::io::stdin()
+        .take(TEXT_LIMIT + 1)
+        .read_to_end(&mut content)
+        .map_err(|e| format!("could not read the text: {}", e))?;
+    if content.len() as u64 > TEXT_LIMIT {
+        return Err(format!(
+            "{} is too big for the editor ({} MB at most)",
+            file.display(),
+            TEXT_LIMIT / (1024 * 1024)
+        ));
+    }
+    let mut out = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(file)
+        .map_err(|e| format!("{}: {}", file.display(), e))?;
+    out.write_all(&content)
+        .and_then(|_| out.flush())
+        .map_err(|e| format!("{}: {}", file.display(), e))?;
+    Ok("{\"ok\":true}".to_string())
 }
 
 /// Mark a piece of text that was changed.

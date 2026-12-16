@@ -7072,6 +7072,13 @@ fn main() {
                 editor::cmd_text_read(&rest[0])
             }
         }
+        "text-write" => {
+            if rest.is_empty() {
+                Err("text-write requires a path".into())
+            } else {
+                editor::cmd_text_write(&rest[0])
+            }
+        }
         "text-tokens" => {
             if rest.len() < 2 {
                 Err("text-tokens requires <language> <text>".into())

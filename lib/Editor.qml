@@ -151,21 +151,6 @@ QtObject {
         "code", "link", "key", "constant"
     ]
 
-    // The file that is written when the file is saved.
-    property FileView file: FileView {
-        path: editor.path
-        blockLoading: true
-        printErrors: true
-        onSaved: {
-            if (editor.textVersion === editor.saveVersion
-                    && editor.editVersion === editor.saveEditVersion)
-                editor.dirty = false;
-        }
-        onSaveFailed: (error) => {
-            editor.errorText = I18n.t("editor.saveFailed");
-        }
-    }
-
     // The file in the cache that holds the text while it is made ready.
     property FileView cache: FileView {
         path: Fs.env("HOME") + "/.cache/batik/editor.tmp"
@@ -296,14 +281,33 @@ QtObject {
     // The number of the lines of the file.
     readonly property int lineCount: lines.count
 
-    // Save the file.
+    // Save the file. The writing goes through the helper, like the
+    // reading: a file that the user may not write is refused, and the
+    // helper then asks for the administrator password and writes the
+    // file again as the administrator.
     function save() {
         if (!editor.opened || editor.path.length === 0)
             return;
         editor.errorText = "";
         editor.saveVersion = editor.textVersion;
         editor.saveEditVersion = editor.editVersion;
-        file.setText(editor.content());
+        var savedPath = editor.path;
+        var savedTextVersion = editor.textVersion;
+        var savedEditVersion = editor.editVersion;
+        var wanted = editor.openGeneration;
+        Helper.exec(["text-write", savedPath], function (res) {
+            // Another file was opened, or the editor was closed, while
+            // this one was being written. Its answer is no longer wanted.
+            if (wanted !== editor.openGeneration || editor.path !== savedPath)
+                return;
+            if (res && res.ok) {
+                if (editor.textVersion === savedTextVersion
+                        && editor.editVersion === savedEditVersion)
+                    editor.dirty = false;
+            } else {
+                editor.errorText = I18n.t("editor.saveFailed");
+            }
+        }, true, editor.content());
     }
 
     // Make the text ready and let the helper put it in order.
