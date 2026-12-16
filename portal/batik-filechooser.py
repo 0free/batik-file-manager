@@ -145,7 +145,15 @@ def run_chooser(mode, title, options):
     if auto is not None:
         return auto
 
-    start = as_path(options.get("directory")) or as_path(options.get("current_folder"))
+    # An app asking to *pick a folder* calls OpenFile with the
+    # "directory" option set; that needs its own dialog mode, or the
+    # app gets a file picker it cannot finish with a folder.
+    if mode == "open" and options.get("directory"):
+        mode = "directory"
+
+    # NB only current_folder is a path. "directory" above is a
+    # boolean option, not a place.
+    start = as_path(options.get("current_folder"))
     if not start or not Path(start).is_dir():
         # No usable folder from the caller: where the last dialog was,
         # else the home folder.

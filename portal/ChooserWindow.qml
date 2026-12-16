@@ -65,7 +65,9 @@ ShellRoot {
         // The folder last browsed to goes with the answer, so the
         // backend can remember it for the next dialog.
         console.log("CHOOSERRESULT " + JSON.stringify(
-            { "response": response, "uris": uris, "folder": root.folder }));
+            { "response": response, "uris": uris,
+              "folder": (root.mode === "directory" && root.selectedPaths.length > 0)
+                  ? root.selectedPaths[0] : root.folder }));
         Qt.quit();
     }
 
@@ -126,7 +128,10 @@ ShellRoot {
         } else if (mode === "open") {
             acceptOpen();
         } else {
-            finish(0, [uriFor(folder)]);
+            // Picking a folder: the clicked folder when there is
+            // one, otherwise the folder being looked at.
+            var chosen = selectedPaths.length > 0 ? selectedPaths[0] : folder;
+            finish(0, [uriFor(chosen)]);
         }
     }
 
@@ -200,6 +205,9 @@ ShellRoot {
     function entryShown(entry) {
         if (!entry || entry.hidden)
             return false;
+        // Picking a folder: files are not on offer at all.
+        if (mode === "directory")
+            return entry.dir;
         if (entry.dir)
             return true;
         if (mode !== "open" || filterPatterns.length === 0)
@@ -792,8 +800,15 @@ ShellRoot {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (modelData.dir)
+                                if (modelData.dir) {
+                                    // In the folder picker a click
+                                    // picks the folder itself; in the
+                                    // other dialogs folders are only
+                                    // entered, by double-clicking.
+                                    if (root.mode === "directory")
+                                        root.selectedPaths = [modelData.path];
                                     return;
+                                }
                                 // A single click only picks the file
                                 // out. In the save dialog it must not
                                 // overwrite the name that was typed.
