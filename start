@@ -2,7 +2,13 @@
 
 set -eu
 
-APP_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+SCRIPT="$0"
+case "$SCRIPT" in
+    */*) ;;
+    *) SCRIPT="$(command -v -- "$SCRIPT")" ;;
+esac
+SCRIPT="$(readlink -f -- "$SCRIPT")"
+APP_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd)"
 DEFAULT_HELPER="$APP_DIR/bin/batik-helper"
 HELPER_BIN="${BATIK_HELPER:-$DEFAULT_HELPER}"
 export BATIK_HELPER="$HELPER_BIN"
@@ -72,4 +78,9 @@ if [ -z "$QS" ]; then
 fi
 
 rm -f "$BUILD_LOG"
-exec "$QS" -p "$APP_DIR/shell.qml" "$@"
+
+# -n: quickshell leaves at once when this config is already running
+# (Batik itself also holds a single-instance lock). Any arguments,
+# such as the file a desktop entry passes with %f, go on to
+# quickshell after them.
+exec "$QS" -p "$APP_DIR/shell.qml" -n "$@"
