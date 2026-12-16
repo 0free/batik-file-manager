@@ -771,14 +771,17 @@ ShellRoot {
                     color: root.border
                 }
 
-                // The name of the file to save, in its own two boxes.
+                // The name of the file to save, in its own two boxes,
+                // with Save (or Open/Choose) and Cancel beside them.
+                // Outside the save dialog the boxes are hidden and only
+                // the buttons stand in this row.
                 Row {
-                    visible: root.mode === "save"
                     width: parent.width
-                    height: root.mode === "save" ? 40 : 0
+                    height: 40
                     spacing: 10
 
                     Text {
+                        visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Name:"
                         color: root.textDim
@@ -786,8 +789,9 @@ ShellRoot {
                     }
 
                     Rectangle {
+                        visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 250
+                        width: parent.width - 340
                         height: 36
                         radius: 8
                         color: root.surface
@@ -807,6 +811,7 @@ ShellRoot {
                     }
 
                     Text {
+                        visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Extension:"
                         color: root.textDim
@@ -814,6 +819,7 @@ ShellRoot {
                     }
 
                     Rectangle {
+                        visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
                         width: 120
                         height: 36
@@ -833,13 +839,6 @@ ShellRoot {
                             onAccepted: root.accept()
                         }
                     }
-                }
-
-                // Save (or Open/Choose), and Cancel.
-                Row {
-                    width: parent.width
-                    height: 40
-                    spacing: 10
 
                     ChooserButton {
                         anchors.verticalCenter: parent.verticalCenter
@@ -882,10 +881,8 @@ ShellRoot {
                     id: fileGrid
                     width: parent.width
                     height: parent.height - 40 - 1 - 40 - 1
-                        - (root.mode === "save" ? 40 : 0)
                         - (root.message.length > 0 ? 24 : 0)
-                        - 12 * (4 + (root.mode === "save" ? 1 : 0)
-                            + (root.message.length > 0 ? 1 : 0))
+                        - 12 * (4 + (root.message.length > 0 ? 1 : 0))
                     clip: true
                     cellWidth: root.gridView ? 120 : width
                     cellHeight: root.gridView ? 104 : 34
