@@ -4,7 +4,7 @@ import Quickshell.Io
 
 // Batik's file dialog for other programs, drawn by Quickshell.
 //
-// The xdg-desktop-portal backend (batik-filechooser.py next to this
+// The xdg-desktop-portal backend (batik-filechooser.rs next to this
 // file) answers the D-Bus call and starts this window with the ask in
 // its environment: mode, title, folder, suggested name, filters. The
 // answer goes back as one CHOOSERRESULT line on stdout.

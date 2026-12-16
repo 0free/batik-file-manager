@@ -4,6 +4,8 @@ helper/.build.lock
 
 # Local launcher state
 bin/batik-helper
+portal/batik-filechooser
+portal/target/
 
 # Vendored QuickShell checkout
 .vendor/
