@@ -1,86 +1,107 @@
-#!/bin/sh
+#!/usr/bin/env fish
 
-set -eu
+set SCRIPT (status filename)
+if not string match -q -- '*/*' $SCRIPT
+    set SCRIPT (command -s $SCRIPT)
+end
+set SCRIPT (readlink -f -- $SCRIPT)
+set APP_DIR (dirname -- $SCRIPT)
 
-SCRIPT="$0"
-case "$SCRIPT" in
-    */*) ;;
-    *) SCRIPT="$(command -v -- "$SCRIPT")" ;;
-esac
-SCRIPT="$(readlink -f -- "$SCRIPT")"
-APP_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd)"
-DEFAULT_HELPER="$APP_DIR/bin/batik-helper"
-HELPER_BIN="${BATIK_HELPER:-$DEFAULT_HELPER}"
-export BATIK_HELPER="$HELPER_BIN"
+set DEFAULT_HELPER "$APP_DIR/bin/batik-helper"
+if set -q BATIK_HELPER
+    set HELPER_BIN "$BATIK_HELPER"
+else
+    set HELPER_BIN "$DEFAULT_HELPER"
+end
+set -gx BATIK_HELPER "$HELPER_BIN"
 
-if [ "$HELPER_BIN" = "$DEFAULT_HELPER" ]; then
-	NEEDS_BUILD=0
-	if [ ! -x "$HELPER_BIN" ]; then
-		NEEDS_BUILD=1
-	else
-		for source in "$APP_DIR"/helper/src/*.rs "$APP_DIR/helper/Cargo.toml" "$APP_DIR/helper/Cargo.lock"; do
-			[ -f "$source" ] || continue
-			if [ "$source" -nt "$HELPER_BIN" ]; then
-				NEEDS_BUILD=1
-				break
-			fi
-		done
-	fi
+if test "$HELPER_BIN" = "$DEFAULT_HELPER"
+    set NEEDS_BUILD 0
+    if not test -x "$HELPER_BIN"
+        set NEEDS_BUILD 1
+    else
+        for src in $APP_DIR/helper/src/*.rs $APP_DIR/helper/Cargo.toml $APP_DIR/helper/Cargo.lock
+            test -f $src; or continue
+            if test $src -nt $HELPER_BIN
+                set NEEDS_BUILD 1
+                break
+            end
+        end
+    end
 
-	if [ "$NEEDS_BUILD" -eq 1 ]; then
-		if [ ! -f "$APP_DIR/helper/Cargo.toml" ] || ! command -v cargo >/dev/null 2>&1; then
-			echo "batik: helper binary is missing and cargo is unavailable" >&2
-			echo "batik: install Rust or provide BATIK_HELPER=/path/to/batik-helper" >&2
-			exit 1
-		fi
+    if test $NEEDS_BUILD -eq 1
+        if not test -f "$APP_DIR/helper/Cargo.toml"; or not command -q cargo
+            echo "batik: helper binary is missing and cargo is unavailable" >&2
+            echo "batik: install Rust or provide BATIK_HELPER=/path/to/batik-helper" >&2
+            exit 1
+        end
 
-		echo "batik: building helper…" >&2
-		# Serialize concurrent launches that would otherwise build at once.
-		if command -v flock >/dev/null 2>&1; then
-			exec 9>"$APP_DIR/helper/.build.lock"
-			flock 9
-		fi
-		BUILD_LOG="$(mktemp "${TMPDIR:-/tmp}/batik-build.XXXXXX")"
-		trap 'rm -f "$BUILD_LOG"' EXIT HUP INT TERM
-		if ! (cd "$APP_DIR/helper" && cargo build --release) >"$BUILD_LOG" 2>&1; then
-			echo "batik: helper build failed:" >&2
-			cat "$BUILD_LOG" >&2
-			exit 1
-		fi
-		mkdir -p "$APP_DIR/bin"
-		TMP_BIN="$(mktemp "$APP_DIR/bin/.batik-helper.XXXXXX")"
-		cp "$APP_DIR/helper/target/release/batik-helper" "$TMP_BIN"
-		chmod 755 "$TMP_BIN"
-		mv -f "$TMP_BIN" "$HELPER_BIN"
-	fi
-elif [ ! -x "$HELPER_BIN" ]; then
-	echo "batik: BATIK_HELPER is not executable: $HELPER_BIN" >&2
-	exit 1
-fi
+        echo "batik: building helper…" >&2
 
-QS=""
+        set -l tmp_base /tmp
+        if set -q TMPDIR; and test -n "$TMPDIR"
+            set tmp_base $TMPDIR
+        end
+        set -l BUILD_LOG (mktemp "$tmp_base/batik-build.XXXXXX")
+        if test -z "$BUILD_LOG"
+            echo "batik: failed to create build log" >&2
+            exit 1
+        end
 
-BUILD_LOG=""
+        set -l build_cmd cargo build --release
+        if command -q flock
+            set build_cmd flock "$APP_DIR/helper/.build.lock" $build_cmd
+        end
 
-if command -v qs >/dev/null 2>&1; then
-	QS="$(command -v qs)"
-elif [ -x "$APP_DIR/.vendor/root/usr/bin/quickshell" ]; then
-	QS="$APP_DIR/.vendor/root/usr/bin/quickshell"
-	LD_LIBRARY_PATH="$APP_DIR/.vendor/root/usr/lib:${LD_LIBRARY_PATH:-}"
-	export LD_LIBRARY_PATH
-	QML_IMPORT_PATH="$APP_DIR/.vendor/root/usr/lib/qt6/qml:${QML_IMPORT_PATH:-}"
-	export QML_IMPORT_PATH
-fi
+        pushd "$APP_DIR/helper"
+        $build_cmd > "$BUILD_LOG" 2>&1
+        set -l BUILD_STATUS $status
+        popd
 
-if [ -z "$QS" ]; then
-	echo "batik: quickshell not found. Install quickshell or place it in .vendor." >&2
-	exit 1
-fi
+        if test $BUILD_STATUS -ne 0
+            echo "batik: helper build failed:" >&2
+            cat "$BUILD_LOG" >&2
+            exit 1
+        end
 
-rm -f "$BUILD_LOG"
+        mkdir -p "$APP_DIR/bin"; or exit 1
+        set -l TMP_BIN (mktemp "$APP_DIR/bin/.batik-helper.XXXXXX")
+        if test -z "$TMP_BIN"
+            exit 1
+        end
+        cp "$APP_DIR/helper/target/release/batik-helper" $TMP_BIN; or exit 1
+        chmod 755 $TMP_BIN; or exit 1
+        mv -f $TMP_BIN "$HELPER_BIN"; or exit 1
 
-# -n: quickshell leaves at once when this config is already running
-# (Batik itself also holds a single-instance lock). Any arguments,
-# such as the file a desktop entry passes with %f, go on to
-# quickshell after them.
-exec "$QS" -p "$APP_DIR/shell.qml" -n "$@"
+        rm -f "$BUILD_LOG"
+    end
+else if not test -x "$HELPER_BIN"
+    echo "batik: BATIK_HELPER is not executable: $HELPER_BIN" >&2
+    exit 1
+end
+
+set QS ""
+if command -q qs
+    set QS (command -s qs)
+else if test -x "$APP_DIR/.vendor/root/usr/bin/quickshell"
+    set QS "$APP_DIR/.vendor/root/usr/bin/quickshell"
+    set -l vendor_lib "$APP_DIR/.vendor/root/usr/lib"
+    if set -q LD_LIBRARY_PATH; and test -n "$LD_LIBRARY_PATH"
+        set -gx LD_LIBRARY_PATH "$vendor_lib:$LD_LIBRARY_PATH"
+    else
+        set -gx LD_LIBRARY_PATH "$vendor_lib"
+    end
+    set -l vendor_qml "$APP_DIR/.vendor/root/usr/lib/qt6/qml"
+    if set -q QML_IMPORT_PATH; and test -n "$QML_IMPORT_PATH"
+        set -gx QML_IMPORT_PATH "$vendor_qml:$QML_IMPORT_PATH"
+    else
+        set -gx QML_IMPORT_PATH "$vendor_qml"
+    end
+end
+
+if test -z "$QS"
+    echo "batik: quickshell not found. Install quickshell or place it in .vendor." >&2
+    exit 1
+end
+
+exec $QS -p "$APP_DIR/shell.qml" -n $argv

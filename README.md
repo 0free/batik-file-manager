@@ -355,6 +355,7 @@ be activated.
 
 ## Requirements
 
+* [fish](https://fishshell.com) (the `start` launcher is a fish script) – `sudo pacman -S fish`
 * [QuickShell](https://quickshell.org) (0.3 or newer) – `sudo pacman -S quickshell`
 * Qt 6 with `qt6-declarative`, `qt6-controls` and `qt6-svg`
 * Rust (only to rebuild the helper): `sudo pacman -S rust`
@@ -365,7 +366,7 @@ If quickshell is not installed system-wide, a copy is vendored in
 ## Running
 
 ```sh
-sh ~/file-manager/start
+~/file-manager/start
 ```
 
 The first run builds the helper if `bin/batik-helper` is missing:
