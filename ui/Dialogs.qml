@@ -21,6 +21,9 @@ Item {
     property string pendingCompressTarget: ""
     property var pendingCompressSources: []
     property string extractSource: ""
+    // The file or folder whose password is asked for, when opening it
+    // needs the administrator's rights.
+    property string sudoLabel: ""
     property string overwriteOperation: ""
     property var overwritePaths: []
     property string overwriteDestination: ""
@@ -209,6 +212,18 @@ Item {
                 width: parent.width
                 height: 32
                 visible: dialogs.type === "password"
+                placeholder: I18n.t("dialog.passwordPlaceholder")
+                echoMode: TextInput.Password
+                onAccepted: dialogs.accept()
+            }
+
+            // The administrator password, for a file or folder that
+            // refuses the normal rights.
+            AppInput {
+                id: sudoInput
+                width: parent.width
+                height: 32
+                visible: dialogs.type === "sudo"
                 placeholder: I18n.t("dialog.passwordPlaceholder")
                 echoMode: TextInput.Password
                 onAccepted: dialogs.accept()
@@ -884,6 +899,8 @@ Item {
             return I18n.t("dialog.overwriteTitle");
         case "password":
             return I18n.t("dialog.passwordTitle");
+        case "sudo":
+            return I18n.t("dialog.sudoTitle");
         case "extract-to":
             return I18n.t("dialog.extractTo");
         case "details":
@@ -919,6 +936,8 @@ Item {
                 Fs.splitPath(dialogs.pendingCompressTarget).name);
         case "password":
             return I18n.t("dialog.passwordMessage", Archive.passwordName());
+        case "sudo":
+            return I18n.t("dialog.sudoMessage", sudoLabel);
         case "extract-to":
             return I18n.t("dialog.extractToMessage", extractSource);
         case "details":
@@ -962,6 +981,8 @@ Item {
         case "compress-overwrite":
             return I18n.t("dialog.replace");
         case "password":
+            return I18n.t("common.ok");
+        case "sudo":
             return I18n.t("common.ok");
         case "extract-to":
             return I18n.t("dialog.unpack");
@@ -1104,6 +1125,11 @@ Item {
             }
             Archive.retryPassword(passwordInput.text);
             break;
+        case "sudo":
+            // An empty field is allowed: it means "try with what sudo
+            // already has", for a timestamp that is still valid.
+            Helper.provideSudoPassword(sudoInput.text);
+            break;
         case "extract-to":
             if (value.length > 0) {
                 Archive.extractTo(extractSource, value, "main");
@@ -1124,6 +1150,8 @@ Item {
     function close() {
         if (type === "password")
             Archive.cancelPassword();
+        if (type === "sudo")
+            Helper.cancelSudo();
         type = "";
         target = null;
         nameError = "";
@@ -1134,6 +1162,7 @@ Item {
         compressSources = [];
         pendingCompressTarget = "";
         pendingCompressSources = [];
+        sudoLabel = "";
         openWithApp = null;
         openWithSearch = "";
         detailsQuestion++;
@@ -1543,6 +1572,17 @@ Item {
         type = "password";
         passwordInput.setValue("");
         Qt.callLater(function () { passwordInput.focusInput(); });
+    }
+
+    // A file or folder that refuses the normal rights waits for the
+    // administrator password. The work stands still until the question
+    // is answered or let go.
+    function showSudo(label) {
+        sudoLabel = label || "";
+        nameError = Helper.sudoAuthFailed ? I18n.t("dialog.sudoWrong") : "";
+        type = "sudo";
+        sudoInput.setValue("");
+        Qt.callLater(function () { sudoInput.focusInput(); });
     }
 
     function showCompress(entry) {

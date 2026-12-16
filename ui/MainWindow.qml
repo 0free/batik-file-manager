@@ -1721,6 +1721,14 @@ FloatingWindow {
         function onFailed(message) {
             toast.show(message, true);
         }
+        function onSudoRequested(label) {
+            // Another dialog is already in the way: let the held work
+            // go with its first refusal instead of asking over it.
+            if (dialogs.active)
+                Helper.cancelSudo();
+            else
+                dialogs.showSudo(label);
+        }
     }
 
     Component.onCompleted: {

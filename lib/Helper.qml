@@ -13,6 +13,11 @@ QtObject {
     id: helper
 
     signal failed(string message)
+    // A short command was refused for want of permission. The answer is
+    // held back while the password is asked for (label = the path that
+    // was refused); provideSudoPassword() lets it run again as the
+    // administrator, cancelSudo() lets the refusal stand.
+    signal sudoRequested(string label)
     // The work in the transfer queue says how far it has come, in bytes:
     // {done, total, phase ("copy"/"remove"), current (the file it is on)}.
     signal progressDetail(var detail)
@@ -26,6 +31,19 @@ QtObject {
     property var queue: []
     property bool busy: false
     property var currentCallback: null
+    // The job standing in the short queue, with its sudo state. A job that
+    // is asked for again as the administrator carries its own password,
+    // and the refusal that came first, so that a cancel can answer with it.
+    property var currentJob: null
+    // The sudo password given at the dialog, kept in memory for this run
+    // of the app so that a folder opened with sudo stays usable (its
+    // stamp and fingerprint keep being asked) without asking again and
+    // again. null means it was never asked for.
+    property var sudoPassword: null
+    property bool sudoAuthFailed: false
+    property var sudoPendingJob: null
+    // Paths the user refused the password for: not asked again this run.
+    property var sudoDeclined: ({})
     // A command that says by itself what went wrong does not let the
     // helper tell it, so that only one word is shown.
     property bool currentQuiet: false
@@ -472,7 +490,12 @@ QtObject {
             "cb": callback ? callback : null,
             "quiet": quiet === true,
             "input": input === undefined || input === null ? "" : String(input),
-            "timeLimit": typeof timeLimit === "number" ? timeLimit : 120000
+            "timeLimit": typeof timeLimit === "number" ? timeLimit : 120000,
+            "sudo": false,
+            "sudoPassword": "",
+            "firstError": "",
+            "sudoLabel": "",
+            "sudoKey": ""
         });
         if (!busy)
             pump();
@@ -613,10 +636,84 @@ QtObject {
         }
     }
 
+    // Whether a refused command may be run again as the administrator.
+    // Only the short commands that touch paths: the work of the transfer
+    // queue and the long work (packing, unpacking) never waits for a
+    // password here.
+    function sudoEligible(args) {
+        if (!args || args.length === 0)
+            return false;
+        var kinds = ["list", "list-recursive", "stat", "fingerprint", "stamp",
+            "text-read", "disk", "usage", "mkdir", "newfile", "rename",
+            "open", "edit", "delete", "trash"];
+        return kinds.indexOf(String(args[0])) >= 0;
+    }
+
+    function permissionDenied(res) {
+        if (!res || res.ok !== false || res.sudoAuth === true || res.canceled === true)
+            return false;
+        var err = String(res.error || "").toLowerCase();
+        return err.indexOf("permission denied") !== -1
+            || err.indexOf("operation not permitted") !== -1
+            || err.indexOf("not permitted") !== -1;
+    }
+
+    // The password was typed (or let go with an empty field, for a sudo
+    // whose timestamp is still valid): the held command runs again as
+    // the administrator, ahead of everything else.
+    function provideSudoPassword(password) {
+        if (!sudoPendingJob)
+            return;
+        var job = sudoPendingJob;
+        sudoPendingJob = null;
+        sudoAuthFailed = false;
+        sudoPassword = String(password || "");
+        job.sudo = true;
+        job.sudoPassword = sudoPassword;
+        queue.unshift(job);
+        pump();
+    }
+
+    // The password was refused: the held command answers with the refusal
+    // it first got, and this path is not asked about again in this run.
+    // The refusal is pushed through the same answer the caller expected,
+    // so its own words are still said.
+    function cancelSudo() {
+        if (!sudoPendingJob)
+            return;
+        var job = sudoPendingJob;
+        sudoPendingJob = null;
+        sudoAuthFailed = false;
+        if (job.sudoKey) {
+            var declined = {};
+            for (var k in sudoDeclined)
+                declined[k] = sudoDeclined[k];
+            declined[job.sudoKey] = true;
+            sudoDeclined = declined;
+        }
+        var res = { "ok": false, "error": job.firstError || "permission denied" };
+        if (!job.quiet)
+            failed(res.error);
+        try {
+            if (job.cb)
+                job.cb(res);
+        } catch (e) {
+            console.warn("helper callback threw:", e);
+        }
+        pump();
+    }
+
     function pump() {
+        // While a password is being typed the queue stands still, so
+        // that the held command is the next one to run.
+        if (sudoPendingJob) {
+            busy = false;
+            return;
+        }
         if (queue.length === 0) {
             busy = false;
             currentCallback = null;
+            currentJob = null;
             currentQuiet = false;
             currentInput = "";
             watchdog.stop();
@@ -625,12 +722,21 @@ QtObject {
         }
         busy = true;
         var job = queue.shift();
+        currentJob = job;
         currentCallback = job.cb;
         currentQuiet = job.quiet === true;
+        // A command run as the administrator gets its password as the
+        // first line of its input, which the helper feeds to sudo; the
+        // password itself never stands in the command line.
         currentInput = job.input ? job.input : "";
+        if (job.sudo) {
+            currentInput = (job.sudoPassword || "") + "\n" + currentInput;
+            proc.command = [binary, "sudo-run"].concat(job.args);
+        } else {
+            proc.command = [binary].concat(job.args);
+        }
         _out = [];
         _err = [];
-        proc.command = [binary].concat(job.args);
         proc.running = true;
         if (job.timeLimit > 0) {
             watchdog.interval = job.timeLimit;
@@ -790,10 +896,48 @@ QtObject {
                 "error": failureText(exitCode, _err.join(""))
             };
         }
+        // A refusal for want of permission holds the command back: it
+        // is run again as the administrator once the password is typed,
+        // and its caller sees none of this refusal.
+        var job = currentJob;
+        if (job && job.sudo && parsed.ok === false && parsed.sudoAuth === true) {
+            sudoPassword = null;
+            job.sudo = false;
+            job.sudoPassword = "";
+            sudoPendingJob = job;
+            sudoAuthFailed = true;
+            currentCallback = null;
+            currentJob = null;
+            sudoRequested(job.sudoLabel || "");
+            pump();
+            return;
+        }
+        if (job && !job.sudo && permissionDenied(parsed) && sudoEligible(job.args)) {
+            var label = job.args.length > 1 ? String(job.args[1]) : "";
+            if (!label || !sudoDeclined[label]) {
+                job.firstError = parsed.error;
+                job.sudoLabel = label;
+                job.sudoKey = label;
+                currentCallback = null;
+                currentJob = null;
+                if (sudoPassword !== null) {
+                    job.sudo = true;
+                    job.sudoPassword = sudoPassword;
+                    queue.unshift(job);
+                } else {
+                    sudoPendingJob = job;
+                    sudoAuthFailed = false;
+                    sudoRequested(label);
+                }
+                pump();
+                return;
+            }
+        }
         if (parsed.ok === false && parsed.error && !currentQuiet)
             failed(parsed.error);
         var cb = currentCallback;
         currentCallback = null;
+        currentJob = null;
         try {
             if (cb)
                 cb(parsed);

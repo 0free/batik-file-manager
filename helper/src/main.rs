@@ -6792,6 +6792,86 @@ fn cmd_queue_runner() -> Result<String, String> {
 }
 
 
+/// Run one helper command again as the administrator: `sudo-run list /root`.
+/// The first line of the pipe is the sudo password (empty when the sudo
+/// timestamp is still valid or no password is needed); the rest of the
+/// pipe is the command's own input, handed through sudo untouched. The
+/// answer is the command's own JSON line, except that a refused password
+/// is told apart with "sudoAuth":true so the caller can ask again.
+fn cmd_sudo_run(args: &[String]) -> Result<String, String> {
+    if args.is_empty() {
+        return Err("sudo-run requires the command to run".into());
+    }
+    let mut text = String::new();
+    let _ = std::io::stdin()
+        .take(16 * 1024 * 1024)
+        .read_to_string(&mut text);
+    let (password, rest) = match text.find('\n') {
+        Some(i) => (
+            text[..i].trim_end_matches('\r').to_string(),
+            text[i + 1..].to_string(),
+        ),
+        None => (text.clone(), String::new()),
+    };
+    let exe = env::current_exe().map_err(|e| format!("sudo-run: {}", e))?;
+    // A sudo that asks for no password right now (its timestamp is still
+    // valid, or the user needs none) is not fed one.
+    let cached = Command::new("sudo")
+        .args(["-n", "-p", "", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let mut cmd = Command::new("sudo");
+    if cached {
+        cmd.arg("-n");
+    } else {
+        cmd.arg("-S");
+    }
+    cmd.arg("-p")
+        .arg("")
+        .arg("--")
+        .arg(&exe)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("sudo: {}", e))?;
+    {
+        let mut pipe = child.stdin.take().expect("sudo stdin");
+        if !cached {
+            let _ = writeln!(pipe, "{}", password);
+        }
+        let _ = pipe.write_all(rest.as_bytes());
+        let _ = pipe.flush();
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("sudo: {}", e))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // The command answers with one JSON line; take the last one standing
+    // in case sudo or the command said anything around it.
+    if let Some(line) = stdout.lines().rev().find(|l| !l.trim().is_empty()) {
+        return Ok(line.to_string());
+    }
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let low = err.to_lowercase();
+    if !cached
+        && (low.contains("incorrect password")
+            || low.contains("sorry, try again")
+            || low.contains("a password is required")
+            || low.contains("no password was provided")
+            || password.is_empty())
+    {
+        return Ok(
+            "{\"ok\":false,\"error\":\"sudo authentication failed\",\"sudoAuth\":true}".into(),
+        );
+    }
+    Err(format!("sudo: {}", err))
+}
+
 // --------------------------------------------------------------------- main
 
 fn main() {
@@ -6948,6 +7028,7 @@ fn main() {
         "queue-status" => cmd_queue_status(),
         "queue-cancel" => cmd_queue_cancel(),
         "queue-runner" => cmd_queue_runner(),
+        "sudo-run" => cmd_sudo_run(rest),
         "delete" => {
             if rest.is_empty() {
                 Err("delete requires a path".into())
