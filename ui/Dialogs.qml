@@ -1429,6 +1429,15 @@ Item {
                 ".zip", ".tar", ".7z", ".rar"];
     }
 
+    // The name of the folder a path stands in: the default name of an
+    // archive made of many files and folders. At the root there is no
+    // folder name, so "archive" stays as the last resort.
+    function parentDirName(path) {
+        var clean = String(path ? path : "").replace(/\/+$/, "");
+        var name = Fs.splitPath(Fs.parentDirOf(clean)).name;
+        return name.length > 0 ? name : "archive";
+    }
+
     // The name of a file without the ending that tells what it is.
     function archiveBaseName(path) {
         var name = path.substring(path.lastIndexOf("/") + 1);
@@ -1443,7 +1452,7 @@ Item {
         var dot = name.lastIndexOf(".");
         if (dot > 0)
             return name.slice(0, dot);
-        return name.length > 0 ? name : "archive";
+        return name.length > 0 ? name : parentDirName(path);
     }
 
     // The files are packed. It says whether the work has begun: a name that
@@ -1546,9 +1555,11 @@ Item {
         else if (entry)
             paths = [entry.path];
         compressSources = paths;
-        // The archive of one file is named after it, the archive of many
-        // files has a name of its own.
-        var base = paths.length === 1 ? archiveBaseName(paths[0]) : "archive";
+        // The archive of one file or folder is named after it, the
+        // archive of many is named after the folder they stand in.
+        var base = paths.length === 1 ? archiveBaseName(paths[0])
+            : paths.length > 1 ? parentDirName(paths[0])
+            : Fs.splitPath(Fs.path).name;
         compressFormat = "zip";
         // The ending of the archive comes from the format, so the name holds
         // only the name of the archive.
