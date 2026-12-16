@@ -476,16 +476,18 @@ ShellRoot {
         }
     }
 
-    // --- a button --------------------------------------------------------
+    // --- an icon button ----------------------------------------------------
+    // Icon only, no label: what the button does is told by `toolTip`,
+    // shown under the button while the pointer rests on it. The white
+    // uiw/ set is used on the blue primary buttons, ui/ on the others.
     component ChooserButton: Rectangle {
-        property string caption: ""
-        // Name of an icons/ui mark ("" for none): the white uiw/ set
-        // is used on the blue primary buttons, ui/ on the others.
+        id: buttonRoot
+        property string toolTip: ""
         property string icon: ""
         property bool primary: false
         property bool enabledButton: true
         signal clicked
-        implicitWidth: Math.max(76, buttonRow.implicitWidth + 24)
+        implicitWidth: 32
         implicitHeight: 32
         radius: 6
         color: !enabledButton ? root.surface
@@ -495,29 +497,14 @@ ShellRoot {
         border.color: primary ? root.accent : root.border
         opacity: enabledButton ? 1 : 0.45
 
-        Row {
-            id: buttonRow
+        Image {
             anchors.centerIn: parent
-            spacing: 7
-
-            Image {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: parent.parent.icon.length > 0
-                width: 16
-                height: 16
-                source: "file://" + root.repoPath + "/icons/"
-                    + (parent.parent.primary && parent.parent.enabledButton ? "uiw/" : "ui/")
-                    + parent.parent.icon + ".svg"
-                smooth: true
-            }
-
-            Text {
-                id: buttonText
-                anchors.verticalCenter: parent.verticalCenter
-                text: parent.parent.caption
-                color: parent.parent.primary && parent.parent.enabledButton ? "#ffffff" : root.text
-                font.pixelSize: 13
-            }
+            width: 18
+            height: 18
+            source: "file://" + root.repoPath + "/icons/"
+                + (buttonRoot.primary && buttonRoot.enabledButton ? "uiw/" : "ui/")
+                + buttonRoot.icon + ".svg"
+            smooth: true
         }
 
         MouseArea {
@@ -525,7 +512,29 @@ ShellRoot {
             anchors.fill: parent
             enabled: parent.enabledButton
             cursorShape: Qt.PointingHandCursor
-            onClicked: parent.clicked()
+            onClicked: buttonRoot.clicked()
+        }
+
+        Rectangle {
+            visible: buttonRoot.toolTip.length > 0 && buttonMouse.containsMouse
+            anchors.top: parent.bottom
+            anchors.topMargin: 4
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: tipText.implicitWidth + 16
+            height: 22
+            radius: 5
+            color: root.surfaceHover
+            border.width: 1
+            border.color: root.border
+            z: 20
+
+            Text {
+                id: tipText
+                anchors.centerIn: parent
+                text: buttonRoot.toolTip
+                color: root.text
+                font.pixelSize: 11
+            }
         }
     }
 
@@ -691,7 +700,7 @@ ShellRoot {
                     Item { width: 10; height: 1 }
 
                     ChooserButton {
-                        caption: "Up"
+                        toolTip: "Up"
                         icon: "up"
                         enabledButton: root.folder !== "/"
                         onClicked: root.goUp()
@@ -702,7 +711,7 @@ ShellRoot {
                     // there (Ctrl+L jumps into this box).
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 205
+                        width: parent.width - 106
                         height: 32
                         radius: 6
                         color: root.surface
@@ -736,7 +745,7 @@ ShellRoot {
                     }
 
                     ChooserButton {
-                        caption: root.gridView ? "List" : "Grid"
+                        toolTip: root.gridView ? "List view" : "Grid view"
                         icon: root.gridView ? "list" : "grid"
                         onClicked: root.gridView = !root.gridView
                     }
@@ -821,7 +830,7 @@ ShellRoot {
                     Item { width: 10; height: 1 }
 
                     ChooserButton {
-                        caption: root.mode === "directory" ? "Choose"
+                        toolTip: root.mode === "directory" ? "Choose"
                             : root.mode === "savefiles" ? "Save"
                             : root.mode === "open" ? "Open" : "Save"
                         icon: root.mode === "open" || root.mode === "directory"
@@ -831,7 +840,7 @@ ShellRoot {
                     }
 
                     ChooserButton {
-                        caption: "Cancel"
+                        toolTip: "Cancel"
                         icon: "close"
                         onClicked: root.finish(1, [])
                     }
@@ -1045,7 +1054,7 @@ ShellRoot {
                     spacing: 8
 
                     ChooserButton {
-                        caption: "Replace"
+                        toolTip: "Replace"
                         icon: "save"
                         primary: true
                         onClicked: {
@@ -1055,7 +1064,7 @@ ShellRoot {
                     }
 
                     ChooserButton {
-                        caption: "Cancel"
+                        toolTip: "Cancel"
                         icon: "close"
                         onClicked: root.confirmShown = false
                     }
