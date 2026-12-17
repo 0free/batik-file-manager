@@ -88,6 +88,8 @@ ShellRoot {
     // and picks the file out (in the save dialog, its name goes in
     // the name boxes instead).
     property string pendingTypedPath: ""
+    // The folder the listing in flight belongs to.
+    property string listRunFolder: ""
     property int pendingTypedStage: 0
     property var pathOut: []
 
@@ -127,6 +129,8 @@ ShellRoot {
     }
 
     function goToTypedPath() {
+        if (pathProc.running)
+            return;
         var target = normalizeTypedPath(pathInput.text);
         pendingTypedPath = target;
         pendingTypedStage = 0;
@@ -181,6 +185,10 @@ ShellRoot {
             acceptSave();
         } else if (mode === "open") {
             acceptOpen();
+        } else if (mode === "savefiles") {
+            // The caller puts its files into this folder: whatever
+            // was picked out in the list plays no part.
+            finish(0, [uriFor(folder)]);
         } else {
             // Picking a folder: the clicked folder when there is
             // one, otherwise the folder being looked at.
@@ -191,10 +199,20 @@ ShellRoot {
 
     function acceptSave() {
         var name = nameInput.text.trim();
+        var ext = extInput.text.trim();
         if (name.length === 0) {
             message = "Please enter a name.";
             return;
         }
+        // A slash would leave the folder being looked at, and "." or
+        // ".." name the folder or its parent, not a file in it.
+        if (name.indexOf("/") !== -1 || ext.indexOf("/") !== -1
+                || name === "." || name === "..") {
+            message = "The name may not contain a slash.";
+            return;
+        }
+        if (statProc.running)
+            return;
         pendingFilename = joinNameExt(name, extInput.text);
         var target = (folder === "/" ? "" : folder) + "/" + pendingFilename;
         pendingUri = uriFor(target);
@@ -227,10 +245,15 @@ ShellRoot {
     }
 
     function loadEntries() {
+        // One listing at a time: a navigation that comes while one is
+        // running is taken up when it ends (see listProc), instead of
+        // changing the command under the running process.
+        if (listProc.running)
+            return;
+        listRunFolder = folder;
         listOut = [];
         listProc.command = [helper, "list", folder];
-        if (!listProc.running)
-            listProc.running = true;
+        listProc.running = true;
     }
 
     function parseOut(lines) {
@@ -241,6 +264,8 @@ ShellRoot {
         }
     }
 
+    // Patterns are matched as the portal sends them: case is kept,
+    // and "[...]" is a character class ("[!...]" negates it).
     function globMatches(pattern, name) {
         var regex = "^";
         for (var i = 0; i < pattern.length; i++) {
@@ -249,11 +274,34 @@ ShellRoot {
                 regex += ".*";
             else if (ch === "?")
                 regex += ".";
+            else if (ch === "[") {
+                var j = i + 1;
+                var cls = "";
+                if (pattern.charAt(j) === "!") {
+                    cls += "^";
+                    j++;
+                }
+                if (pattern.charAt(j) === "]") {
+                    cls += "\\]";
+                    j++;
+                }
+                while (j < pattern.length && pattern.charAt(j) !== "]") {
+                    var c = pattern.charAt(j);
+                    cls += (c === "\\" || c === "^") ? "\\" + c : c;
+                    j++;
+                }
+                if (j >= pattern.length) {
+                    regex += "\\[";
+                } else {
+                    regex += "[" + cls + "]";
+                    i = j;
+                }
+            }
             else
                 regex += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
         }
         regex += "$";
-        return new RegExp(regex, "i").test(name);
+        return new RegExp(regex).test(name);
     }
 
     function entryShown(entry) {
@@ -333,6 +381,12 @@ ShellRoot {
             onRead: (data) => root.listOut.push(data)
         }
         onExited: (exitCode) => {
+            // The folder moved on while this listing ran: its answer
+            // is stale, ask again for the folder in hand.
+            if (root.listRunFolder !== root.folder) {
+                root.loadEntries();
+                return;
+            }
             var res = root.parseOut(root.listOut);
             var all = res && res.entries ? res.entries : [];
             all.sort(function (a, b) {
@@ -404,7 +458,11 @@ ShellRoot {
         }
         onExited: (exitCode) => {
             var res = root.parseOut(root.statOut);
-            if (res && res.ok) {
+            if (res && res.ok && res.entry && res.entry.dir) {
+                // A folder stands where the file should go: replacing
+                // it is not on offer.
+                root.message = "\"" + root.pendingFilename + "\" is a folder.";
+            } else if (res && res.ok) {
                 // Warn first: saving now replaces the file that is
                 // already there. Nothing is finished until the user
                 // chooses Replace in the popup.
@@ -435,6 +493,11 @@ ShellRoot {
                     root.navigate(root.parentOf(target));
                     root.pathInput.text = root.folder;
                     root.message = "That is a file. Please choose a folder.";
+                } else if (root.mode === "savefiles") {
+                    // The answer is the folder, never a picked file.
+                    root.navigate(root.parentOf(target));
+                    root.pathInput.text = root.folder;
+                    root.message = "That is a file, not a folder.";
                 } else {
                     var parent = root.parentOf(target);
                     if (parent !== root.folder)

@@ -23,11 +23,12 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zvariant::{Str, Value};
 
@@ -66,10 +67,12 @@ fn repo_dir() -> PathBuf {
     }
 }
 
-// A portal option path: a byte array, or a string.
+// A portal option path: a byte array, or a string. Byte arrays are
+// NUL-terminated on the wire, so trailing NULs are trimmed: keeping
+// one made every caller folder look like it was not a folder.
 fn as_path(value: Option<&Value>) -> Option<String> {
-    match value {
-        Some(Value::Str(s)) => Some(s.as_str().to_string()),
+    let text = match value {
+        Some(Value::Str(s)) => s.as_str().to_string(),
         Some(Value::Array(a)) => {
             let bytes: Vec<u8> = a
                 .inner()
@@ -80,14 +83,29 @@ fn as_path(value: Option<&Value>) -> Option<String> {
                 })
                 .collect();
             if bytes.len() == a.inner().len() {
-                Some(String::from_utf8_lossy(&bytes).into_owned())
+                String::from_utf8_lossy(&bytes).into_owned()
             } else {
-                None
+                return None;
             }
         }
-        Some(Value::Value(inner)) => as_path(Some(inner)),
-        _ => None,
+        Some(Value::Value(inner)) => return as_path(Some(inner)),
+        _ => return None,
+    };
+    Some(text.trim_end_matches('\0').to_string())
+}
+
+// One path segment, percent-encoded for a file URI.
+fn percent_encode_segment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
     }
+    out
 }
 
 fn as_bool(value: Option<&Value>) -> bool {
@@ -212,30 +230,102 @@ fn quickshell_binary() -> Option<PathBuf> {
     }
 }
 
+// A MIME type turned into the globs that match its usual endings.
+fn mime_globs(mime: &str) -> Vec<String> {
+    let known: &[(&str, &[&str])] = &[
+        ("image/jpeg", &["*.jpg", "*.jpeg"]),
+        ("image/png", &["*.png"]),
+        ("image/gif", &["*.gif"]),
+        ("image/svg+xml", &["*.svg"]),
+        ("image/webp", &["*.webp"]),
+        ("image/bmp", &["*.bmp"]),
+        ("image/x-icon", &["*.ico"]),
+        ("text/plain", &["*.txt", "*.text"]),
+        ("text/html", &["*.html", "*.htm"]),
+        ("text/css", &["*.css"]),
+        ("text/csv", &["*.csv"]),
+        ("application/pdf", &["*.pdf"]),
+        ("application/zip", &["*.zip"]),
+        ("application/json", &["*.json"]),
+        ("audio/mpeg", &["*.mp3"]),
+        ("audio/ogg", &["*.ogg", "*.oga"]),
+        ("audio/wav", &["*.wav"]),
+        ("video/mp4", &["*.mp4"]),
+        ("video/webm", &["*.webm"]),
+        ("video/x-matroska", &["*.mkv"]),
+    ];
+    if let Some((_, globs)) = known.iter().find(|(m, _)| *m == mime) {
+        return globs.iter().map(|g| g.to_string()).collect();
+    }
+    // Otherwise the subtype itself is usually the ending ("ogg" in
+    // "application/ogg"); a structured suffix ("svg+xml") names it too.
+    let subtype = mime.rsplit('/').next().unwrap_or("");
+    let ending = subtype.rsplit('+').next().unwrap_or(subtype);
+    if !ending.is_empty()
+        && ending.len() <= 12
+        && ending.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return vec![format!("*.{}", ending.to_lowercase())];
+    }
+    Vec::new()
+}
+
+// The glob patterns of one filter, a (description, [patterns]) struct
+// whose patterns are (type, text) pairs: 0 is a glob, 1 a MIME type.
+fn filter_patterns(filter: &Value) -> Vec<String> {
+    let fields = match filter {
+        Value::Structure(s) => s.fields(),
+        Value::Value(inner) => return filter_patterns(inner),
+        _ => return Vec::new(),
+    };
+    let patterns = match fields.get(1) {
+        Some(Value::Array(a)) => a,
+        _ => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for pattern in patterns.inner() {
+        match pattern {
+            Value::Str(s) => out.push(s.as_str().to_string()),
+            Value::Structure(p) => {
+                let kind = match p.fields().first() {
+                    Some(Value::U32(n)) => *n,
+                    _ => 0,
+                };
+                let text = match p.fields().get(1) {
+                    Some(Value::Str(s)) => s.as_str().to_string(),
+                    _ => continue,
+                };
+                if kind == 0 {
+                    out.push(text);
+                } else {
+                    out.extend(mime_globs(&text));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn current_filter_patterns(options: &Options) -> Vec<String> {
-    // The glob patterns of the filter the caller asked to start with.
+    // The filter the caller asked to start with. On the wire
+    // `current_filter` is the filter struct itself, picked out of
+    // `filters`; some callers may still send its index instead.
+    if let Some(current) = options.get("current_filter") {
+        if matches!(current, Value::Structure(_) | Value::Value(_)) {
+            let patterns = filter_patterns(current);
+            if !patterns.is_empty() {
+                return patterns;
+            }
+        }
+    }
     let filters = match options.get("filters") {
         Some(Value::Array(a)) if !a.is_empty() => a,
         _ => return Vec::new(),
     };
     let index = as_index(options.get("current_filter"));
     let chosen = &filters.inner()[index.min(filters.inner().len() - 1)];
-    // A filter is (description, [patterns]); only its patterns matter.
-    let fields = match chosen {
-        Value::Structure(s) => s.fields(),
-        _ => return Vec::new(),
-    };
-    match fields.get(1) {
-        Some(Value::Array(patterns)) => patterns
-            .inner()
-            .iter()
-            .filter_map(|p| match p {
-                Value::Str(s) => Some(s.as_str().to_string()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
+    filter_patterns(chosen)
 }
 
 fn strip_ansi(line: &str) -> String {
@@ -256,6 +346,18 @@ fn strip_ansi(line: &str) -> String {
     clean
 }
 
+// Drain one of the dialog's pipes on its own thread and hand the
+// words over when the pipe ends.
+fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>, tx: mpsc::Sender<Vec<u8>>) {
+    std::thread::spawn(move || {
+        if let Some(mut pipe) = pipe {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = tx.send(bytes);
+        }
+    });
+}
+
 fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
     if let Some(answer) = auto_answer() {
         return answer;
@@ -272,7 +374,21 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
 
     // NB only current_folder is a path. "directory" above is a
     // boolean option, not a place.
+    let current_file = as_path(options.get("current_file"));
     let mut start = as_path(options.get("current_folder"));
+    if start
+        .as_ref()
+        .map(|s| !Path::new(s).is_dir())
+        .unwrap_or(true)
+    {
+        // The folder of the file the caller starts with, if there is one.
+        start = current_file.as_ref().and_then(|f| {
+            Path::new(f)
+                .parent()
+                .filter(|p| p.is_dir())
+                .map(|p| p.to_string_lossy().into_owned())
+        });
+    }
     if start
         .as_ref()
         .map(|s| !Path::new(s).is_dir())
@@ -283,10 +399,19 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         start = read_last_folder().or_else(|| env::var("HOME").ok());
     }
     let start = start.unwrap_or_else(|| "/".to_string());
-    let suggested = match options.get("current_name") {
+    let mut suggested = match options.get("current_name") {
         Some(Value::Str(s)) => s.as_str().to_string(),
         _ => String::new(),
     };
+    if suggested.is_empty() {
+        // The file the caller starts with names the save box too.
+        if let Some(base) = current_file
+            .as_ref()
+            .and_then(|f| Path::new(f).file_name())
+        {
+            suggested = base.to_string_lossy().into_owned();
+        }
+    }
 
     let binary = match quickshell_binary() {
         Some(b) => b,
@@ -297,7 +422,6 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         .unwrap_or_else(|_| "[]".to_string());
     let multiple = mode == "open" && as_bool(options.get("multiple"));
 
-    let (tx, rx) = mpsc::channel();
     let qml = portal_dir().join("ChooserWindow.qml");
     let helper = repo_dir().join("bin").join("batik-helper");
     let mut command = Command::new(&binary);
@@ -314,17 +438,38 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         .stdout(Stdio::piped())
         // Quickshell's log may ride on stderr: both streams are read.
         .stderr(Stdio::piped());
-    // The child runs on its own thread so the wait can be bounded.
-    std::thread::spawn(move || {
-        let _ = tx.send(command.output());
-    });
-    let output = match rx.recv_timeout(Duration::from_secs(600)) {
-        Ok(Ok(out)) => out,
-        _ => return (2, HashMap::new()),
+    let mut child = match command.spawn() {
+        Ok(c) => c,
+        Err(_) => return (2, HashMap::new()),
     };
-
-    let mut combined = output.stdout.clone();
-    combined.extend_from_slice(&output.stderr);
+    // Both streams are drained on their own threads, so neither pipe
+    // can fill up and stall the dialog. The wait is bounded: when the
+    // time runs out the child is killed, not left running behind.
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    drain_pipe(child.stdout.take(), tx.clone());
+    drain_pipe(child.stderr.take(), tx);
+    let deadline = Instant::now() + Duration::from_secs(600);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return (2, HashMap::new());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return (2, HashMap::new()),
+        }
+    }
+    let mut combined = Vec::new();
+    for _ in 0..2 {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(bytes) => combined.extend_from_slice(&bytes),
+            Err(_) => break,
+        }
+    }
     let (response, uris) = parse_answer(&combined);
     if response != 0 || uris.is_empty() {
         return (response, HashMap::new());
@@ -343,10 +488,22 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
                 }
             }
         }
+        if names.is_empty() {
+            // Nothing to save: answering success with no URIs breaks
+            // the caller's contract.
+            return (2, HashMap::new());
+        }
         let folder = uris[0].trim_end_matches('/');
         names
             .iter()
-            .map(|n| format!("{}/{}", folder, n))
+            .map(|n| {
+                let encoded = percent_encode_segment(n);
+                if folder.is_empty() || folder == "file:" {
+                    format!("file:///{}", encoded)
+                } else {
+                    format!("{}/{}", folder, encoded)
+                }
+            })
             .collect()
     } else {
         uris
