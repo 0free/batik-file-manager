@@ -1182,7 +1182,7 @@ struct ToolRun {
 /// The bytes and the files that an unpacking has written under a folder so
 /// far. Links count as nothing, a link is written as a link.
 fn written_so_far(dir: &Path) -> (u64, usize) {
-    let mut bytes = 0;
+    let mut bytes: u64 = 0;
     let mut files = 0;
     let read = match fs::read_dir(dir) {
         Ok(read) => read,
@@ -1199,10 +1199,10 @@ fn written_so_far(dir: &Path) -> (u64, usize) {
         }
         if meta.is_dir() {
             let (inside, count) = written_so_far(&path);
-            bytes += inside;
+            bytes = bytes.saturating_add(inside);
             files += count;
         } else if meta.is_file() {
-            bytes += meta.len();
+            bytes = bytes.saturating_add(meta.len());
             files += 1;
         }
     }
@@ -1312,7 +1312,7 @@ fn extraction_totals(
         if !names.is_empty() && !names.iter().any(|name| name == &entry.name) {
             continue;
         }
-        bytes += entry.size;
+        bytes = bytes.saturating_add(entry.size);
         files += 1;
     }
     if files == 0 {
@@ -1625,10 +1625,10 @@ fn tree_bytes(path: &Path) -> u64 {
         return 0;
     }
     if meta.is_dir() {
-        let mut bytes = 0;
+        let mut bytes: u64 = 0;
         if let Ok(entries) = fs::read_dir(path) {
             for entry in entries.flatten() {
-                bytes += tree_bytes(&entry.path());
+                bytes = bytes.saturating_add(tree_bytes(&entry.path()));
             }
         }
         bytes
@@ -5341,10 +5341,13 @@ fn paths_from_stdin() -> Vec<String> {
     // a pipe that never ends cannot take the memory of the computer.
     let mut text = String::new();
     if std::io::stdin()
-        .take(16 * 1024 * 1024)
+        .take(16 * 1024 * 1024 + 1)
         .read_to_string(&mut text)
         .is_err()
+        || text.len() > 16 * 1024 * 1024
     {
+        // Too much (or unreadable): no paths at all, so the caller says
+        // so instead of quietly working on half of the list.
         return Vec::new();
     }
     split_paths(&text)
@@ -5359,9 +5362,10 @@ fn json_paths_from_stdin() -> Vec<String> {
     }
     let mut text = String::new();
     if std::io::stdin()
-        .take(16 * 1024 * 1024)
+        .take(16 * 1024 * 1024 + 1)
         .read_to_string(&mut text)
         .is_err()
+        || text.len() > 16 * 1024 * 1024
     {
         return Vec::new();
     }
@@ -5651,9 +5655,10 @@ fn json_object_from_stdin() -> Vec<(String, String)> {
     }
     let mut text = String::new();
     if std::io::stdin()
-        .take(16 * 1024 * 1024)
+        .take(16 * 1024 * 1024 + 1)
         .read_to_string(&mut text)
         .is_err()
+        || text.len() > 16 * 1024 * 1024
     {
         return Vec::new();
     }
@@ -5785,11 +5790,21 @@ fn pid_is_alive(pid: u32) -> bool {
     pid > 0 && Path::new("/proc").join(pid.to_string()).exists()
 }
 
-/// The runner that holds the queue, when it is still alive.
+/// The runner that holds the queue, when it is still alive. The pid in
+/// the lock file is not believed on its own: the process at that pid
+/// must really be a queue runner, or a reused pid would keep the queue
+/// from ever starting again.
 fn runner_pid(root: &Path) -> Option<u32> {
     let text = fs::read_to_string(root.join("runner.lock")).ok()?;
     let pid = text.trim().parse::<u32>().ok()?;
-    pid_is_alive(pid).then_some(pid)
+    if !pid_is_alive(pid) {
+        return None;
+    }
+    let cmdline = fs::read(Path::new("/proc").join(pid.to_string()).join("cmdline")).ok()?;
+    let is_runner = cmdline
+        .split(|b| *b == 0)
+        .any(|arg| arg == b"queue-runner");
+    is_runner.then_some(pid)
 }
 
 /// Take the runner out of the session of the window, so that the work goes
@@ -6357,6 +6372,18 @@ fn unit_can_run(
         if paths_overlap(path, &work.path) {
             return false;
         }
+        // Nor may one file read from inside the tree another is still
+        // writing to (or write into the tree another is still reading).
+        if let Some(other) = &work.target {
+            if paths_overlap(path, other) {
+                return false;
+            }
+        }
+        if let Some(mine) = &target {
+            if paths_overlap(mine, &work.path) {
+                return false;
+            }
+        }
         if let (Some(mine), Some(other)) = (&target, &work.target) {
             if paths_overlap(mine, other) {
                 return false;
@@ -6490,8 +6517,8 @@ fn build_status(
         indices.sort_unstable();
         for index in &indices {
             if let Some(unit) = running.units.get(index) {
-                bytes_done += unit.bytes_done;
-                bytes_total += unit.bytes_total;
+                bytes_done = bytes_done.saturating_add(unit.bytes_done);
+                bytes_total = bytes_total.saturating_add(unit.bytes_total);
             }
         }
         if let Some(first) = indices.first().and_then(|i| running.units.get(i)) {
@@ -6577,8 +6604,14 @@ fn cmd_queue_runner() -> Result<String, String> {
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if runner_pid(&root).is_some() {
-                    return Ok("{\"ok\":true,\"running\":true}".into());
+                // A runner that has just created the lock file may not
+                // have written its pid yet: give it a moment before the
+                // lock is taken for a stale one.
+                for _ in 0..10 {
+                    if runner_pid(&root).is_some() {
+                        return Ok("{\"ok\":true,\"running\":true}".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
                 let _ = fs::remove_file(&lock_path);
             }
@@ -6802,10 +6835,19 @@ fn cmd_sudo_run(args: &[String]) -> Result<String, String> {
     if args.is_empty() {
         return Err("sudo-run requires the command to run".into());
     }
+    // The pipe is read whole: the editor can hold 64 MiB of text, so a
+    // smaller cap here would silently cut the tail off a big file saved
+    // as the administrator. What is bigger than the cap is refused
+    // instead of being cut.
+    const INPUT_LIMIT: u64 = 80 * 1024 * 1024;
     let mut text = String::new();
-    let _ = std::io::stdin()
-        .take(16 * 1024 * 1024)
-        .read_to_string(&mut text);
+    std::io::stdin()
+        .take(INPUT_LIMIT + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("sudo-run: could not read the input: {}", e))?;
+    if text.len() as u64 > INPUT_LIMIT {
+        return Err("sudo-run: the input is too large".into());
+    }
     let (password, rest) = match text.find('\n') {
         Some(i) => (
             text[..i].trim_end_matches('\r').to_string(),
@@ -6851,19 +6893,27 @@ fn cmd_sudo_run(args: &[String]) -> Result<String, String> {
         .wait_with_output()
         .map_err(|e| format!("sudo: {}", e))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
-    // The command answers with one JSON line; take the last one standing
-    // in case sudo or the command said anything around it.
-    if let Some(line) = stdout.lines().rev().find(|l| !l.trim().is_empty()) {
+    // The command answers with one JSON line; take the last JSON line
+    // standing in case sudo or the command said anything around it.
+    if let Some(line) = stdout
+        .lines()
+        .rev()
+        .find(|l| l.trim_start().starts_with('{'))
+        .or_else(|| stdout.lines().rev().find(|l| !l.trim().is_empty()))
+    {
         return Ok(line.to_string());
     }
     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
     let low = err.to_lowercase();
+    // Only a refusal that says it was the password counts as a wrong
+    // password: with an empty password field the timestamp may simply
+    // be valid, and a failure of the command itself must be shown as
+    // itself, not hidden behind another password question.
     if !cached
         && (low.contains("incorrect password")
             || low.contains("sorry, try again")
             || low.contains("a password is required")
-            || low.contains("no password was provided")
-            || password.is_empty())
+            || low.contains("no password was provided"))
     {
         return Ok(
             "{\"ok\":false,\"error\":\"sudo authentication failed\",\"sudoAuth\":true}".into(),

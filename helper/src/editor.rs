@@ -1434,11 +1434,15 @@ pub fn cmd_text_read(path: &str) -> Result<String, String> {
 }
 
 /// Write the text given on the pipe into a file. The file is opened in
-/// place and cut to its new length, so it keeps its owner and rights:
-/// a file of the administrator stays his, and writing it needs his
-/// password, which the interface asks for when this is refused.
+/// place, written, and only then cut to its new length, so it keeps its
+/// owner and rights and a failed write does not leave it empty: a file
+/// of the administrator stays his, and writing it needs his password,
+/// which the interface asks for when this is refused. A link is followed
+/// to the file it points at, like the reading, and a thing that is not a
+/// plain file (a pipe that never ends, a device) is refused.
 pub fn cmd_text_write(path: &str) -> Result<String, String> {
     let file = Path::new(path);
+    let target = real_path(file);
     let mut content = Vec::new();
     std::io::stdin()
         .take(TEXT_LIMIT + 1)
@@ -1451,13 +1455,18 @@ pub fn cmd_text_write(path: &str) -> Result<String, String> {
             TEXT_LIMIT / (1024 * 1024)
         ));
     }
+    let meta = fs::metadata(&target)
+        .map_err(|e| format!("{}: {}", file.display(), e))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a text file", file.display()));
+    }
     let mut out = fs::OpenOptions::new()
         .write(true)
-        .truncate(true)
-        .open(file)
+        .open(&target)
         .map_err(|e| format!("{}: {}", file.display(), e))?;
     out.write_all(&content)
-        .and_then(|_| out.flush())
+        .and_then(|_| out.set_len(content.len() as u64))
+        .and_then(|_| out.sync_all())
         .map_err(|e| format!("{}: {}", file.display(), e))?;
     Ok("{\"ok\":true}".to_string())
 }
