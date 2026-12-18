@@ -1412,6 +1412,19 @@ QtObject {
             var pattern = needle.length > 0 && Config.searchRegex;
             var regexPattern = null;
             var regexTried = false;
+            // How many files of the folder have each size, for the
+            // "similar size" groups of the similar-files search: a size
+            // two or more files share is shown with all of them.
+            var sizeCounts = {};
+            if (similarSearch) {
+                for (var c = 0; c < list.length; c++) {
+                    var ce = list[c];
+                    if (ce && !ce.dir) {
+                        var csize = Number(ce.size) || 0;
+                        sizeCounts[csize] = (sizeCounts[csize] || 0) + 1;
+                    }
+                }
+            }
             var out = [];
             for (var i = 0; i < list.length; i++) {
                 var e = list[i];
@@ -1439,17 +1452,20 @@ QtObject {
                 // Time periods only apply when there is no search text.
                 if (!searching && period !== null && !matchesPeriod(e, period))
                     continue;
-                // The search for similar files: only the files of this
-                // folder that match the reference in size and change time
-                // (and, for pictures and videos, in their measures) stay.
-                // The reference itself stays too, at the front below, so
-                // that the similar ones stand side by side with the file
-                // they are compared with.
+                // The search for similar files: the files of this folder
+                // that match the reference (in size and change time, and,
+                // for pictures and videos, in their measures) stay, and
+                // so does every file whose size two or more files of the
+                // folder share: those stand together in the "similar
+                // size" groups below. The reference itself stays too, at
+                // the front below, so that the similar ones stand side
+                // by side with the file they are compared with.
                 if (similarSearch && similarReference) {
                     if (!Config.searchFiles)
                         continue;
                     if (e.path !== similarReference.path
-                            && !similarTo(similarReference, e))
+                            && !similarTo(similarReference, e)
+                            && (e.dir || sizeCounts[Number(e.size) || 0] < 2))
                         continue;
                 }
                 // Case-insensitive regular expression search. An invalid
@@ -1473,18 +1489,12 @@ QtObject {
                 out.push(e);
             }
             var newVisible = sortEntries(out);
-            // The reference leads the similar files, so that in the grid
-            // and the list the ones that match stand right beside it.
-            if (similarSearch && similarReference && newVisible.length > 1) {
-                for (var r = 0; r < newVisible.length; r++) {
-                    if (newVisible[r].path === similarReference.path) {
-                        if (r > 0)
-                            newVisible = [newVisible[r]].concat(
-                                newVisible.slice(0, r), newVisible.slice(r + 1));
-                        break;
-                    }
-                }
-            }
+            // In the similar-files search the entries stand in size
+            // groups: the reference and the files of its size first, then
+            // every other shared size, largest or smallest first as the
+            // sort direction has it, the names in order within a group.
+            if (similarSearch && similarReference && newVisible.length > 1)
+                newVisible = sortSimilarGroups(newVisible);
             // Always assign: a filter that keeps the same number of entries
             // can still change which entries (or their order) are visible.
             visible = newVisible;
@@ -1557,6 +1567,52 @@ QtObject {
             return I18n.t("column.folder");
         var category = Config.categoryOf(entry);
         return category ? Config.categoryLabel(category) : I18n.t("column.file");
+    }
+
+    // The similar-files results in their size groups. The reference
+    // leads, with the other files of its size behind it; the remaining
+    // groups follow in the sort direction, by name within a group.
+    function sortSimilarGroups(list) {
+        var dir = Config.sortOrder === "desc" ? -1 : 1;
+        var groups = {};
+        var sizes = [];
+        var reference = null;
+        for (var i = 0; i < list.length; i++) {
+            var e = list[i];
+            var size = Number(e.size) || 0;
+            if (!groups[size]) {
+                groups[size] = [];
+                sizes.push(size);
+            }
+            groups[size].push(e);
+            if (similarReference && e.path === similarReference.path)
+                reference = e;
+        }
+        var byName = function (a, b) {
+            var r = compareText(txt(a.name), txt(b.name));
+            return r === 0 ? compareText(txt(a.path), txt(b.path)) : r;
+        };
+        sizes.sort(function (a, b) { return (a - b) * dir; });
+        var refSize = reference ? (Number(reference.size) || 0) : null;
+        var ordered = [];
+        var emit = function (size) {
+            var members = groups[size].slice().sort(byName);
+            for (var m = 0; m < members.length; m++) {
+                if (members[m] === reference)
+                    continue;
+                ordered.push(members[m]);
+            }
+        };
+        if (reference) {
+            ordered.push(reference);
+            emit(refSize);
+        }
+        for (var s = 0; s < sizes.length; s++) {
+            if (reference && sizes[s] === refSize)
+                continue;
+            emit(sizes[s]);
+        }
+        return ordered;
     }
 
     function sortEntries(list) {
