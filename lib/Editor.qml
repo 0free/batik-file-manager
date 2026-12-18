@@ -28,6 +28,8 @@ QtObject {
     // ready began. What was written since is not in the file yet, and a
     // text that changed since is not made ready any more.
     property int saveVersion: -1
+    // A save is already on its way; a second one would write twice.
+    property bool saving: false
     property int formatVersion: -1
     // The user's own writing, counted apart from the text changes the
     // program makes through the fields: a save (or a formatting) that
@@ -286,8 +288,9 @@ QtObject {
     // helper then asks for the administrator password and writes the
     // file again as the administrator.
     function save() {
-        if (!editor.opened || editor.path.length === 0)
+        if (!editor.opened || editor.path.length === 0 || editor.saving)
             return;
+        editor.saving = true;
         editor.errorText = "";
         editor.saveVersion = editor.textVersion;
         editor.saveEditVersion = editor.editVersion;
@@ -296,6 +299,7 @@ QtObject {
         var savedEditVersion = editor.editVersion;
         var wanted = editor.openGeneration;
         Helper.exec(["text-write", savedPath], function (res) {
+            editor.saving = false;
             // Another file was opened, or the editor was closed, while
             // this one was being written. Its answer is no longer wanted.
             if (wanted !== editor.openGeneration || editor.path !== savedPath)

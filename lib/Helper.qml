@@ -440,6 +440,13 @@ QtObject {
         }
     }
 
+    // A file view that only has to say whether a path is there. It
+    // loads the small helper binary to answer, once, at startup.
+    property FileView binaryProbe: FileView {
+        blockLoading: true
+        printErrors: false
+    }
+
     function resolveBinary() {
         var fromEnv = Quickshell.env("BATIK_HELPER");
         if (fromEnv && fromEnv.length > 0)
@@ -458,7 +465,12 @@ QtObject {
         } catch (e) {
         }
         for (var i = 0; i < candidates.length; i++) {
-            if (candidates[i] && candidates[i].length > 0)
+            if (!candidates[i] || candidates[i].length === 0)
+                continue;
+            // Only a candidate that is really there may win, or the
+            // fallback below it could never be reached.
+            binaryProbe.path = candidates[i];
+            if (binaryProbe.loaded)
                 return candidates[i];
         }
         return "batik-helper";
@@ -710,6 +722,12 @@ QtObject {
             busy = false;
             return;
         }
+        // A command is already running: starting another one would
+        // overwrite its command and lose the job in hand. This can be
+        // reached when a callback (or a dialog shown from one) pumps
+        // the queue re-entrantly; finish() clears busy before pumping.
+        if (busy)
+            return;
         if (queue.length === 0) {
             busy = false;
             currentCallback = null;
@@ -798,13 +816,17 @@ QtObject {
     }
 
     function pumpSearch() {
+        if (searchBusy)
+            return;
         if (searchQueue.length === 0) {
-            searchBusy = false;
             searchCallback = null;
             searchWatchdog.stop();
             return;
         }
         searchBusy = true;
+        // A stop asked for during the previous callback must not make
+        // this new search look stopped.
+        searchStopping = false;
         var job = searchQueue.shift();
         searchCallback = job.cb;
         _searchOut = [];
@@ -842,14 +864,16 @@ QtObject {
     }
 
     function pumpUsage() {
+        if (usageBusy)
+            return;
         if (usageQueue.length === 0) {
-            usageBusy = false;
             usageCallback = null;
             usageWatchdog.stop();
             usageKillWatchdog.stop();
             return;
         }
         usageBusy = true;
+        usageStopping = false;
         var job = usageQueue.shift();
         usageCallback = job.cb;
         _usageOut = [];
@@ -908,6 +932,9 @@ QtObject {
             sudoAuthFailed = true;
             currentCallback = null;
             currentJob = null;
+            // Free before asking: the answer handler may re-enter
+            // (cancelSudo) and pump the next job itself.
+            busy = false;
             sudoRequested(job.sudoLabel || "");
             pump();
             return;
@@ -920,6 +947,7 @@ QtObject {
                 job.sudoKey = label;
                 currentCallback = null;
                 currentJob = null;
+                busy = false;
                 if (sudoPassword !== null) {
                     job.sudo = true;
                     job.sudoPassword = sudoPassword;
@@ -945,6 +973,7 @@ QtObject {
             // A throwing callback must never deadlock the queue.
             console.warn("helper callback threw:", e);
         } finally {
+            busy = false;
             pump();
         }
     }
@@ -1047,18 +1076,22 @@ QtObject {
         }
         var cb = searchCallback;
         searchCallback = null;
-        searchBusy = false;
-        if (!stopped) {
-            if (parsed.ok === false && parsed.error)
-                failed(parsed.error);
-            try {
+        // searchBusy stays true while the callback runs, so a search
+        // started from inside it queues up instead of being started
+        // here and then clobbered by the pump below.
+        try {
+            if (!stopped) {
+                if (parsed.ok === false && parsed.error)
+                    failed(parsed.error);
                 if (cb)
                     cb(parsed);
-            } catch (e) {
-                console.warn("search callback threw:", e);
             }
+        } catch (e) {
+            console.warn("search callback threw:", e);
+        } finally {
+            searchBusy = false;
+            pumpSearch();
         }
-        pumpSearch();
     }
 
     function finishPicture(exitCode) {
@@ -1117,17 +1150,18 @@ QtObject {
         }
         var cb = usageCallback;
         usageCallback = null;
-        usageBusy = false;
-        if (!stopped) {
-            if (parsed.ok === false && parsed.error)
-                failed(parsed.error);
-            try {
+        try {
+            if (!stopped) {
+                if (parsed.ok === false && parsed.error)
+                    failed(parsed.error);
                 if (cb)
                     cb(parsed);
-            } catch (e) {
-                console.warn("usage callback threw:", e);
             }
+        } catch (e) {
+            console.warn("usage callback threw:", e);
+        } finally {
+            usageBusy = false;
+            pumpUsage();
         }
-        pumpUsage();
     }
 }

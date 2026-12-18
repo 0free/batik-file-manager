@@ -126,8 +126,13 @@ Item {
         Editor.revealMatch(matches[index]);
     }
 
+    // The text version the matches were read from. After an edit the
+    // places are old and must be read again before they are used.
+    property int searchTextVersion: -1
+
     // The places of the search are read again and the first one is shown.
     function refreshSearch() {
+        searchTextVersion = Editor.textVersion;
         if (!searchOpen || searchTerm.length === 0) {
             matches = [];
             matchIndex = -1;
@@ -158,7 +163,7 @@ Item {
         }
         if (searchTerm.length === 0)
             return;
-        if (matches.length === 0) {
+        if (matches.length === 0 || Editor.textVersion !== searchTextVersion) {
             refreshSearch();
             return;
         }
@@ -171,7 +176,11 @@ Item {
     // The words that are shown are put in place, then the next place is
     // shown.
     function replaceCurrent() {
-        if (!searchOpen || searchTerm.length === 0 || matches.length === 0)
+        if (!searchOpen || searchTerm.length === 0)
+            return;
+        if (Editor.textVersion !== searchTextVersion)
+            refreshSearch();
+        if (matches.length === 0)
             return;
         var match = matches[Math.max(0, matchIndex)];
         Editor.replaceMatches([match], replaceTerm);
@@ -182,7 +191,11 @@ Item {
 
     // Every place of the search is changed at once.
     function replaceAll() {
-        if (!searchOpen || searchTerm.length === 0 || matches.length === 0)
+        if (!searchOpen || searchTerm.length === 0)
+            return;
+        if (Editor.textVersion !== searchTextVersion)
+            refreshSearch();
+        if (matches.length === 0)
             return;
         Editor.replaceMatches(matches, replaceTerm);
         anchorLine = 0;

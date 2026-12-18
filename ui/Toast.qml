@@ -12,7 +12,8 @@ Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: 52
-    width: noteText.implicitWidth + 36
+    width: parent ? Math.min(noteText.implicitWidth + 36, parent.width - 16)
+        : noteText.implicitWidth + 36
     height: 38
     radius: Theme.radiusSmall
     color: isError ? Theme.danger : Theme.surface
@@ -31,9 +32,12 @@ Rectangle {
     Text {
         id: noteText
         anchors.centerIn: parent
+        width: parent.width - 24
+        horizontalAlignment: Text.AlignHCenter
         text: root.message
         color: root.isError ? Theme.accentText : Theme.text
         font.pixelSize: Theme.fontSize
+        elide: Text.ElideRight
     }
 
     Timer {

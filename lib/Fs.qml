@@ -624,7 +624,7 @@ QtObject {
                     return;
                 }
                 readFolder(target);
-            });
+            }, true);
             return;
         }
         Helper.exec(["stamp", target], function (res) {
@@ -638,7 +638,7 @@ QtObject {
                 return;
             }
             readFolder(target);
-        });
+        }, true);
     }
 
     // Read the whole folder and show it.

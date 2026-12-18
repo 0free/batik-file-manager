@@ -138,7 +138,7 @@ QtObject {
                 detectedIconTheme = theme;
                 loadIcons();
             }
-        });
+        }, true);
     }
 
     // Look up the icons of the icon theme of the desktop. The icons of a

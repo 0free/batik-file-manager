@@ -56,6 +56,9 @@ Item {
     property string detailsError: ""
     // Only the newest counting belongs to the window.
     property int detailsQuestion: 0
+    // Only the newest compress question belongs to the window; an
+    // answer for an earlier one must not start, or close, anything.
+    property int compressQuestion: 0
 
     readonly property bool active: type.length > 0
 
@@ -72,6 +75,15 @@ Item {
     }
 
     onActiveChanged: {
+        if (active) {
+            focusTimer.restart();
+        }
+    }
+
+    // A change of the question while one is already open (asking
+    // about replacing, then about deleting) puts the hand back in
+    // the field of the new question.
+    onTypeChanged: {
         if (active) {
             focusTimer.restart();
         }
@@ -1088,12 +1100,21 @@ Item {
             Fs.createFolder(value);
             break;
         case "move":
-            if (value.length > 0)
+            if (value.length > 0) {
                 Fs.moveEntries(transferPaths, value);
+            } else {
+                // Without a place nothing is moved, the dialog stays.
+                nameError = I18n.t("dialog.badName");
+                ok = false;
+            }
             break;
         case "copy":
-            if (value.length > 0)
+            if (value.length > 0) {
                 Fs.copyEntries(transferPaths, value);
+            } else {
+                nameError = I18n.t("dialog.badName");
+                ok = false;
+            }
             break;
         case "overwrite":
             Fs.applyTransferChoice(overwriteOperation, overwritePaths,
@@ -1115,7 +1136,7 @@ Item {
             break;
         case "compress-overwrite":
             dialogs.startCompress(dialogs.pendingCompressTarget,
-                dialogs.pendingCompressSources);
+                dialogs.pendingCompressSources, dialogs.compressQuestion);
             break;
         case "password":
             if (passwordInput.text.length === 0) {
@@ -1518,15 +1539,16 @@ Item {
         }
         // An archive made over a file that is already there replaces it.
         // That is asked before anything is packed, with the file named.
+        var question = ++compressQuestion;
         Helper.exec(["stat", targetPath], function (res) {
-            if (dialogs.type !== "compress")
+            if (question !== dialogs.compressQuestion || dialogs.type !== "compress")
                 return;
             if (res && res.ok) {
                 dialogs.pendingCompressTarget = targetPath;
                 dialogs.pendingCompressSources = sources.slice();
                 dialogs.type = "compress-overwrite";
             } else {
-                dialogs.startCompress(targetPath, sources);
+                dialogs.startCompress(targetPath, sources, question);
                 dialogs.close();
             }
         }, true);
@@ -1537,7 +1559,7 @@ Item {
 
     // The packing itself, begun once the name is free or the replacing of
     // what is there has been agreed to.
-    function startCompress(targetPath, sources) {
+    function startCompress(targetPath, sources, question) {
         Fs.progressOperation = I18n.t("progress.compressing");
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
@@ -1558,7 +1580,11 @@ Item {
             } else {
                 toast.show(I18n.t("menu.compressFailed") + ": " + (res && res.error ? res.error : "unknown error"));
             }
-            close();
+            // Only the compress question itself may be closed by the
+            // finished packing; a dialog opened since stays open.
+            if (question === dialogs.compressQuestion
+                    && (dialogs.type === "compress" || dialogs.type === "compress-overwrite"))
+                dialogs.close();
         }, false, password || "\n");
         return true;
     }
