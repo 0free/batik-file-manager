@@ -341,10 +341,9 @@ file for the current user and sets `org.freedesktop.impl.portal.FileChooser=bati
 in `~/.config/xdg-desktop-portal/portals.conf`, then restarts the portal
 frontend. Only the file chooser is taken over; every other portal keeps
 its backend. The dialog itself is drawn with Quickshell, in Batik's own
-look — a small Python program only answers the portal on D-Bus and opens
+look — a small Rust program only answers the portal on D-Bus and opens
 the Quickshell window (the quickshell binary of this repository, under
-`.vendor/`, is used when no `quickshell` is on the path), so Python with
-dbus is still needed for the backend. In the save dialog the file name
+`.vendor/`, is used when no `quickshell` is on the path). In the save dialog the file name
 and its extension stand in separate boxes — the extension is prefilled
 from the name the app suggests and can be edited on its own; a compound
 ending such as `.tar.gz` is kept whole. To go back, set the `FileChooser` line in
@@ -358,7 +357,7 @@ be activated.
 * [fish](https://fishshell.com) (the `start` launcher is a fish script) – `sudo pacman -S fish`
 * [QuickShell](https://quickshell.org) (0.3 or newer) – `sudo pacman -S quickshell`
 * Qt 6 with `qt6-declarative`, `qt6-controls` and `qt6-svg`
-* Rust (only to rebuild the helper): `sudo pacman -S rust`
+* Rust (to rebuild the helper and the portal backend): `sudo pacman -S rust`
 
 If quickshell is not installed system-wide, a copy is vendored in
 `.vendor/` and `start` picks it up automatically.
