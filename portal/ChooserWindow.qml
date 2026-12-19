@@ -37,6 +37,11 @@ ShellRoot {
     property bool done: false
     // "list", "grid" or "details": the shape of the file area.
     property string viewMode: "list"
+    // The column the files are sorted by ("name", "size", "type" or
+    // "mtime"), and whether that order runs backwards. Folders stay
+    // first either way; the direction turns the column itself.
+    property string sortKey: "name"
+    property bool sortDesc: false
     // What was typed over the files, looking for a name that starts
     // with it. Cleared when the typing rests.
     property string typeBuffer: ""
@@ -382,6 +387,54 @@ ShellRoot {
 
     // The moment an entry was last changed, as the helper tells it
     // (seconds since the epoch).
+    function compareText(a, b) {
+        var x = String(a || "").toLowerCase();
+        var y = String(b || "").toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+    }
+
+    // The entries in the order the chosen column asks for: folders
+    // first, then by that column (backwards when sortDesc), with the
+    // name as the tiebreak so equal rows keep a steady place.
+    function sortedEntries(list) {
+        var by = sortKey;
+        var dir = sortDesc ? -1 : 1;
+        var arr = (list || []).slice();
+        arr.sort(function (a, b) {
+            if (a.dir !== b.dir)
+                return a.dir ? -1 : 1;
+            var r = 0;
+            if (by === "size")
+                r = (Number(a.size) || 0) - (Number(b.size) || 0);
+            else if (by === "mtime")
+                r = (Number(a.mtime) || 0) - (Number(b.mtime) || 0);
+            else if (by === "type") {
+                r = compareText(typeText(a), typeText(b));
+                if (r === 0)
+                    r = compareText(a.ext, b.ext);
+            } else {
+                r = compareText(a.name, b.name);
+            }
+            if (r !== 0)
+                return r * dir;
+            return compareText(a.name, b.name);
+        });
+        return arr;
+    }
+
+    // A click on a column heading: the same column turns around,
+    // a new one starts forwards. The list goes back to its top.
+    function toggleSort(key) {
+        if (sortKey === key) {
+            sortDesc = !sortDesc;
+        } else {
+            sortKey = key;
+            sortDesc = false;
+        }
+        entries = sortedEntries(entries);
+        fileGrid.contentY = 0;
+    }
+
     function dateText(mtime) {
         var stamp = Number(mtime) || 0;
         if (stamp <= 0)
@@ -438,12 +491,7 @@ ShellRoot {
             }
             var res = root.parseOut(root.listOut);
             var all = res && res.entries ? res.entries : [];
-            all.sort(function (a, b) {
-                if (a.dir !== b.dir)
-                    return a.dir ? -1 : 1;
-                return String(a.name).toLowerCase()
-                    < String(b.name).toLowerCase() ? -1 : 1;
-            });
+            all = root.sortedEntries(all);
             var shown = [];
             for (var i = 0; i < all.length; i++) {
                 if (root.entryShown(all[i]))
@@ -650,6 +698,50 @@ ShellRoot {
         }
     }
 
+    // One clickable column heading: clicking it sorts by that
+    // column, clicking again turns the order around. The column in
+    // use carries a small arrow, turned for the backwards order.
+    component ColumnHeader: Item {
+        property string label: ""
+        property string sortField: "name"
+        property bool rightAlign: false
+        readonly property bool active: root.sortKey === sortField
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: rightAlign ? undefined : parent.left
+            anchors.right: rightAlign ? parent.right : undefined
+            spacing: 4
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent.label
+                color: parent.parent.active ? root.accent
+                    : headerMouse.containsMouse ? root.text : root.textDim
+                font.pixelSize: 11
+                font.bold: true
+            }
+
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 11
+                height: 11
+                visible: parent.parent.active
+                rotation: root.sortDesc ? 180 : 0
+                source: "file://" + root.repoPath + "/icons/ui/chevdown.svg"
+                smooth: true
+            }
+        }
+
+        MouseArea {
+            id: headerMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.toggleSort(parent.sortField)
+        }
+    }
+
     // The column headings of the details view, standing over the
     // columns the rows below carry.
     component DetailsHeader: Rectangle {
@@ -664,42 +756,64 @@ ShellRoot {
 
             Item { width: 22; height: 1 }
 
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
+            ColumnHeader {
                 width: parent.width - 410
-                text: "Name"
-                color: root.textDim
-                font.pixelSize: 11
-                font.bold: true
-                elide: Text.ElideRight
+                height: parent.height
+                label: "Name"
+                sortField: "name"
             }
 
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
+            ColumnHeader {
                 width: 90
-                horizontalAlignment: Text.AlignRight
-                text: "Size"
-                color: root.textDim
-                font.pixelSize: 11
-                font.bold: true
+                height: parent.height
+                label: "Size"
+                sortField: "size"
+                rightAlign: true
             }
 
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
+            ColumnHeader {
                 width: 110
-                text: "Type"
-                color: root.textDim
-                font.pixelSize: 11
-                font.bold: true
+                height: parent.height
+                label: "Type"
+                sortField: "type"
             }
 
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
+            ColumnHeader {
                 width: 140
-                text: "Modified"
-                color: root.textDim
-                font.pixelSize: 11
-                font.bold: true
+                height: parent.height
+                label: "Modified"
+                sortField: "mtime"
+            }
+        }
+    }
+
+    // The headings of the list view: its two columns, Name and Size,
+    // over the same layout the list rows carry.
+    component ListHeader: Rectangle {
+        height: 28
+        color: "transparent"
+
+        Row {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 12
+
+            Item { width: 22; height: 1 }
+
+            ColumnHeader {
+                width: parent.width - 140
+                height: parent.height
+                label: "Name"
+                sortField: "name"
+            }
+
+            ColumnHeader {
+                width: 94
+                height: parent.height
+                label: "Size"
+                sortField: "size"
+                rightAlign: true
             }
         }
     }
@@ -1053,15 +1167,21 @@ ShellRoot {
                     width: parent.width
                 }
 
+                // The column headings of the list view.
+                ListHeader {
+                    visible: root.viewMode === "list"
+                    width: parent.width
+                }
+
                 // The files of the folder, as a list, a grid or details.
                 GridView {
                     id: fileGrid
                     width: parent.width
                     height: parent.height - 40 - 1 - 40 - 1
                         - (root.message.length > 0 ? 24 : 0)
-                        - (root.viewMode === "details" ? 28 : 0)
+                        - (root.viewMode !== "grid" ? 28 : 0)
                         - 12 * (4 + (root.message.length > 0 ? 1 : 0)
-                               + (root.viewMode === "details" ? 1 : 0))
+                               + (root.viewMode !== "grid" ? 1 : 0))
                     clip: true
                     cellWidth: root.viewMode === "grid" ? 120 : width
                     cellHeight: root.viewMode === "grid" ? 104 : 34
@@ -1147,6 +1267,8 @@ ShellRoot {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: 94
+                                horizontalAlignment: Text.AlignRight
                                 text: modelData.dir ? "" : root.sizeText(modelData.size)
                                 color: root.textDim
                                 font.pixelSize: 12
