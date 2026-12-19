@@ -320,6 +320,61 @@ FloatingWindow {
         Config.activeTabIndex = Math.max(0, Math.min(Config.activeTabIndex, Config.openTabs.length - 1));
     }
 
+    // A launch that named a file or a folder (the batik launchers of the
+    // desktop pass them in the environment, see the start script): open
+    // what was asked for, in the window that belongs to it.
+    function handleLaunchRequest() {
+        var mode = Quickshell.env("BATIK_OPEN_MODE") || "";
+        if (mode.length === 0)
+            return false;
+        var raw = Quickshell.env("BATIK_OPEN_PATHS") || "";
+        var paths = raw.split("\n").filter(function (p) { return p.length > 0; });
+        if (paths.length === 0)
+            return false;
+        var path = paths[0];
+        Helper.exec(["stat", path], function (res) {
+            if (!res || !res.ok || !res.entry)
+                return;
+            var entry = res.entry;
+            var parent = Fs.parentDirOf(path);
+            var goToParent = function () {
+                if (parent.length > 0 && parent !== Fs.path)
+                    Fs.navigate(parent);
+            };
+            if (mode === "photo") {
+                goToParent();
+                Photos.open(entry, "window");
+            } else if (mode === "video") {
+                goToParent();
+                Videos.open(entry);
+            } else if (mode === "audio") {
+                goToParent();
+                Audios.open(entry);
+            } else if (mode === "archive") {
+                goToParent();
+                Archive.open(entry);
+            } else if (entry.dir) {
+                Fs.navigate(path);
+            } else if (Photos.isImage(entry)) {
+                goToParent();
+                Photos.open(entry, "window");
+            } else if (Videos.isVideo(entry)) {
+                goToParent();
+                Videos.open(entry);
+            } else if (Audios.isAudio(entry)) {
+                goToParent();
+                Audios.open(entry);
+            } else if (Fs.isArchive(entry)) {
+                goToParent();
+                Archive.open(entry);
+            } else {
+                goToParent();
+                Fs.openEntry(entry);
+            }
+        }, true);
+        return true;
+    }
+
     function toggleSettings() {
         Config.showSettings = !Config.showSettings;
         titleBar.closeMenus();
@@ -1742,6 +1797,16 @@ FloatingWindow {
         function onSettingsLoaded() {
             window.openInitialTabs();
             window.activateTab(Config.activeTabIndex, false);
+            // A launch that named a file opens it; a plain launch asks
+            // once whether Batik is to become the default program.
+            var launched = window.handleLaunchRequest();
+            if (!launched && Instance.held && !Config.defaultAppsAsked
+                    && !dialogs.active) {
+                Qt.callLater(function () {
+                    if (!Config.defaultAppsAsked && !dialogs.active)
+                        dialogs.showDefaults();
+                });
+            }
             // Give the file view keyboard focus on startup so arrow keys,
             // type-ahead and Escape work without clicking first.
             viewArea.forceActiveFocus();

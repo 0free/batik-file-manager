@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Batik Photo Viewer
+GenericName=photo viewer
+Comment=view pictures with Batik
+Exec=/home/linux/file-manager/start --batik-photo %F
+Path=/home/linux/file-manager
+Icon=/home/linux/file-manager/icons/ui/image.svg
+Terminal=false
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/svg+xml;image/bmp;image/x-icon;image/avif;image/tiff;
+Categories=Graphics;Viewer;
+StartupNotify=true
+StartupWMClass=batik
+Keywords=pictures;photos;images;viewer;

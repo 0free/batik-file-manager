@@ -80,6 +80,51 @@ else if not test -x "$HELPER_BIN"
     exit 1
 end
 
+# Desktop entries launch specific windows with --batik-photo & friends
+# plus the files to open (%F). This Quickshell has no argv API, so the
+# choice and the paths travel in the environment and are read back with
+# Quickshell.env() at startup. Paths are not forwarded to quickshell.
+set OPEN_MODE ""
+set OPEN_PATHS ""
+while test (count $argv) -gt 0
+    switch $argv[1]
+        case --batik-photo
+            set OPEN_MODE photo
+        case --batik-video
+            set OPEN_MODE video
+        case --batik-archive
+            set OPEN_MODE archive
+        case --batik-audio
+            set OPEN_MODE audio
+        case '*'
+            break
+    end
+    set argv $argv[2..-1]
+end
+if test (count $argv) -gt 0
+    set FORWARD_ARGS $argv
+    set argv
+    for arg in $FORWARD_ARGS
+        switch $arg
+            case '-*'
+                set -a argv $arg
+            case '*'
+                if test -z "$OPEN_PATHS"
+                    set OPEN_PATHS $arg
+                else
+                    set OPEN_PATHS "$OPEN_PATHS\n$arg"
+                end
+        end
+    end
+end
+if test -n "$OPEN_PATHS"
+    if test -z "$OPEN_MODE"
+        set OPEN_MODE files
+    end
+    set -gx BATIK_OPEN_MODE $OPEN_MODE
+    set -gx BATIK_OPEN_PATHS "$OPEN_PATHS"
+end
+
 set QS ""
 if command -q qs
     set QS (command -s qs)

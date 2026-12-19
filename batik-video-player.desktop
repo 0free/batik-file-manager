@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Batik Video Player
+GenericName=video player
+Comment=play videos with Batik
+Exec=/home/linux/file-manager/start --batik-video %F
+Path=/home/linux/file-manager
+Icon=/home/linux/file-manager/icons/ui/videoframe.svg
+Terminal=false
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;video/mpeg;video/ogg;
+Categories=AudioVideo;Player;
+StartupNotify=true
+StartupWMClass=batik
+Keywords=videos;movies;player;

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Batik Archive
+GenericName=archive viewer
+Comment=look inside archives with Batik
+Exec=/home/linux/file-manager/start --batik-archive %F
+Path=/home/linux/file-manager
+Icon=/home/linux/file-manager/icons/ui/archive.svg
+Terminal=false
+MimeType=application/zip;application/x-7z-compressed;application/x-tar;application/gzip;application/x-bzip2;application/x-xz;application/zstd;
+Categories=Utility;Archiving;
+StartupNotify=true
+StartupWMClass=batik
+Keywords=archives;zip;tar;extract;

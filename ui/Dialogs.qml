@@ -59,6 +59,13 @@ Item {
     // Only the newest compress question belongs to the window; an
     // answer for an earlier one must not start, or close, anything.
     property int compressQuestion: 0
+    // What the first-run question offers to make Batik the default of,
+    // and whether the question is to be asked again.
+    property bool defaultsFiles: true
+    property bool defaultsPhoto: true
+    property bool defaultsVideo: true
+    property bool defaultsArchive: true
+    property bool defaultsDontShow: true
 
     readonly property bool active: type.length > 0
 
@@ -239,6 +246,53 @@ Item {
                 placeholder: I18n.t("dialog.passwordPlaceholder")
                 echoMode: TextInput.Password
                 onAccepted: dialogs.accept()
+            }
+
+            // The first-run question: what Batik is to become the
+            // default program of.
+            Column {
+                width: parent.width
+                visible: dialogs.type === "defaults"
+                spacing: Config.dialogSpacing
+
+                AppSwitch {
+                    width: parent.width
+                    label: I18n.t("dialog.defaultsFiles")
+                    checked: dialogs.defaultsFiles
+                    icon: "folder"
+                    onToggled: (v) => dialogs.defaultsFiles = v
+                }
+
+                AppSwitch {
+                    width: parent.width
+                    label: I18n.t("dialog.defaultsPhoto")
+                    checked: dialogs.defaultsPhoto
+                    icon: "image"
+                    onToggled: (v) => dialogs.defaultsPhoto = v
+                }
+
+                AppSwitch {
+                    width: parent.width
+                    label: I18n.t("dialog.defaultsVideo")
+                    checked: dialogs.defaultsVideo
+                    icon: "videoframe"
+                    onToggled: (v) => dialogs.defaultsVideo = v
+                }
+
+                AppSwitch {
+                    width: parent.width
+                    label: I18n.t("dialog.defaultsArchive")
+                    checked: dialogs.defaultsArchive
+                    icon: "archive"
+                    onToggled: (v) => dialogs.defaultsArchive = v
+                }
+
+                AppSwitch {
+                    width: parent.width
+                    label: I18n.t("dialog.defaultsDontShow")
+                    checked: dialogs.defaultsDontShow
+                    onToggled: (v) => dialogs.defaultsDontShow = v
+                }
             }
 
             Text {
@@ -917,6 +971,8 @@ Item {
             return I18n.t("dialog.extractTo");
         case "details":
             return I18n.t("menu.details");
+        case "defaults":
+            return I18n.t("dialog.defaultsTitle");
         }
         return "";
     }
@@ -954,6 +1010,8 @@ Item {
             return I18n.t("dialog.extractToMessage", extractSource);
         case "details":
             return target ? target.name : "";
+        case "defaults":
+            return I18n.t("dialog.defaultsMessage");
         }
         return "";
     }
@@ -1000,6 +1058,8 @@ Item {
             return I18n.t("dialog.unpack");
         case "details":
             return I18n.t("common.close");
+        case "defaults":
+            return I18n.t("dialog.defaultsButton");
         }
         return "OK";
     }
@@ -1011,7 +1071,7 @@ Item {
     function cardWidth() {
         if (dialogs.type === "overwrite")
             return Math.min(dialogs.width - 32, 620);
-        if (dialogs.type === "details")
+        if (dialogs.type === "details" || dialogs.type === "defaults")
             return Math.min(dialogs.width - 32, 480);
         var base = Math.max(420, actionButtons.implicitWidth + 40);
         if (dialogs.type === "rename") {
@@ -1161,6 +1221,11 @@ Item {
             break;
         case "details":
             break;
+        case "defaults":
+            dialogs.applyDefaults();
+            // Answering the question ends it, whatever was picked.
+            Config.defaultAppsAsked = true;
+            break;
         }
         // A name that was refused keeps the dialog open, the text of the
         // user is not lost.
@@ -1173,6 +1238,8 @@ Item {
             Archive.cancelPassword();
         if (type === "sudo")
             Helper.cancelSudo();
+        if (type === "defaults" && defaultsDontShow)
+            Config.defaultAppsAsked = true;
         type = "";
         target = null;
         nameError = "";
@@ -1609,6 +1676,45 @@ Item {
         type = "sudo";
         sudoInput.setValue("");
         Qt.callLater(function () { sudoInput.focusInput(); });
+    }
+
+    // The first-run question: make Batik the default program of the
+    // kinds of files it opens itself. Everything is picked, and the
+    // question is not asked again unless the user takes that mark away
+    // and lets the window go.
+    function showDefaults() {
+        defaultsFiles = true;
+        defaultsPhoto = true;
+        defaultsVideo = true;
+        defaultsArchive = true;
+        defaultsDontShow = true;
+        nameError = "";
+        type = "defaults";
+    }
+
+    // Write the picked defaults into the mime information of the
+    // desktop. A kind whose launcher entry is not installed is skipped
+    // by the helper with a refusal the user does not need to see.
+    function applyDefaults() {
+        if (defaultsFiles)
+            Helper.exec(["setdefault-mimes", "batik.desktop",
+                         "inode/directory"], function () {}, true);
+        if (defaultsPhoto)
+            Helper.exec(["setdefault-mimes", "batik-photo-viewer.desktop",
+                         "image/jpeg", "image/png", "image/gif", "image/webp",
+                         "image/svg+xml", "image/bmp", "image/x-icon",
+                         "image/avif", "image/tiff"], function () {}, true);
+        if (defaultsVideo)
+            Helper.exec(["setdefault-mimes", "batik-video-player.desktop",
+                         "video/mp4", "video/x-matroska", "video/webm",
+                         "video/x-msvideo", "video/quicktime", "video/mpeg",
+                         "video/ogg"], function () {}, true);
+        if (defaultsArchive)
+            Helper.exec(["setdefault-mimes", "batik-archive.desktop",
+                         "application/zip", "application/x-7z-compressed",
+                         "application/x-tar", "application/gzip",
+                         "application/x-bzip2", "application/x-xz",
+                         "application/zstd"], function () {}, true);
     }
 
     function showCompress(entry) {

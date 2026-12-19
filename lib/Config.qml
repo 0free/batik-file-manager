@@ -87,6 +87,9 @@ QtObject {
     property string sortOrder: "asc"
     property bool foldersFirst: true
     property bool showHidden: false
+    // True once the first-run "make Batik the default" question was
+    // answered (or dismissed with "do not show again").
+    property bool defaultAppsAsked: false
     property bool hiddenFirst: false
     property bool showExtensions: true
     property bool showMainPanel: true
@@ -832,6 +835,7 @@ QtObject {
         if (loaded)
             Fs.applyFilter();
     }
+    onDefaultAppsAskedChanged: touch()
     onHiddenFirstChanged: {
         touch();
         if (loaded)
@@ -1164,6 +1168,7 @@ QtObject {
             "startupTabsPending": startupTabsPending,
             "foldersFirst": foldersFirst,
             "showHidden": showHidden,
+            "defaultAppsAsked": defaultAppsAsked,
             "hiddenFirst": hiddenFirst,
             "showExtensions": showExtensions,
             "showMainPanel": showMainPanel,
@@ -1370,6 +1375,7 @@ QtObject {
         startupTabsPending = data["startupTabsPending"] !== undefined ? data["startupTabsPending"] : false;
         foldersFirst = data["foldersFirst"] !== undefined ? data["foldersFirst"] : foldersFirst;
         showHidden = data["showHidden"] !== undefined ? data["showHidden"] : showHidden;
+        defaultAppsAsked = data["defaultAppsAsked"] !== undefined ? data["defaultAppsAsked"] : defaultAppsAsked;
         hiddenFirst = data["hiddenFirst"] !== undefined ? data["hiddenFirst"] : hiddenFirst;
         showExtensions = data["showExtensions"] !== undefined ? data["showExtensions"] : showExtensions;
         showMainPanel = data["showMainPanel"] !== undefined ? data["showMainPanel"] : showMainPanel;
