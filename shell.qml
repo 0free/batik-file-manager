@@ -5,10 +5,43 @@ import "./lib"
 
 ShellRoot {
     id: root
+
+    // Launched on its own, for one file: the photo viewer, the video
+    // player, the archive viewer or the audio player. The file manager
+    // window stays away, and the program leaves with the window.
+    readonly property bool standalone: {
+        var mode = Quickshell.env("BATIK_OPEN_MODE") || "";
+        return mode === "photo" || mode === "video"
+            || mode === "archive" || mode === "audio";
+    }
+    // The window of the standalone launch has been up.
+    property bool standaloneShown: false
+
+    function maybeQuitStandalone() {
+        if (root.standalone && root.standaloneShown)
+            Qt.quit();
+    }
+
+    // A standalone launch whose file never came up (it was not of the
+    // kind the window shows, or it was not there) must not hold the
+    // instance lock in front of an empty screen.
+    Timer {
+        interval: 5000
+        repeat: false
+        running: root.standalone
+        onTriggered: {
+            if (!root.standaloneShown && Photos.current.length === 0
+                    && !Videos.windowOpen && !Archive.opened
+                    && !Audios.windowOpen)
+                Qt.quit();
+        }
+    }
+
     MainWindow {
         id: main
-        // A second Batik never shows a window, it leaves at once.
-        visible: Instance.held
+        // A second Batik never shows a window, it leaves at once. A
+        // standalone launch shows only its own window.
+        visible: Instance.held && !root.standalone
     }
 
     // The photo viewer in a window of its own.
@@ -48,8 +81,12 @@ ShellRoot {
             if (!visible && Config.photoViewerMode === "window")
                 Config.photoViewerMode = "off";
             // The keys go to the viewer when the window comes up.
-            if (visible)
+            if (visible) {
+                root.standaloneShown = true;
                 focusTimer.restart();
+            } else {
+                root.maybeQuitStandalone();
+            }
         }
 
         // The keys go to the viewer a moment after the window is up.
@@ -321,6 +358,9 @@ ShellRoot {
         target: Videos
         function onWindowOpenChanged() {
             root.showVideoPlayer();
+            // Closing the player ends a standalone launch.
+            if (!Videos.windowOpen)
+                root.maybeQuitStandalone();
         }
         function onReadyChanged() {
             root.showVideoPlayer();
@@ -374,6 +414,8 @@ ShellRoot {
 
 
             onVisibleChanged: {
+                if (visible)
+                    root.standaloneShown = true;
                 // The window was closed: the player goes with it. A window
                 // that is built again is not closed.
                 if (!visible && Videos.windowOpen && root.videoShown
@@ -483,9 +525,13 @@ ShellRoot {
         }
 
         onVisibleChanged: {
+            if (visible)
+                root.standaloneShown = true;
             // The window was closed: the archive goes with it.
             if (!visible && Archive.opened)
                 Archive.close();
+            if (!visible)
+                root.maybeQuitStandalone();
         }
 
         ArchiveWindow {
@@ -517,9 +563,13 @@ ShellRoot {
         }
 
         onVisibleChanged: {
+            if (visible)
+                root.standaloneShown = true;
             // The window was closed: the sound goes with it.
             if (!visible && Audios.windowOpen)
                 Audios.close();
+            if (!visible)
+                root.maybeQuitStandalone();
         }
 
         AudioPlayer {
