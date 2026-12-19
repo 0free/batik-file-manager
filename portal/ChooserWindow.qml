@@ -35,7 +35,11 @@ ShellRoot {
     property var selectedPaths: []
     property string message: ""
     property bool done: false
-    property bool gridView: false
+    // "list", "grid" or "details": the shape of the file area.
+    property string viewMode: "list"
+    // What was typed over the files, looking for a name that starts
+    // with it. Cleared when the typing rests.
+    property string typeBuffer: ""
     // While saving: asking before a file that is already there is
     // replaced by the save.
     property bool confirmShown: false
@@ -363,6 +367,51 @@ ShellRoot {
         return base + (byCategory[entry.cat] || "file") + ".svg";
     }
 
+    // The kind of an entry in a word: a folder, a link, or its ending.
+    function typeText(entry) {
+        if (!entry)
+            return "";
+        if (entry.dir)
+            return entry.link ? "Folder link" : "Folder";
+        if (entry.link)
+            return "Link";
+        if (entry.ext && String(entry.ext).length > 0)
+            return String(entry.ext).toUpperCase();
+        return "File";
+    }
+
+    // The moment an entry was last changed, as the helper tells it
+    // (seconds since the epoch).
+    function dateText(mtime) {
+        var stamp = Number(mtime) || 0;
+        if (stamp <= 0)
+            return "";
+        return Qt.formatDateTime(new Date(stamp * 1000), "yyyy-MM-dd hh:mm");
+    }
+
+    // Typing over the files: go to the entry whose name starts with
+    // what was typed. A folder is entered (or picked, when a folder
+    // is asked for), a file is picked out.
+    function typeAheadGo() {
+        var needle = typeBuffer.toLowerCase();
+        if (needle.length === 0)
+            return;
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i];
+            if (String(entry.name || "").toLowerCase().indexOf(needle) !== 0)
+                continue;
+            if (entry.dir) {
+                if (mode === "directory")
+                    selectedPaths = [entry.path];
+                else
+                    navigate(entry.path);
+            } else if (mode !== "directory" && mode !== "savefiles") {
+                selectedPaths = [entry.path];
+            }
+            return;
+        }
+    }
+
     function sizeText(size) {
         var value = Number(size) || 0;
         var units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -601,6 +650,60 @@ ShellRoot {
         }
     }
 
+    // The column headings of the details view, standing over the
+    // columns the rows below carry.
+    component DetailsHeader: Rectangle {
+        height: 28
+        color: "transparent"
+
+        Row {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 12
+
+            Item { width: 22; height: 1 }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 410
+                text: "Name"
+                color: root.textDim
+                font.pixelSize: 11
+                font.bold: true
+                elide: Text.ElideRight
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 90
+                horizontalAlignment: Text.AlignRight
+                text: "Size"
+                color: root.textDim
+                font.pixelSize: 11
+                font.bold: true
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 110
+                text: "Type"
+                color: root.textDim
+                font.pixelSize: 11
+                font.bold: true
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 140
+                text: "Modified"
+                color: root.textDim
+                font.pixelSize: 11
+                font.bold: true
+            }
+        }
+    }
+
     // --- the window --------------------------------------------------------
     FloatingWindow {
         title: Quickshell.env("BATIK_CHOOSER_TITLE") || "Save"
@@ -822,9 +925,14 @@ ShellRoot {
 
                     ChooserButton {
                         anchors.verticalCenter: parent.verticalCenter
-                        toolTip: root.gridView ? "List view" : "Grid view"
-                        icon: root.gridView ? "list" : "grid"
-                        onClicked: root.gridView = !root.gridView
+                        toolTip: root.viewMode === "list" ? "Grid view"
+                            : root.viewMode === "grid" ? "Details view"
+                            : "List view"
+                        icon: root.viewMode === "list" ? "grid"
+                            : root.viewMode === "grid" ? "details" : "list"
+                        onClicked: root.viewMode = root.viewMode === "list"
+                            ? "grid" : root.viewMode === "grid"
+                            ? "details" : "list"
                     }
                 }
 
@@ -939,17 +1047,67 @@ ShellRoot {
                     color: root.border
                 }
 
-                // The files of the folder, as a list or as a grid.
+                // The column headings of the details view.
+                DetailsHeader {
+                    visible: root.viewMode === "details"
+                    width: parent.width
+                }
+
+                // The files of the folder, as a list, a grid or details.
                 GridView {
                     id: fileGrid
                     width: parent.width
                     height: parent.height - 40 - 1 - 40 - 1
                         - (root.message.length > 0 ? 24 : 0)
-                        - 12 * (4 + (root.message.length > 0 ? 1 : 0))
+                        - (root.viewMode === "details" ? 28 : 0)
+                        - 12 * (4 + (root.message.length > 0 ? 1 : 0)
+                               + (root.viewMode === "details" ? 1 : 0))
                     clip: true
-                    cellWidth: root.gridView ? 120 : width
-                    cellHeight: root.gridView ? 104 : 34
+                    cellWidth: root.viewMode === "grid" ? 120 : width
+                    cellHeight: root.viewMode === "grid" ? 104 : 34
                     model: root.entries
+
+                    // Typing over the files goes to the matching entry;
+                    // "/" jumps into the path box. The fields keep
+                    // their own typing: the keys only come here while
+                    // the list holds the focus.
+                    focus: true
+                    Keys.onPressed: (event) => {
+                        if (event.key === Qt.Key_Slash) {
+                            pathInput.forceActiveFocus();
+                            pathInput.selectAll();
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter) {
+                            if (root.selectedPaths.length > 0
+                                    && root.typeBuffer.length > 0) {
+                                var picked = root.selectedPaths[0];
+                                if (root.mode === "save")
+                                    root.fillNameBoxes(root.baseOf(picked));
+                                else if (root.mode === "open"
+                                         && !root.multiple)
+                                    root.finish(0, [root.uriFor(picked)]);
+                                event.accepted = true;
+                            }
+                            return;
+                        }
+                        if (event.text && event.text.length === 1
+                                && event.text >= " ") {
+                            root.typeBuffer += event.text;
+                            root.typeAheadGo();
+                            typeTimer.restart();
+                            event.accepted = true;
+                        }
+                    }
+
+                    Timer {
+                        id: typeTimer
+                        interval: 1000
+                        repeat: false
+                        onTriggered: root.typeBuffer = ""
+                    }
 
                     delegate: Rectangle {
                         required property var modelData
@@ -964,7 +1122,7 @@ ShellRoot {
 
                         // List layout: one line per file.
                         Row {
-                            visible: !root.gridView
+                            visible: root.viewMode === "list"
                             anchors.fill: parent
                             anchors.leftMargin: 16
                             anchors.rightMargin: 16
@@ -995,9 +1153,62 @@ ShellRoot {
                             }
                         }
 
+                        // Details layout: the name with its size, kind
+                        // and change moment, in fixed columns.
+                        Row {
+                            visible: root.viewMode === "details"
+                            anchors.fill: parent
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            spacing: 12
+
+                            Image {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22
+                                height: 22
+                                source: root.entryIcon(modelData)
+                                smooth: true
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 410
+                                text: modelData.name
+                                color: root.text
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 90
+                                horizontalAlignment: Text.AlignRight
+                                text: modelData.dir ? "" : root.sizeText(modelData.size)
+                                color: root.textDim
+                                font.pixelSize: 12
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 110
+                                text: root.typeText(modelData)
+                                color: root.textDim
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 140
+                                text: root.dateText(modelData.mtime)
+                                color: root.textDim
+                                font.pixelSize: 12
+                            }
+                        }
+
                         // Grid layout: a big mark over the name.
                         Column {
-                            visible: root.gridView
+                            visible: root.viewMode === "grid"
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 8
@@ -1029,6 +1240,9 @@ ShellRoot {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                // The list takes the keys: typing now
+                                // goes to the matching entry.
+                                fileGrid.forceActiveFocus();
                                 if (modelData.dir) {
                                     // In the folder picker a click
                                     // picks the folder itself; in the
