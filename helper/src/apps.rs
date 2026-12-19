@@ -706,6 +706,42 @@ pub fn cmd_setdefault(id: &str, paths: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Make an application the default for each of the given mime types.
+pub fn cmd_setdefault_mimes(args: &[String]) -> Result<String, String> {
+    let (id, mimes) = args
+        .split_first()
+        .ok_or_else(|| "setdefault-mimes requires an application and mime types".to_string())?;
+    let id = id.trim();
+    if id.is_empty() || id.contains('/') || id.contains("..") || !id.ends_with(".desktop") {
+        return Err("the name of the application is not valid".into());
+    }
+    if mimes.is_empty() {
+        return Err("setdefault-mimes requires at least one mime type".into());
+    }
+    for mime in mimes {
+        let mime = mime.trim();
+        let ok = !mime.is_empty()
+            && mime.contains('/')
+            && mime
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-.+_/".contains(c));
+        if !ok {
+            return Err(format!("{} is not a mime type", mime));
+        }
+    }
+    if find_app_by_id(id).is_none() {
+        return Err(format!("{} is not installed", id));
+    }
+    for mime in mimes {
+        write_ini_entry(&mimeapps_path(), "Default Applications", mime.trim(), id)?;
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"id\":{},\"mimes\":{}}}",
+        jstr(id),
+        mimes.len()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::split_exec;

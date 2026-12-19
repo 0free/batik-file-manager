@@ -7152,6 +7152,13 @@ fn main() {
                 apps::cmd_setdefault(&rest[0], &rest[1..])
             }
         }
+        "setdefault-mimes" => {
+            if rest.len() < 2 {
+                Err("setdefault-mimes requires <application> <mime>...".into())
+            } else {
+                apps::cmd_setdefault_mimes(&rest)
+            }
+        }
         "config" => match rest.first().map(|s| s.as_str()) {
             Some("get") => cmd_config_get(rest.get(1).map(|s| s.as_str())),
             Some("set") => {
