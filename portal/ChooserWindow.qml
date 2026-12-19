@@ -742,8 +742,9 @@ ShellRoot {
         }
     }
 
-    // The column headings of the details view, standing over the
-    // columns the rows below carry.
+    // The column headings of the list and details views, standing
+    // over the columns the rows below carry. Both columnar views
+    // show Name, Size, Type and Modified.
     component DetailsHeader: Rectangle {
         height: 28
         color: "transparent"
@@ -783,37 +784,6 @@ ShellRoot {
                 height: parent.height
                 label: "Modified"
                 sortField: "mtime"
-            }
-        }
-    }
-
-    // The headings of the list view: its two columns, Name and Size,
-    // over the same layout the list rows carry.
-    component ListHeader: Rectangle {
-        height: 28
-        color: "transparent"
-
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            spacing: 12
-
-            Item { width: 22; height: 1 }
-
-            ColumnHeader {
-                width: parent.width - 140
-                height: parent.height
-                label: "Name"
-                sortField: "name"
-            }
-
-            ColumnHeader {
-                width: 94
-                height: parent.height
-                label: "Size"
-                sortField: "size"
-                rightAlign: true
             }
         }
     }
@@ -1161,15 +1131,9 @@ ShellRoot {
                     color: root.border
                 }
 
-                // The column headings of the details view.
+                // The column headings of the list and details views.
                 DetailsHeader {
-                    visible: root.viewMode === "details"
-                    width: parent.width
-                }
-
-                // The column headings of the list view.
-                ListHeader {
-                    visible: root.viewMode === "list"
+                    visible: root.viewMode !== "grid"
                     width: parent.width
                 }
 
@@ -1240,45 +1204,11 @@ ShellRoot {
                         color: chosen ? root.border
                             : rowMouse.containsMouse ? root.surfaceHover : "transparent"
 
-                        // List layout: one line per file.
+                        // List and details layout: one line per file,
+                        // with its name, size, kind and change moment
+                        // in fixed columns.
                         Row {
-                            visible: root.viewMode === "list"
-                            anchors.fill: parent
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            spacing: 12
-
-                            Image {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 22
-                                height: 22
-                                source: root.entryIcon(modelData)
-                                smooth: true
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 140
-                                text: modelData.name
-                                color: root.text
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 94
-                                horizontalAlignment: Text.AlignRight
-                                text: modelData.dir ? "" : root.sizeText(modelData.size)
-                                color: root.textDim
-                                font.pixelSize: 12
-                            }
-                        }
-
-                        // Details layout: the name with its size, kind
-                        // and change moment, in fixed columns.
-                        Row {
-                            visible: root.viewMode === "details"
+                            visible: root.viewMode !== "grid"
                             anchors.fill: parent
                             anchors.leftMargin: 16
                             anchors.rightMargin: 16
