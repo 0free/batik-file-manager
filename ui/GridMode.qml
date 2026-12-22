@@ -792,9 +792,12 @@ Item {
                 // The files may be copied or moved.
                 Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                 onClicked: (m) => {
-                    // The band of the mouse has picked the entries out, the
-                    // click that comes after it must do nothing.
-                    if (selection.used)
+                    // The click that ends the band of the mouse must do
+                    // nothing, but only a left one: a right click after
+                    // a band selection opens the menu of the picked
+                    // entries (as after Ctrl+A), the band's own release
+                    // button is the left one.
+                    if (selection.used && m.button === Qt.LeftButton)
                         return;
                     interacted();
                     if (m.button === Qt.RightButton) {
