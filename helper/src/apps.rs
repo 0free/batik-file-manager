@@ -473,16 +473,17 @@ pub fn default_app_for(ext: &str, mime: Option<&str>) -> Option<String> {
     None
 }
 
-/// The command that opens this file, None when the user did not set a
-/// default for its kind.
-pub fn default_command_for(path: &Path) -> Option<String> {
+/// The whole entry of the application that opens this file, so that its
+/// command and its icon (for the `%i` code) are both known. None when the
+/// user did not set a default for its kind.
+pub fn default_entry_for(path: &Path) -> Option<AppEntry> {
     let ext = extension_of(&path.to_string_lossy());
     if ext.is_empty() {
         return None;
     }
     let mime = mime_type_for(&ext);
     let id = default_app_for(&ext, mime.as_deref())?;
-    find_app_by_id(&id).map(|app| app.exec)
+    find_app_by_id(&id)
 }
 
 // ------------------------------------------------------------- the command
@@ -490,8 +491,13 @@ pub fn default_command_for(path: &Path) -> Option<String> {
 /// Split the command line of a desktop entry into the words of a command.
 /// The quotes only group the words, they are not part of them. The field
 /// codes are replaced by the paths, when the line has none the paths are
-/// added at the end.
-pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, String> {
+/// added at the end. `%i` stands for `--icon <icon>`, as the desktop
+/// entry specification says.
+pub fn split_exec_full(
+    template: &str,
+    paths: &[String],
+    icon: &str,
+) -> Result<Vec<String>, String> {
     let mut argv: Vec<String> = Vec::new();
     let mut cur = String::new();
     // A word has begun once anything that belongs to it was seen, even
@@ -501,6 +507,10 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
     let mut in_sq = false;
     let mut in_dq = false;
     let mut used_field = false;
+    // Paths that a %F/%U embedded in a word could not hold: with
+    // several paths only the first can stand inside the word, the
+    // rest are put in as words of their own at the end.
+    let mut extra_paths: Vec<String> = Vec::new();
 
     while let Some(c) = chars.next() {
         match c {
@@ -553,21 +563,44 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
                     }
                     'F' | 'U' => {
                         used_field = true;
-                        for path in paths {
-                            if !started && cur.is_empty() {
+                        if !started && cur.is_empty() {
+                            // The code has a word of its own: every
+                            // path is a word of its own.
+                            for path in paths {
                                 argv.push(path.clone());
+                            }
+                        } else {
+                            // The code stands inside a word, like
+                            // --files=%F: only the first path goes
+                            // into the word. Joining the others in
+                            // with spaces would make one argument
+                            // out of several files, which is wrong;
+                            // they go in as words of their own.
+                            started = true;
+                            if let Some(first) = paths.first() {
+                                cur.push_str(first);
+                            }
+                            extra_paths.extend(paths.iter().skip(1).cloned());
+                        }
+                    }
+                    // %i is the icon of the entry: "--icon <icon>".
+                    // When it stands alone it is two words of its own;
+                    // inside a word only the icon name goes there.
+                    'i' => {
+                        if !icon.is_empty() {
+                            if !started && cur.is_empty() {
+                                argv.push("--icon".to_string());
+                                argv.push(icon.to_string());
                             } else {
                                 started = true;
-                                if !cur.is_empty() && !cur.ends_with(' ') {
-                                    cur.push(' ');
-                                }
-                                cur.push_str(path);
+                                cur.push_str(icon);
                             }
                         }
                     }
-                    // The other codes stand for the icon, the name or the
-                    // folder of the file, they are not paths.
-                    'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k' | 'v' | 'm' => {}
+                    // The other codes stand for the name or the
+                    // folder of the file, they are not paths and are
+                    // left out.
+                    'd' | 'D' | 'n' | 'N' | 'c' | 'k' | 'v' | 'm' => {}
                     _ => {}
                 }
             }
@@ -589,12 +622,25 @@ pub fn split_exec(template: &str, paths: &[String]) -> Result<Vec<String>, Strin
             argv.push(path.clone());
         }
     }
+    // The paths a %F/%U inside a word could not hold go in at the
+    // end, as words of their own.
+    argv.append(&mut extra_paths);
     Ok(argv)
 }
 
 /// Run the command of a desktop entry with the paths.
 pub fn run_exec(template: &str, paths: &[String]) -> Result<(), String> {
-    let mut argv = split_exec(template, paths)?;
+    run_exec_with_icon(template, paths, "")
+}
+
+/// Run the command of a desktop entry with the paths, expanding `%i`
+/// with the icon of the entry.
+pub fn run_exec_with_icon(
+    template: &str,
+    paths: &[String],
+    icon: &str,
+) -> Result<(), String> {
+    let mut argv = split_exec_full(template, paths, icon)?;
     let program = argv.remove(0);
     let mut command = Command::new(program.as_str());
     for argument in argv {
@@ -744,13 +790,13 @@ pub fn cmd_setdefault_mimes(args: &[String]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_exec;
+    use super::split_exec_full;
     use super::default_from_cache_file;
     use std::fs;
 
     fn split(template: &str) -> Vec<String> {
         let paths = vec!["/tmp/a b.txt".to_string()];
-        split_exec(template, &paths).unwrap()
+        split_exec_full(template, &paths, "").unwrap()
     }
 
     #[test]
@@ -802,8 +848,37 @@ mod tests {
     }
 
     #[test]
+    fn many_files_in_one_word_stay_separate_arguments() {
+        // A field code inside a word may only carry the first file; the
+        // rest follow as arguments of their own, never joined with spaces.
+        let paths = vec!["/tmp/a.txt".to_string(), "/tmp/b.txt".to_string()];
+        assert_eq!(
+            split_exec_full("app --file=%F", &paths, "").unwrap(),
+            vec!["app", "--file=/tmp/a.txt", "/tmp/b.txt"]
+        );
+        assert_eq!(
+            split_exec_full("app %F", &paths, "").unwrap(),
+            vec!["app", "/tmp/a.txt", "/tmp/b.txt"]
+        );
+    }
+
+    #[test]
+    fn the_icon_code_becomes_the_flag() {
+        let paths = vec!["/tmp/a.txt".to_string()];
+        assert_eq!(
+            split_exec_full("app %i %f", &paths, "myicon").unwrap(),
+            vec!["app", "--icon", "myicon", "/tmp/a.txt"]
+        );
+        // Without an icon the code leaves no argument behind.
+        assert_eq!(
+            split_exec_full("app %i %f", &paths, "").unwrap(),
+            vec!["app", "/tmp/a.txt"]
+        );
+    }
+
+    #[test]
     fn an_empty_command_is_refused() {
         let paths = vec!["/tmp/a".to_string()];
-        assert!(split_exec("   ", &paths).is_err());
+        assert!(split_exec_full("   ", &paths, "").is_err());
     }
 }

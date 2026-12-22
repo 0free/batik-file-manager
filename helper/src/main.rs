@@ -1051,6 +1051,9 @@ fn cmd_usage(paths: &[String]) -> Result<String, String> {
 }
 
 fn cmd_mkdir(target: &str) -> Result<String, String> {
+    if target.trim().is_empty() {
+        return Err("no folder was named".into());
+    }
     let path = PathBuf::from(target);
     // A folder that is already there is not made again; the one that is
     // there stays as it is.
@@ -1155,14 +1158,18 @@ impl ProgressReporter {
         if self.phase.is_empty() {
             return;
         }
-        println!(
+        // writeln!, not println!: a reader that went away (the queue
+        // runner, say) must not panic the work over a progress line.
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(
+            out,
             "PROGRESS {{\"done\":{},\"total\":{},\"phase\":{},\"current\":{}}}",
             self.done,
             self.total,
             jstr(self.phase),
             jstr(&self.current)
         );
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let _ = out.flush();
     }
 
     fn finish(&mut self) {
@@ -1278,7 +1285,11 @@ fn emit_progress(
     files_total: usize,
     current: &str,
 ) {
-    println!(
+    // writeln!, not println!: a reader that went away (the queue
+    // runner, say) must not panic the extraction over this line.
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(
+        out,
         "PROGRESS {{\"done\":{},\"total\":{},\"phase\":{},\"current\":{},\"files_done\":{},\"files_total\":{}}}",
         done,
         total,
@@ -1287,7 +1298,7 @@ fn emit_progress(
         files_done,
         files_total
     );
-    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let _ = out.flush();
 }
 
 /// The bytes and the number of files that an unpacking of `names` will
@@ -1816,6 +1827,11 @@ fn ensure_not_inside_source(from: &Path, target: &Path) -> Result<(), String> {
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// A temporary path beside `target`, made right away and privately, so
+/// that no other process can put its own file (or a link) where the work
+/// that follows expects empty ground. Callers that pass the path to a
+/// tool write through the file that is already there; callers that need
+/// the path itself empty take it away first (see `reserve_temp_dir`).
 pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     let name = target
@@ -1831,8 +1847,21 @@ pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String
             std::process::id(),
             sequence
         ));
-        if !entry_exists(&candidate) {
-            return Ok(candidate);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate)
+        {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "could not create a temporary file beside {}: {}",
+                    target.display(),
+                    e
+                ))
+            }
         }
     }
     Err(format!(
@@ -1899,8 +1928,21 @@ fn archive_temp(target: &Path, format: &str) -> Result<PathBuf, String> {
             sequence,
             suffix
         ));
-        if !entry_exists(&candidate) {
-            return Ok(candidate);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate)
+        {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "could not create a temporary archive beside {}: {}",
+                    target.display(),
+                    e
+                ))
+            }
         }
     }
     Err(format!(
@@ -1930,6 +1972,8 @@ fn install_staged(
             return Err(format!("{} already exists", target.display()));
         }
         let backup = sibling_temp(target, "backup")?;
+        // The name is reserved; the file that is replaced takes it.
+        fs::remove_file(&backup).map_err(|e| format!("{}: {}", backup.display(), e))?;
         fs::rename(target, &backup).map_err(|e| format!("{}: {}", target.display(), e))?;
         Some(backup)
     } else {
@@ -2012,6 +2056,9 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut Pr
         };
     }
     let staged = sibling_temp(target, "copy")?;
+    // The name is reserved by the empty file; the copy makes its own
+    // place there (a folder, a link), free of what was beside the target.
+    fs::remove_file(&staged).map_err(|e| format!("{}: {}", staged.display(), e))?;
     if let Err(error) = copy_recursive(from, &staged, reporter) {
         if entry_exists(&staged) {
             let _ = remove_entry(&staged);
@@ -2055,13 +2102,18 @@ fn transfer_target(src: &str, dst: &str) -> Result<(PathBuf, PathBuf), String> {
 fn cmd_transfer_check(sources: &[String], dst: &str) -> Result<String, String> {
     let mut conflicts = Vec::new();
     let mut targets = Vec::new();
+    // Two sources landing on the same target would silently overwrite
+    // each other when the work runs with --overwrite: a duplicate is
+    // a conflict, not its own success.
+    let mut seen: std::collections::HashSet<std::path::PathBuf> =
+        std::collections::HashSet::new();
     for source in sources {
         let (from, target) = transfer_target(source, dst)?;
         if from != target {
             ensure_not_inside_source(&from, &target)?;
         }
         targets.push(jstr(&target.to_string_lossy()));
-        if entry_exists(&target) {
+        if !seen.insert(target.clone()) || entry_exists(&target) {
             conflicts.push(jstr(&target.to_string_lossy()));
         }
     }
@@ -2701,6 +2753,12 @@ fn cmd_compress_with_password(
     // The tools write the new archive beside the old one, so a failure does
     // not take an archive that is already there away with it.
     let work_path = archive_temp(&out_path, format)?;
+    // The name is reserved now, but the file itself must not be there
+    // when the packing begins: 7z opens an existing file first and
+    // refuses an empty one outright ("Is not archive"), while zip and
+    // tar happily overwrite. The tools create it themselves; the
+    // reserved name (with our pid in it) is the protection that stays.
+    let _ = fs::remove_file(&work_path);
     let _temporary = TemporaryArchive(work_path.clone());
     let out_name = work_path.to_string_lossy().to_string();
     // The tools are looked for before an archive that is there is removed,
@@ -3019,9 +3077,12 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     // The half-written file is taken away when the work ends, even when the
     // tool cannot be started and the function returns before the rename.
     let _temporary = TemporaryArchive(part.clone());
+    // sibling_temp already made the file privately; it is opened again
+    // for writing (truncating nothing, the file is empty).
     let file = fs::OpenOptions::new()
         .write(true)
-        .create_new(true)
+        .create(true)
+        .truncate(true)
         .mode(0o600)
         .open(&part)
         .map_err(|e| format!("{}: {}", part.display(), e))?;
@@ -3425,7 +3486,10 @@ fn extract_safely(
         ));
     }
     let seed = dest_dir.join(".batik-extract");
+    // The temporary file reserves the name; the folder takes its place.
+    // In the moment's gap the name is a file nobody else can use.
     let staging = sibling_temp(&seed, "dir")?;
+    fs::remove_file(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
     fs::create_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
     let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700));
     let result = (|| -> Result<(), String> {
@@ -3903,9 +3967,9 @@ fn cmd_open(target: &str) -> Result<String, String> {
 
     // An application that the user set as the default for this kind of file
     // opens it, the desktop is only asked when there is no such default.
-    if let Some(exec) = apps::default_command_for(&path) {
+    if let Some(entry) = apps::default_entry_for(&path) {
         let paths = vec![path.to_string_lossy().to_string()];
-        match apps::run_exec(&exec, &paths) {
+        match apps::run_exec_with_icon(&entry.exec, &paths, &entry.icon) {
             Ok(()) => {
                 return Ok(format!(
                     "{{\"ok\":true,\"opened\":{}}}",
@@ -3959,13 +4023,13 @@ fn cmd_edit(target: &str) -> Result<String, String> {
     }
 
     // The application of the desktop for this kind of file.
-    if let Some(exec) = apps::default_command_for(&path) {
+    if let Some(entry) = apps::default_entry_for(&path) {
         let paths = vec![path.to_string_lossy().to_string()];
-        if apps::run_exec(&exec, &paths).is_ok() {
+        if apps::run_exec_with_icon(&entry.exec, &paths, &entry.icon).is_ok() {
             return Ok(format!(
                 "{{\"ok\":true,\"editing\":{},\"editor\":{}}}",
                 jstr(&path.to_string_lossy()),
-                jstr(&exec)
+                jstr(&entry.exec)
             ));
         }
     }
@@ -4088,9 +4152,11 @@ fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
     }
     let tmp = sibling_temp(path, "write")?;
     let result = (|| -> Result<(), String> {
+        // The file is already made by sibling_temp, privately; write in it.
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .create(true)
+            .truncate(true)
             .mode(0o600)
             .open(&tmp)
             .map_err(|e| format!("{}: {}", tmp.display(), e))?;
@@ -5535,6 +5601,7 @@ fn cmd_image_editor(path: &str) -> Result<String, String> {
     let apps = apps::collect_apps();
     let mut exec = String::new();
     let mut name = String::new();
+    let mut icon = String::new();
     for hint in IMAGE_EDITORS.iter() {
         for app in &apps {
             let id = app.id.to_lowercase();
@@ -5542,6 +5609,7 @@ fn cmd_image_editor(path: &str) -> Result<String, String> {
             if id.contains(hint) || label.contains(hint) {
                 exec = app.exec.clone();
                 name = app.name.clone();
+                icon = app.icon.clone();
                 break;
             }
         }
@@ -5562,17 +5630,20 @@ fn cmd_image_editor(path: &str) -> Result<String, String> {
                 if !program.is_empty() && tool_exists(program) {
                     exec = app.exec.clone();
                     name = app.name.clone();
+                    icon = app.icon.clone();
                     break;
                 }
             }
         }
     }
     if exec.is_empty() {
-        exec = apps::default_command_for(&file)
+        let entry = apps::default_entry_for(&file)
             .ok_or("no program that can change a picture is installed")?;
+        exec = entry.exec;
+        icon = entry.icon;
     }
     let paths = vec![file.to_string_lossy().to_string()];
-    apps::run_exec(&exec, &paths)?;
+    apps::run_exec_with_icon(&exec, &paths, &icon)?;
     Ok(format!("{{\"ok\":true,\"app\":{}}}", jstr(&name)))
 }
 
@@ -5730,15 +5801,41 @@ fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, Stri
         }
     }
     // Strings the file does not have yet go at the end of the list. The
-    // last entry of the list has no comma after it; it gains one.
-    let missing: Vec<&(String, String)> = values
-        .iter()
-        .filter(|(key, value)| !value.is_empty() && !seen.contains(key.as_str()))
-        .collect();
+    // last entry of the list has no comma after it; it gains one. A key
+    // sent twice is written once, with the last text it was sent with.
+    let mut missing: Vec<&(String, String)> = Vec::new();
+    let mut missing_seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for pair in values.iter().rev() {
+        let (key, value) = pair;
+        if !value.is_empty()
+            && !seen.contains(key.as_str())
+            && missing_seen.insert(key.as_str())
+        {
+            missing.push(pair);
+        }
+    }
+    missing.reverse();
     if !missing.is_empty() {
-        let close = lines
+        // The strings stand in one object: they end at the closing
+        // brace that follows the last string line, whatever the rest of
+        // the file does after it. A file that has no strings at all has
+        // no place for new ones.
+        let last_string = lines
             .iter()
-            .position(|line| line.trim() == "}")
+            .rposition(|line| translation_key(line).is_some());
+        let last_string = match last_string {
+            Some(at) => at,
+            None => {
+                return Err(format!(
+                    "{}: the file holds no strings, nothing was saved",
+                    path
+                ))
+            }
+        };
+        let close = lines[last_string + 1..]
+            .iter()
+            .position(|line| line.trim_start().starts_with('}'))
+            .map(|at| last_string + 1 + at)
             .unwrap_or(lines.len());
         if close > 0 {
             let last = close - 1;
@@ -5760,12 +5857,7 @@ fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, Stri
         }
     }
     let body = format!("{}\n", lines.join("\n"));
-    let temp = place.with_extension(format!("qml.tmp-{}", std::process::id()));
-    fs::write(&temp, body).map_err(|e| format!("{}: {}", temp.display(), e))?;
-    fs::rename(&temp, place).map_err(|e| {
-        let _ = fs::remove_file(&temp);
-        format!("{}: {}", path, e)
-    })?;
+    write_private_file(place, &body)?;
     Ok(format!(
         "{{\"ok\":true,\"saved\":{}}}",
         values.len()
@@ -6110,6 +6202,20 @@ fn cmd_queue_add(kind: &str, destination: &str, paths: &[String]) -> Result<Stri
     }
     if (kind == "copy" || kind == "move") && destination.is_empty() {
         return Err("the place to work on is missing".into());
+    }
+    // The same safety the transfer-check gives the window: two
+    // sources becoming one target would overwrite each other.
+    if kind == "copy" || kind == "move" {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for path in paths {
+            let (_, target) = transfer_target(path, destination)?;
+            if !seen.insert(target.to_string_lossy().to_string()) {
+                return Err(format!(
+                    "two of the files would become {}",
+                    target.display()
+                ));
+            }
+        }
     }
     let root = jobs_root();
     let queue = jobs_queue(&root);
@@ -6589,38 +6695,31 @@ fn cmd_queue_runner() -> Result<String, String> {
     let queue = jobs_queue(&root);
     fs::create_dir_all(&queue).map_err(|e| format!("{}: {}", queue.display(), e))?;
 
-    // One runner per queue.
+    // One runner per queue: an flock on the lock file, held for the
+    // runner's whole life — the same lock the one instance uses. The
+    // pid inside is only a sign for `runner_pid`; the lock itself is
+    // what keeps a second runner out, and it is released by the
+    // kernel when this process dies, however it dies. The file is
+    // never unlinked, so nobody can slip between unlink and create.
     let lock_path = root.join("runner.lock");
-    let mut locked = None;
-    for _ in 0..2 {
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock_path)
-        {
-            Ok(mut file) => {
-                let _ = write!(file, "{}", std::process::id());
-                locked = Some(file);
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // A runner that has just created the lock file may not
-                // have written its pid yet: give it a moment before the
-                // lock is taken for a stale one.
-                for _ in 0..10 {
-                    if runner_pid(&root).is_some() {
-                        return Ok("{\"ok\":true,\"running\":true}".into());
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                let _ = fs::remove_file(&lock_path);
-            }
-            Err(e) => return Err(format!("{}: {}", lock_path.display(), e)),
-        }
+    let mut lock_file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .open(&lock_path)
+        .map_err(|e| format!("{}: {}", lock_path.display(), e))?;
+    // LOCK_EX | LOCK_NB
+    if unsafe { flock(lock_file.as_raw_fd(), 2 | 4) } != 0 {
+        return Ok("{\"ok\":true,\"running\":true}".into());
     }
-    if locked.is_none() {
-        return Err("the background work is already running".into());
+    let _ = lock_file.set_len(0);
+    {
+        use std::io::Seek;
+        let _ = lock_file.seek(std::io::SeekFrom::Start(0));
     }
+    let _ = write!(lock_file, "{}", std::process::id());
+    let _ = lock_file.flush();
     let me = std::process::id();
 
     // A job that a runner was working on when it died is put back in the
@@ -6728,12 +6827,22 @@ fn cmd_queue_runner() -> Result<String, String> {
         );
 
         if pending.is_empty() && active.is_empty() {
-            if queued_jobs(&root).is_empty() {
+            // The runner leaves through here, so the check is made
+            // twice: a job that arrived after the first look must not
+            // be stranded behind a lock that is about to be dropped.
+            // The flock is held until this function returns, so a
+            // queue-add either sees this runner (and the runner sees
+            // the job on its re-check) or starts a new one after.
+            let mut empty = queued_jobs(&root).is_empty();
+            if empty {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                empty = queued_jobs(&root).is_empty();
+            }
+            if empty {
                 let mut status = JobStatus::idle(me);
                 status.finished = finished.clone();
                 status.completed = completed.clone();
                 write_job_status(&root, &status);
-                let _ = fs::remove_file(&lock_path);
                 return Ok("{\"ok\":true,\"done\":true}".into());
             }
             // A job arrived between the taking and this look; the loop
@@ -6909,11 +7018,14 @@ fn cmd_sudo_run(args: &[String]) -> Result<String, String> {
     // password: with an empty password field the timestamp may simply
     // be valid, and a failure of the command itself must be shown as
     // itself, not hidden behind another password question.
-    if !cached
-        && (low.contains("incorrect password")
-            || low.contains("sorry, try again")
-            || low.contains("a password is required")
-            || low.contains("no password was provided"))
+    // "a password is required" counts either way: the timestamp can
+    // lapse between the cache probe and the command, and then the
+    // caller must be asked again instead of seeing a raw sudo error.
+    if low.contains("a password is required")
+        || (!cached
+            && (low.contains("incorrect password")
+                || low.contains("sorry, try again")
+                || low.contains("no password was provided")))
     {
         return Ok(
             "{\"ok\":false,\"error\":\"sudo authentication failed\",\"sudoAuth\":true}".into(),

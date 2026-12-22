@@ -1,11 +1,14 @@
 //! The ffmpeg tools that read the videos, tell their length and make their
 //! pictures.
 //!
-//! The tools of the system are used when they run. When the system's copy is
-//! broken (its libraries are missing) or it is not there at all, the app
-//! keeps a private copy in `~/.local/share/batik/ffmpeg`, which it can
-//! download itself. A private copy is always preferred, so that the videos
-//! keep playing when the system changes under them.
+//! The tools of the system are used when they run, and preferred: they
+//! come from the user's own system, with its own updates. When the
+//! system's copy is broken (its libraries are missing) or it is not there
+//! at all, the app keeps a private copy in `~/.local/share/batik/ffmpeg`,
+//! which it can download itself, and that copy is used only as a fallback.
+//! The private build's checksum is checked against the publisher's site
+//! before it is kept, but that check comes from the same origin as the
+//! build, so a downloaded copy must never shadow a working system tool.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -41,18 +44,19 @@ fn runs(program: &str) -> bool {
     )
 }
 
-/// Find a tool. The private copy comes first, the system's copy after it.
-/// The answer holds the program to run and whether it is the private copy.
-/// When neither runs, the error says what is wrong with the system's copy.
+/// Find a tool. The system's copy comes first, the private copy only when
+/// the system's does not run. The answer holds the program to run and
+/// whether it is the private copy. When neither runs, the error says what
+/// is wrong with the system's copy.
 pub fn resolve(name: &str) -> Result<(String, bool), String> {
+    if runs(name) {
+        return Ok((name.to_string(), false));
+    }
+    // A private copy is only a fallback: it is used when the system's
+    // tool cannot be started or is not there at all.
     let local = dir().join(name);
     if local.exists() && runs(&local.to_string_lossy()) {
         return Ok((local.to_string_lossy().to_string(), true));
-    }
-    // A private copy that does not run must not hide a working system
-    // tool: the fall through below decides, and says so when neither runs.
-    if runs(name) {
-        return Ok((name.to_string(), false));
     }
     // The program could not be started: it is either not there or its
     // libraries are missing. The two are told apart for the message.

@@ -198,6 +198,12 @@ pub(crate) fn unique_folder(parent: &Path, name: &str) -> Result<PathBuf, String
     ))
 }
 
+/// How many files of one archive are read into memory. An archive made
+/// to hold more is listed in part: the names beyond this are not read,
+/// so that one hostile or broken archive cannot fill the memory of the
+/// program or the window with its table.
+const MAX_ENTRIES: usize = 100_000;
+
 // --------------------------------------------------------------- the archives
 
 /// The files of an archive of zip, as unzip tells them.
@@ -230,6 +236,9 @@ fn zip_entries(archive: &Path, _password: Option<&str>) -> Result<Vec<ArchiveEnt
         }
         if let Some(entry) = zip_row(trimmed) {
             entries.push(entry);
+        }
+        if entries.len() >= MAX_ENTRIES {
+            break;
         }
     }
     Ok(entries)
@@ -283,6 +292,9 @@ fn tar_entries(archive: &Path, kind: &str) -> Result<Vec<ArchiveEntry>, String> 
     for line in text.lines() {
         if let Some(entry) = tar_row(line) {
             entries.push(entry);
+        }
+        if entries.len() >= MAX_ENTRIES {
+            break;
         }
     }
     Ok(entries)
@@ -409,6 +421,9 @@ fn parse_seven(text: &str) -> Vec<ArchiveEntry> {
                     dir,
                     date: short_date(&date),
                 });
+                if entries.len() >= MAX_ENTRIES {
+                    return entries;
+                }
             }
             name.clear();
             size = 0;

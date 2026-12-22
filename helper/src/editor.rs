@@ -1711,9 +1711,11 @@ pub fn cmd_text_format(path: &str, lang_name: &str) -> Result<String, String> {
     let rights = fs::metadata(file).ok().map(|meta| meta.permissions());
     let temporary = crate::sibling_temp(file, "format")?;
     let written = (|| -> Result<(), String> {
+        // sibling_temp already made the file privately; write in it.
         let mut handle = fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .create(true)
+            .truncate(true)
             .mode(0o600)
             .open(&temporary)
             .map_err(|e| format!("could not write {}: {}", path, e))?;
