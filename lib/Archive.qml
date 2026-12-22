@@ -32,8 +32,46 @@ QtObject {
     // unpacked before the user gives the password, so the work is kept here
     // and the window that asked for it shows the question.
     property var pendingPasswordJob: null
+    // Work that waits for a password, kept apart for each window that
+    // asks: the file view ("main") and the archive viewer ("archive").
+    // One slot for both let the second question overwrite the first.
+    property var passwordJobs: ({})
     property string passwordErrorText: ""
     signal passwordRequired(string origin)
+
+    function stashPasswordJob(job) {
+        var origin = job.origin || "main";
+        if (origin === "archive") {
+            archive.pendingPasswordJob = job;
+        } else {
+            var jobs = {};
+            for (var key in archive.passwordJobs)
+                jobs[key] = archive.passwordJobs[key];
+            jobs[origin] = job;
+            archive.passwordJobs = jobs;
+            archive.pendingPasswordJob = job;
+        }
+    }
+
+    function takePasswordJob(origin) {
+        if (origin === "archive") {
+            var job = archive.pendingPasswordJob;
+            archive.pendingPasswordJob = null;
+            return job;
+        }
+        var waiting = archive.passwordJobs[origin || "main"];
+        if (waiting) {
+            var jobs = {};
+            for (var key in archive.passwordJobs) {
+                if (key !== (origin || "main"))
+                    jobs[key] = archive.passwordJobs[key];
+            }
+            archive.passwordJobs = jobs;
+            if (archive.pendingPasswordJob === waiting)
+                archive.pendingPasswordJob = null;
+        }
+        return waiting || null;
+    }
     // The number of the reading that is wanted now. A reading that is no
     // longer wanted does not write its files into the archive that is open.
     property int request: 0
@@ -170,11 +208,16 @@ QtObject {
             || text.indexOf("break signaled") !== -1;
     }
 
-    // The name of the archive that waits for its password.
-    function passwordName() {
-        if (!archive.pendingPasswordJob)
+    // The name of the archive that waits for its password. With an
+    // origin, that window's waiting archive is named.
+    function passwordName(origin) {
+        var job = origin === undefined || origin === null
+            ? archive.pendingPasswordJob
+            : (origin === "archive" ? archive.pendingPasswordJob
+               : archive.passwordJobs[origin]);
+        if (!job)
             return "";
-        return archive.baseName(archive.pendingPasswordJob.path || "");
+        return archive.baseName(job.path || "");
     }
 
     // Open an archive and read what is in it. The window comes up at once
@@ -185,7 +228,11 @@ QtObject {
             return;
         archive.request += 1;
         var wanted = archive.request;
+        // A fresh reading drops the viewer-side question; a "main"
+        // extract that waits keeps its own slot.
+        var waitingMain = archive.passwordJobs["main"];
         archive.pendingPasswordJob = null;
+        archive.passwordJobs = waitingMain ? { "main": waitingMain } : ({});
         archive.passwordErrorText = "";
         archive.path = entry.path;
         archive.name = entry.name;
@@ -217,13 +264,13 @@ QtObject {
                 // A locked archive is asked for its password, a retry with
                 // a password that is wrong asks again.
                 if (archive.asksForPassword(message)) {
-                    archive.pendingPasswordJob = {
+                    archive.stashPasswordJob({
                         "mode": "open",
                         "path": entry.path,
                         "entry": entry,
                         "origin": "archive",
                         "passwordFailed": !!password
-                    };
+                    });
                     archive.passwordErrorText = message;
                     archive.passwordRequired("archive");
                 }
@@ -257,7 +304,11 @@ QtObject {
         archive.errorText = "";
         archive.filter = "";
         archive.selected = [];
+        // Closing the viewer drops its open question; the file view's
+        // waiting extract keeps its own slot.
+        var waitingMain = archive.passwordJobs["main"];
         archive.pendingPasswordJob = null;
+        archive.passwordJobs = waitingMain ? { "main": waitingMain } : ({});
         archive.passwordErrorText = "";
     }
 
@@ -433,7 +484,7 @@ QtObject {
             Fs.resetProgressItem();
             archive.busy = false;
             if (res && res.ok) {
-                archive.pendingPasswordJob = null;
+                archive.takePasswordJob(job.origin || "main");
                 archive.passwordErrorText = "";
                 if (job.mode === "folder" || job.mode === "selected")
                     Fs.notice(I18n.t("archive.extractedToFolder",
@@ -448,24 +499,30 @@ QtObject {
             var message = res && res.error ? res.error : "unknown error";
             if (archive.asksForPassword(message)) {
                 job.passwordFailed = !!password;
-                archive.pendingPasswordJob = job;
+                archive.stashPasswordJob(job);
                 archive.passwordErrorText = message;
                 archive.passwordRequired(job.origin || "main");
                 return;
             }
-            archive.pendingPasswordJob = null;
+            archive.takePasswordJob(job.origin || "main");
             archive.passwordErrorText = "";
             Fs.error(I18n.t("menu.extractFailed") + ": " + message);
         }, false, password || "\n");
     }
 
     // The password of the work that waits for one is given. The work is
-    // begun again with the password.
-    function retryPassword(password) {
-        var job = archive.pendingPasswordJob;
+    // begun again with the password. `origin` names the window that was
+    // asked; without it the job in hand (pendingPasswordJob, the oldest
+    // question still open) is the one that is retried.
+    function retryPassword(password, origin) {
+        var job = origin !== undefined && origin !== null
+            ? archive.takePasswordJob(origin) : archive.pendingPasswordJob;
         if (!job || !password || password.length === 0)
             return;
-        archive.pendingPasswordJob = null;
+        if (origin === undefined || origin === null) {
+            archive.pendingPasswordJob = null;
+            archive.passwordJobs = ({});
+        }
         archive.passwordErrorText = "";
         if (job.mode === "open")
             archive.open(job.entry, password);
@@ -474,8 +531,13 @@ QtObject {
     }
 
     // The question for the password is let go.
-    function cancelPassword() {
+    function cancelPassword(origin) {
+        if (origin !== undefined && origin !== null) {
+            archive.takePasswordJob(origin);
+            return;
+        }
         archive.pendingPasswordJob = null;
+        archive.passwordJobs = ({});
         archive.passwordErrorText = "";
     }
 }

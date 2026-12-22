@@ -20,6 +20,11 @@ Item {
     // The folders that are opened or closed.
     property var open: ({})
 
+    // The folders whose subfolders are being read now. Reading is one
+    // per folder: repeated rebuilds while a listing runs do not queue
+    // another listing of the same folder behind it.
+    property var loading: ({})
+
     // The nodes of the tree that are shown.
     property var nodes: []
 
@@ -33,9 +38,11 @@ Item {
     // ------------------------------------------------------------- the tree
     // Read the subfolders of a folder.
     function load(path) {
-        if (folders[path] !== undefined)
+        if (folders[path] !== undefined || loading[path])
             return;
+        loading[path] = true;
         Helper.exec(["list", path], function (res) {
+            delete loading[path];
             var list = [];
             if (res && res.ok) {
                 var entries = res.entries || [];
@@ -49,6 +56,7 @@ Item {
                 map[key] = folders[key];
             map[path] = list;
             folders = map;
+            trimFolderCache();
             // Loading an ancestor of the current folder can introduce the
             // path into the tree; select the current folder again in that case.
             rebuild(isInPath(path));
@@ -73,6 +81,31 @@ Item {
     }
 
     // Open or close a folder of the tree.
+    readonly property int maxCachedFolders: 300
+
+    // Drop the subfolder lists of closed folders that are not part of
+    // the path to the folder in hand, keeping enough room for the
+    // folders that stay. Keeps a long session of browsing from holding
+    // every listing it ever read.
+    function trimFolderCache() {
+        var keys = Object.keys(folders);
+        if (keys.length <= maxCachedFolders)
+            return;
+        var keep = {};
+        keys.forEach(function (p) {
+            if (isInPath(p) || open[p] === true)
+                keep[p] = true;
+        });
+        var over = keys.length - maxCachedFolders;
+        for (var i = 0; i < keys.length && over > 0; i++) {
+            var p = keys[i];
+            if (keep[p])
+                continue;
+            delete folders[p];
+            over -= 1;
+        }
+    }
+
     function toggle(node) {
         if (!node)
             return;
@@ -206,6 +239,7 @@ Item {
     // the subfolders are dropped, the open folders are read again.
     function reloadAll() {
         folders = ({});
+        loading = ({});
         forceOpenAncestors();
         rebuild();
     }

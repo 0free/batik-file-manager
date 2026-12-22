@@ -356,6 +356,11 @@ QtObject {
         videos.position = 0;
         videos.pausedAt = 0;
         videos.error = "";
+        // The previous video's sound and HDR verdicts are not this
+        // video's: the watchdog could restart decoding with them
+        // before video-info answers.
+        videos.hasAudio = false;
+        videos.hdrVideo = false;
         // The size of the video is not known yet, the window of the player
         // waits for it.
         videos.ready = false;
@@ -525,6 +530,8 @@ QtObject {
         // The whole screen is left, the frame is shown as it was.
         if (videos.frameMode === "full")
             videos.frameMode = videos.frameModeBeforeFull;
+        videos.hasAudio = false;
+        videos.hdrVideo = false;
         videos.pauseWhenReady = false;
         videos.videoWidth = 0;
         videos.videoHeight = 0;
@@ -623,6 +630,9 @@ QtObject {
     // Start the decoding and the sound.
     function begin(at) {
         videos.pendingStart = -1;
+        // A decoder that begins now is not the failed one of before:
+        // its error banner goes away with the new attempt.
+        videos.error = "";
         // The video is not stopped any more: the decoding begins and goes
         // on until the video is over or the user stops it. Without this the
         // end of the video would be taken for a stop, and the video would
@@ -750,6 +760,11 @@ QtObject {
     // decoding is begun again.
     function checkFrames() {
         if (!videos.playing || videos.current.length === 0)
+            return;
+        // video-info has not answered yet: nothing has begun, and
+        // the watchdog must not start the decoder with unknown
+        // audio/HDR flags.
+        if (!videos.ready)
             return;
         // A new decoding is already on its way, it must not be begun again.
         if (videos.pendingStart >= 0)

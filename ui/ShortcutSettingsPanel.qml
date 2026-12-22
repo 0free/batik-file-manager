@@ -196,7 +196,8 @@ Rectangle {
 
     // The key that is waited for is caught here. A shortcut must either use a
     // modifier (Ctrl / Alt / Shift / Super) together with a key, or stand
-    // alone when it is F1–F12 or Escape.
+    // alone when it is F1–F12. Escape on its own cancels the capture, but
+    // Ctrl+Escape (or any modified Escape) is captured as a shortcut.
     Item {
         id: keyCapture
         anchors.fill: parent
@@ -205,7 +206,9 @@ Rectangle {
 
         Keys.onPressed: (event) => {
             event.accepted = true;
-            if (event.key === Qt.Key_Escape) {
+            var mods = event.modifiers & (Qt.ControlModifier | Qt.AltModifier
+                | Qt.ShiftModifier | Qt.MetaModifier);
+            if (event.key === Qt.Key_Escape && mods === 0) {
                 Config.capturingShortcut = false;
                 Config.capturingId = "";
                 return;
@@ -213,13 +216,12 @@ Rectangle {
             var sequence = Config.sequenceFromEvent(event);
             if (sequence.length === 0)
                 return;
-            // Validate: F1–F12 and Escape may stand alone, everything else
+            // Validate: F1–F12 may stand alone, everything else
             // needs at least one modifier key.
             var key = event.key;
             var isModifierless =
-                (key >= Qt.Key_F1 && key <= Qt.Key_F12) || key === Qt.Key_Escape;
-            var hasModifier = event.modifiers & (Qt.ControlModifier | Qt.AltModifier
-                | Qt.ShiftModifier | Qt.MetaModifier);
+                (key >= Qt.Key_F1 && key <= Qt.Key_F12);
+            var hasModifier = mods;
             if (!isModifierless && !hasModifier)
                 return;
             Config.setShortcut(Config.capturingId, sequence);

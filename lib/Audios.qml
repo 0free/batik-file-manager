@@ -137,6 +137,8 @@ QtObject {
             return;
         }
         audios.pendingStart = -1;
+        // A decoding that begins now is not the failed one of before.
+        audios.error = "";
         audios.startOffset = at;
         audios.startedAt = Date.now();
         audios.position = at;
@@ -266,6 +268,9 @@ QtObject {
 
     // Close the player.
     function close() {
+        // A pending loudness change must not start a decoder again
+        // for a file that is no longer open.
+        audios.volumeTimer.stop();
         audios.stop();
         audios.windowOpen = false;
         audios.current = "";

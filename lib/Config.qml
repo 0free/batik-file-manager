@@ -1007,7 +1007,10 @@ QtObject {
     // Store a per folder override, but only when it differs from the
     // default. Folders without any difference are not remembered at all.
     function rememberFolderSetting(key, value) {
-        if (!currentFolder)
+        // Before the file of the folders was read, remember nothing:
+        // an entry built from the defaults cannot be told apart from a
+        // real change, and it would clobber the stored overrides.
+        if (!currentFolder || !foldersLoaded)
             return;
         var entry = {};
         var existing = folderSettings[currentFolder];
@@ -1041,10 +1044,11 @@ QtObject {
             return;
         }
         Helper.exec(["folders", "set", JSON.stringify(folderSettings)], function (res) {
-            if (!res || !res.ok)
+            var ok = res && res.ok;
+            if (ok)
                 console.log("Batik: the view settings of the folders could not be saved");
             if (done)
-                done();
+                done(!ok);
         });
     }
 
@@ -1233,8 +1237,10 @@ QtObject {
             return;
         }
         Helper.exec(["config", "set", "settings", JSON.stringify(snapshot())], function (res) {
+            if (!res || !res.ok)
+                console.log("Batik: the settings could not be saved");
             if (done)
-                done();
+                done(!!(res && res.ok));
         });
     }
 
@@ -1617,14 +1623,27 @@ QtObject {
                 stored = legacy;
             }
             var merged = {};
-            for (var sp in stored)
-                merged[sp] = stored[sp];
+            for (var sp in stored) {
+                var storedEntry = {};
+                if (stored[sp])
+                    for (var sk in stored[sp])
+                        storedEntry[sk] = stored[sp][sk];
+                merged[sp] = storedEntry;
+            }
             var hasPending = false;
             for (var pp in pending) {
-                if (pending[pp] && Object.keys(pending[pp]).length > 0) {
-                    merged[pp] = pending[pp];
+                if (!pending[pp] || Object.keys(pending[pp]).length === 0)
+                    continue;
+                // Merged key by key onto the stored entry: an entry
+                // built from the defaults before the file was read
+                // holds every key at its default and must not wipe
+                // the overrides that are stored for the other keys.
+                if (!merged[pp])
+                    merged[pp] = {};
+                for (var pk in pending[pp])
+                    merged[pp][pk] = pending[pp][pk];
+                if (Object.keys(merged[pp]).length > 0)
                     hasPending = true;
-                }
             }
             folderSettings = merged;
             if (count === 0 && Object.keys(legacy).length > 0)

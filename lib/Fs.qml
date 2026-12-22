@@ -412,6 +412,20 @@ QtObject {
         var waiting = status.queue || [];
         operationQueue = waiting.slice();
         var finished = status.finished || [];
+        // Forget the jobs and items the helper no longer reports, so
+        // the seen-sets do not grow with every job the program ever
+        // ran. A job that is still going keeps its finished items.
+        var liveFinished = Object.create(null);
+        for (var f0 = 0; f0 < finished.length; f0++)
+            liveFinished[String(finished[f0].id)] = true;
+        for (var q0 = 0; q0 < waiting.length; q0++)
+            liveFinished[String(waiting[q0].id)] = true;
+        var prunedFinished = Object.create(null);
+        for (var pf in _seenFinished) {
+            if (liveFinished[pf])
+                prunedFinished[pf] = true;
+        }
+        _seenFinished = prunedFinished;
         if (!_queueBaselineSeen) {
             _queueBaselineSeen = true;
             for (var b = 0; b < finished.length; b++)
@@ -431,6 +445,16 @@ QtObject {
         // as soon as it is gone, exactly as applyFinishedJob does for a
         // whole job at its end.
         var completed = status.completed || [];
+        // Forget completed items of jobs the helper lists no longer.
+        var liveCompleted = Object.create(null);
+        for (var c0 = 0; c0 < completed.length; c0++)
+            liveCompleted[String(completed[c0].jobId) + ":" + completed[c0].index] = true;
+        var prunedCompleted = Object.create(null);
+        for (var pc in _seenCompleted) {
+            if (liveCompleted[pc])
+                prunedCompleted[pc] = true;
+        }
+        _seenCompleted = prunedCompleted;
         if (!_completedBaselineSeen) {
             _completedBaselineSeen = true;
             for (var c = 0; c < completed.length; c++)
@@ -850,11 +874,13 @@ QtObject {
                 selectPathsAfterLoad = null;
                 selectAnchorAfterLoad = "";
                 // The files of the folder that was left must not be shown as
-                // if they were the files of this one.
-                if (entriesPath !== target) {
-                    entriesPath = "";
-                    entries = [];
-                }
+                // if they were the files of this one, not even when the
+                // failed folder is the one the entries belong to: this
+                // folder could not be read, so its listing is not shown.
+                entriesPath = "";
+                entries = [];
+                entryFingerprint = "";
+                folderStamp = "";
                 error(message);
                 applyFilter();
                 return;
@@ -929,18 +955,43 @@ QtObject {
         onTriggered: Fs.loadPlaces()
     }
 
+    property bool _placesLoading: false
+    property bool _placesQueued: false
+
+    // Places, mounts and devices are read together, one round at a
+    // time: the five-second poll and the refreshes ask together, so a
+    // second ask while one runs is taken up when it ends instead of
+    // queueing three more jobs behind it.
     function loadPlaces() {
+        if (_placesLoading) {
+            _placesQueued = true;
+            return;
+        }
+        _placesLoading = true;
+        _placesQueued = false;
+        var done = 0;
+        function settled() {
+            done += 1;
+            if (done < 3)
+                return;
+            _placesLoading = false;
+            if (_placesQueued)
+                loadPlaces();
+        }
         Helper.exec(["places"], function (res) {
             if (res && res.ok)
                 places = res.places || [];
+            settled();
         });
         Helper.exec(["mounts"], function (res) {
             if (res && res.ok)
                 mounts = res.mounts || [];
+            settled();
         });
         Helper.exec(["devices"], function (res) {
             if (res && res.ok)
                 devices = res.devices || [];
+            settled();
         });
     }
 
@@ -1907,12 +1958,18 @@ QtObject {
     // clipboard that holds no files is not a failure, there is nothing to
     // paste.
     function pasteFromSystemClipboard() {
+        // The folder the paste was asked for, held while the
+        // clipboard is read: the user may navigate meanwhile, and the
+        // files must not land in the folder shown now.
+        var dest = path;
         Helper.exec(["clipboard-files-read"], function (res) {
             if (!res || res.ok !== true || !res.paths || res.paths.length === 0)
                 return;
+            if (path !== dest)
+                return;
             clipboard = res.paths.slice();
             clipboardMode = "copy";
-            checkTransferTargets("copy", clipboard.slice(), path);
+            checkTransferTargets("copy", clipboard.slice(), dest);
         }, true);
     }
 

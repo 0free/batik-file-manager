@@ -41,6 +41,12 @@ FloatingWindow {
     // True while a text field or editor has focus. File actions must not fire
     // then, otherwise typing Delete/Ctrl+C would act on the file selection
     // instead of editing the text.
+    // Nothing behind a modal dialog may be reached by the keyboard:
+    // while a dialog is up the window shortcuts sleep, Escape alone
+    // goes through (the dialog answers it first itself).
+    readonly property bool dialogOpen: dialogs.active
+        || (photoDialogs !== null && photoDialogs.active)
+
     readonly property bool textEditing: {
         // The window of the shell is not the window of Qt, the item that has
         // the focus is asked of the window that holds the contents.
@@ -74,8 +80,18 @@ FloatingWindow {
             Qt.quit();
             return;
         }
-        Config.flush(function () {
-            Config.saveFolderSettings(function () {
+        Config.flush(function (settingsOk) {
+            if (settingsOk === false) {
+                // The settings could not be written. Staying lets the
+                // save be tried again instead of losing the changes.
+                window.visible = true;
+                return;
+            }
+            Config.saveFolderSettings(function (foldersOk) {
+                if (foldersOk === false) {
+                    window.visible = true;
+                    return;
+                }
                 Qt.quit();
             });
         });
@@ -328,7 +344,11 @@ FloatingWindow {
         if (mode.length === 0)
             return false;
         var raw = Quickshell.env("BATIK_OPEN_PATHS") || "";
-        var paths = raw.split("\n").filter(function (p) { return p.length > 0; });
+        // The start script joins the paths with the unit separator
+        // (a name cannot hold it); old newline joins still work.
+        var paths = raw.split("\u001f").filter(function (p) { return p.length > 0; });
+        if (paths.length === 1 && paths[0].indexOf("\n") >= 0)
+            paths = paths[0].split("\n").filter(function (p) { return p.length > 0; });
         if (paths.length === 0)
             return false;
         var path = paths[0];
@@ -1587,6 +1607,7 @@ FloatingWindow {
         id: dialogs
         anchors.fill: parent
         z: 800
+        focusBack: viewArea
     }
 
     CategoryEditor {
@@ -1657,7 +1678,16 @@ FloatingWindow {
             aboveStatusBarToolbar.closeMenus();
         }
         else if (shortcutSettings.shown) shortcutSettings.shown = false;
-        else if (settings.shown) Config.showSettings = false;
+        else if (settings.shown) {
+            // An open dropdown (or the period editor over the panel)
+            // takes the escape first; the panel itself comes next.
+            if (settings.periodEditorOpen)
+                settings.periodEditorOpen = false;
+            else if (settings.anyDropdownOpen)
+                settings.closeDropdowns();
+            else
+                Config.showSettings = false;
+        }
         else if (addressBar.searchOptionsOpen) addressBar.closeSearchOptions();
         else if (Fs.searchText.length > 0) Fs.searchText = "";
         else if (window.photoCoversView) Photos.close();
@@ -1666,7 +1696,7 @@ FloatingWindow {
     }
 
     Shortcut { id: escapeShortcut; sequence: Config.shortcutSequence("escape"); enabled: !Config.capturingShortcut && !(addressBar.locationMenuOpen && !addressBar.locationEditing); context: Qt.WindowShortcut; onActivated: window.handleEscape() }
-    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
+    Shortcut { sequence: Config.shortcutSequence("delete"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
         // The picture of the viewer that stands over the view is the one
         // that goes, not the files of the list behind it.
         if (window.photoCoversView)
@@ -1674,39 +1704,39 @@ FloatingWindow {
         else if (Fs.selectedCount > 0)
             window.showDelete();
     } }
-    Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
+    Shortcut { sequence: Config.shortcutSequence("trash"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: {
         if (window.photoCoversView)
             Fs.trashEntries([Photos.current]);
         else if (Fs.selectedCount > 0)
             Fs.trashEntries(Fs.selected);
     } }
-    Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }
-    Shortcut { sequence: Config.shortcutSequence("refresh"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.refresh() }
-    Shortcut { sequence: Config.shortcutSequence("viewList"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "list" }
-    Shortcut { sequence: Config.shortcutSequence("viewDetails"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "details" }
-    Shortcut { sequence: Config.shortcutSequence("viewGrid"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "grid" }
-    Shortcut { sequence: Config.shortcutSequence("viewCompact"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Config.viewMode = "compact" }
-    Shortcut { sequence: Config.shortcutSequence("newFolder"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showNewFolder() }
-    Shortcut { sequence: Config.shortcutSequence("newTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.addTab() }
-    Shortcut { sequence: Config.shortcutSequence("closeTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.closeTab(Config.activeTabIndex) }
-    Shortcut { sequence: Config.shortcutSequence("restoreTab"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.restoreClosedTab() }
-    Shortcut { sequence: Config.shortcutSequence("search"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: addressBar.focusSearch() }
-    Shortcut { sequence: Config.shortcutSequence("copy"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.copySelection() }
-    Shortcut { sequence: Config.shortcutSequence("cut"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.cutSelection() }
-    Shortcut { sequence: Config.shortcutSequence("paste"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.paste() }
-    Shortcut { sequence: Config.shortcutSequence("copyTo"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showCopy() }
-    Shortcut { sequence: Config.shortcutSequence("moveTo"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showMove() }
-    Shortcut { sequence: Config.shortcutSequence("selectAll"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.selectAll() }
-    Shortcut { sequence: Config.shortcutSequence("showHidden"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: {
+    Shortcut { sequence: Config.shortcutSequence("rename"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: if (Fs.selectedCount === 1) window.showRename(Fs.selectedEntries()[0]) }
+    Shortcut { sequence: Config.shortcutSequence("refresh"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.refresh() }
+    Shortcut { sequence: Config.shortcutSequence("viewList"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Config.viewMode = "list" }
+    Shortcut { sequence: Config.shortcutSequence("viewDetails"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Config.viewMode = "details" }
+    Shortcut { sequence: Config.shortcutSequence("viewGrid"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Config.viewMode = "grid" }
+    Shortcut { sequence: Config.shortcutSequence("viewCompact"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Config.viewMode = "compact" }
+    Shortcut { sequence: Config.shortcutSequence("newFolder"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showNewFolder() }
+    Shortcut { sequence: Config.shortcutSequence("newTab"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: window.addTab() }
+    Shortcut { sequence: Config.shortcutSequence("closeTab"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: window.closeTab(Config.activeTabIndex) }
+    Shortcut { sequence: Config.shortcutSequence("restoreTab"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: window.restoreClosedTab() }
+    Shortcut { sequence: Config.shortcutSequence("search"); enabled: !Config.capturingShortcut && !window.dialogOpen && !(settings.shown && settings.sectionIndex === 10); context: Qt.WindowShortcut; onActivated: addressBar.focusSearch() }
+    Shortcut { sequence: Config.shortcutSequence("copy"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.copySelection() }
+    Shortcut { sequence: Config.shortcutSequence("cut"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.cutSelection() }
+    Shortcut { sequence: Config.shortcutSequence("paste"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.paste() }
+    Shortcut { sequence: Config.shortcutSequence("copyTo"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showCopy() }
+    Shortcut { sequence: Config.shortcutSequence("moveTo"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: window.showMove() }
+    Shortcut { sequence: Config.shortcutSequence("selectAll"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.selectAll() }
+    Shortcut { sequence: Config.shortcutSequence("showHidden"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: {
         Config.showHidden = !Config.showHidden;
         Fs.applyFilter();
     } }
-    Shortcut { sequence: Config.shortcutSequence("settings"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.toggleSettings() }
-    Shortcut { sequence: Config.shortcutSequence("quit"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: window.requestClose() }
-    Shortcut { sequence: Config.shortcutSequence("back"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goBack() }
-    Shortcut { sequence: Config.shortcutSequence("forward"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goForward() }
-    Shortcut { sequence: Config.shortcutSequence("up"); enabled: !Config.capturingShortcut && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.goUp() }
-    Shortcut { sequence: Config.shortcutSequence("home"); enabled: !Config.capturingShortcut; context: Qt.WindowShortcut; onActivated: Fs.goHome() }
+    Shortcut { sequence: Config.shortcutSequence("settings"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: window.toggleSettings() }
+    Shortcut { sequence: Config.shortcutSequence("quit"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: window.requestClose() }
+    Shortcut { sequence: Config.shortcutSequence("back"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Fs.goBack() }
+    Shortcut { sequence: Config.shortcutSequence("forward"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Fs.goForward() }
+    Shortcut { sequence: Config.shortcutSequence("up"); enabled: !Config.capturingShortcut && !window.dialogOpen && !window.textEditing; context: Qt.WindowShortcut; onActivated: Fs.goUp() }
+    Shortcut { sequence: Config.shortcutSequence("home"); enabled: !Config.capturingShortcut && !window.dialogOpen; context: Qt.WindowShortcut; onActivated: Fs.goHome() }
 
     // The tabs of the window, alt + 1 to 9 and alt + 0 for the tenth.
     // Tabs past the tenth have no key: there are no more free ones.
@@ -1717,7 +1747,7 @@ FloatingWindow {
             // The shortcut itself is not an item, it lives in the window.
             Shortcut {
                 sequence: Config.shortcutSequence("tab" + (index + 1))
-                enabled: !Config.capturingShortcut
+                enabled: !Config.capturingShortcut && !window.dialogOpen
                 context: Qt.WindowShortcut
                 onActivated: window.activateTab(index)
             }
@@ -1767,7 +1797,7 @@ FloatingWindow {
             // The viewer asks in its own window, the work of the file view
             // asks here.
             if (origin === "main")
-                dialogs.showPassword();
+                dialogs.showPassword(origin);
         }
     }
 

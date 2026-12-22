@@ -50,6 +50,11 @@ ShellRoot {
     property bool confirmShown: false
     property string pendingUri: ""
     property string pendingFilename: ""
+    // The folder a pending save (or typed path) belongs to, with the
+    // navigation generation: an answer arriving after the user has
+    // moved on must not be acted on.
+    property string pendingFolder: ""
+    property int pendingGen: -1
 
     // Colours, as in Batik's own dark theme.
     readonly property color bg: "#161a21"
@@ -80,9 +85,20 @@ ShellRoot {
         Qt.quit();
     }
 
+    // Bumped on every navigation: answers in flight for a folder
+    // that is no longer on show become stale and are dropped.
+    property int navGeneration: 0
+
     function navigate(path) {
         if (!path || path === folder)
             return;
+        // A save check or typed-path stat still running belongs to
+        // the folder being left; its answer must not finish anything.
+        statProc.running = false;
+        pathProc.running = false;
+        pendingTypedPath = "";
+        heldTypedPath = "";
+        navGeneration += 1;
         folder = path;
         pathInput.text = folder;
         selectedPaths = [];
@@ -97,9 +113,13 @@ ShellRoot {
     // and picks the file out (in the save dialog, its name goes in
     // the name boxes instead).
     property string pendingTypedPath: ""
+    // A corrected typed path arriving while a stat is in flight is
+    // held here, newest first, and taken up when that stat lands.
+    property string heldTypedPath: ""
     // The folder the listing in flight belongs to.
     property string listRunFolder: ""
     property int pendingTypedStage: 0
+    property int pathRunGen: -1
     property var pathOut: []
 
     function normalizeTypedPath(raw) {
@@ -138,13 +158,22 @@ ShellRoot {
     }
 
     function goToTypedPath() {
-        if (pathProc.running)
-            return;
         var target = normalizeTypedPath(pathInput.text);
+        if (pathProc.running) {
+            // Hold the newest path; it replaces the one in flight
+            // when that answer lands, instead of being dropped.
+            heldTypedPath = target;
+            return;
+        }
+        startTypedStat(target, 0);
+    }
+
+    function startTypedStat(target, stage) {
         pendingTypedPath = target;
-        pendingTypedStage = 0;
+        pendingTypedStage = stage;
+        pathRunGen = navGeneration;
         pathOut = [];
-        pathProc.command = [helper, "stat", target];
+        pathProc.command = [helper, "stat", stage === 1 ? parentOf(target) : target];
         pathProc.running = true;
     }
 
@@ -225,6 +254,8 @@ ShellRoot {
         pendingFilename = joinNameExt(name, extInput.text);
         var target = (folder === "/" ? "" : folder) + "/" + pendingFilename;
         pendingUri = uriFor(target);
+        pendingFolder = folder;
+        pendingGen = navGeneration;
         statOut = [];
         statProc.command = [helper, "stat", target];
         statProc.running = true;
@@ -554,6 +585,11 @@ ShellRoot {
             onRead: (data) => root.statOut.push(data)
         }
         onExited: (exitCode) => {
+            // The user navigated away while the check ran: the
+            // answer belongs to the folder that was left.
+            if (root.pendingGen !== root.navGeneration
+                    || root.pendingFolder !== root.folder)
+                return;
             var res = root.parseOut(root.statOut);
             if (res && res.ok && res.entry && res.entry.dir) {
                 // A folder stands where the file should go: replacing
@@ -579,6 +615,20 @@ ShellRoot {
             onRead: (data) => root.pathOut.push(data)
         }
         onExited: (exitCode) => {
+            // A newer typed path was held while this one ran: it
+            // wins, and this answer is never acted on.
+            if (root.heldTypedPath.length > 0) {
+                var held = root.heldTypedPath;
+                root.heldTypedPath = "";
+                root.startTypedStat(held, 0);
+                return;
+            }
+            // The user navigated (by sidebar, double-click or Up)
+            // while the stat ran: the typed path is stale.
+            if (root.pathRunGen !== root.navGeneration) {
+                root.pathInput.text = root.folder;
+                return;
+            }
             var res = root.parseOut(root.pathOut);
             var target = root.pendingTypedPath;
 
@@ -611,10 +661,7 @@ ShellRoot {
 
             if (root.mode === "save") {
                 if (root.pendingTypedStage === 0) {
-                    root.pendingTypedStage = 1;
-                    root.pathOut = [];
-                    root.pathProc.command = [root.helper, "stat", root.parentOf(target)];
-                    root.pathProc.running = true;
+                    root.startTypedStat(target, 1);
                     return;
                 }
                 if (res && res.ok && res.entry && res.entry.dir) {

@@ -28,10 +28,11 @@ QtObject {
             onRead: (line) => instance.accept(line)
         }
         onExited: (exitCode, exitStatus) => {
-            // The lock process must live as long as the app. When it ends
-            // without the lock, another Batik is running.
-            if (!instance.held)
-                Qt.quit();
+            // The lock process must live as long as the app. When it
+            // ends, the lock is gone: quit now, held or not. Running on
+            // unlocked would let a second Batik start and the two
+            // would write the same settings after each other.
+            Qt.quit();
         }
     }
 

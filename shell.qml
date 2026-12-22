@@ -128,6 +128,7 @@ ShellRoot {
             id: photoDialogs
             anchors.fill: parent
             z: 800
+            focusBack: photoViewer
         }
 
         // Escape closes the question that is open in this window.

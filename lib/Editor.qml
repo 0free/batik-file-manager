@@ -190,6 +190,9 @@ QtObject {
         editor.errorText = "";
         editor.opened = false;
         editor.dirty = false;
+        // A save left running for the previous file must not block
+        // saving this one; its answer is dropped by the generation.
+        editor.saving = false;
         editor.openGeneration += 1;
         var wanted = editor.openGeneration;
         Helper.exec(["text-read", entry.path], function (res) {
@@ -216,6 +219,9 @@ QtObject {
 
     // Close the file.
     function close() {
+        // A save in flight is abandoned with the file; without this
+        // the next file opened could never be saved again.
+        editor.saving = false;
         editor.openGeneration += 1;
         editor.lines.clear();
         editor.pieces = [];
@@ -492,8 +498,15 @@ QtObject {
             return;
         var text = String(editor.lines.get(index).text);
         var state = editor.states[index] ? editor.states[index] : 0;
-        Helper.exec(["text-tokens", editor.language, text, state], function (res) {
+        var lang = editor.language;
+        var wanted = editor.openGeneration;
+        Helper.exec(["text-tokens", lang, text, state], function (res) {
             if (!res || !res.ok)
+                return;
+            // A different file (or no file) is open now: the colours
+            // belong to a line of that other text.
+            if (wanted !== editor.openGeneration
+                    || editor.language !== lang)
                 return;
             // The line may have changed while the helper was working. The
             // answer is then about a text that is not there any more and is

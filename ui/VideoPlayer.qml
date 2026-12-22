@@ -390,6 +390,11 @@ Rectangle {
                         player.seeking = false;
                         Videos.seekTo(player.seekValue);
                     }
+                    onCanceled: {
+                        // The drag was taken away (pointer grab lost):
+                        // leave the seek where it was, do not commit.
+                        player.seeking = false;
+                    }
                 }
             }
 

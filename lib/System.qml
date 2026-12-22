@@ -310,8 +310,16 @@ QtObject {
         };
     }
 
+    // The answer that is wanted now. A slow answer for a file that was
+    // opened before does not overwrite the choice of the file in hand.
+    property int appsRequestToken: 0
+    property int iconRequestToken: 0
+
     function loadApplications(path) {
+        var wanted = ++appsRequestToken;
         Helper.exec(path ? ["apps", path] : ["apps"], function (res) {
+            if (wanted !== appsRequestToken)
+                return;
             var archivePath = !!path && Archive.canOpenPath(path);
             if (!res || !res.ok) {
                 applicationMime = "";
@@ -346,6 +354,8 @@ QtObject {
     // The icons of the applications are looked up in the icon theme of the
     // desktop, they are fetched once for the whole list.
     function loadApplicationIcons() {
+        var wanted = appsRequestToken;
+        var iconWanted = ++iconRequestToken;
         var names = [];
         for (var i = 0; i < applications.length; i++) {
             var icon = applications[i] ? applications[i].icon : "";
@@ -364,6 +374,8 @@ QtObject {
                 args.push("--exact");
         }
         Helper.execIcons(args.concat(names), function (res) {
+            if (wanted !== appsRequestToken || iconWanted !== iconRequestToken)
+                return;
             var map = {};
             if (res && res.ok && res.icons)
                 map = res.icons;

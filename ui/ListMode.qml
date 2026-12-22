@@ -228,6 +228,9 @@ Item {
         onTriggered: {
             if (mode.scrollPendingIndex >= 0)
                 mode.scrollToIndex(mode.scrollPendingIndex, mode.scrollPendingCenter);
+            // Done with it: a pending index must not fire again for
+            // the next selection/folder.
+            mode.scrollPendingIndex = -1;
             mode.scrollPendingCenter = false;
         }
     }

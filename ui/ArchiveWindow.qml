@@ -579,7 +579,7 @@ Rectangle {
         target: Archive
         function onPasswordRequired(origin) {
             if (origin === "archive")
-                archiveDialogs.showPassword();
+                archiveDialogs.showPassword(origin);
         }
     }
 
@@ -589,6 +589,7 @@ Rectangle {
         id: archiveDialogs
         anchors.fill: parent
         z: 800
+        focusBack: view
     }
 
     // Escape closes the question that is open in this window.

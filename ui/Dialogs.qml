@@ -69,6 +69,16 @@ Item {
 
     readonly property bool active: type.length > 0
 
+    // Where the keys go back when the dialog closes: the host window
+    // sets this to its file view, so arrow keys and type-ahead work
+    // again at once instead of waiting for the next click.
+    property var focusBack: null
+
+    // The origin of the password question that is open ("main" for
+    // the file view, "archive" for the archive viewer), so that
+    // answering or letting go touches only that window's waiting job.
+    property string passwordOrigin: ""
+
     // A file has an ending, a folder has none. Only a file that is renamed
     // is shown the field of the ending.
     readonly property bool extShown: type === "rename" && !!target && !target.dir
@@ -110,6 +120,21 @@ Item {
                     } else if (dialogs.type === "newfolder") {
                         nameInput.setValue(dialogs.inputValue);
                         nameInput.focusInput();
+                    } else if (dialogs.type === "compress" && compressNameInput) {
+                        compressNameInput.focusInput();
+                    } else if (dialogs.type === "openwith" && appSearchInput) {
+                        appSearchInput.focusInput();
+                    } else if (dialogs.type === "delete" || dialogs.type === "confirm"
+                               || dialogs.type === "overwrite"
+                               || dialogs.type === "details"
+                               || dialogs.type === "password"
+                               || dialogs.type === "sudo") {
+                        // These dialogs have no text field to take the
+                        // keys, but the view must not keep them either:
+                        // Enter opening the file behind the delete
+                        // question is exactly what this prevents. The
+                        // card itself takes the focus and holds it.
+                        card.forceActiveFocus();
                     }
                 }
             }
@@ -1003,7 +1028,8 @@ Item {
             return I18n.t("dialog.compressExists",
                 Fs.splitPath(dialogs.pendingCompressTarget).name);
         case "password":
-            return I18n.t("dialog.passwordMessage", Archive.passwordName());
+            return I18n.t("dialog.passwordMessage",
+                Archive.passwordName(passwordOrigin || undefined));
         case "sudo":
             return I18n.t("dialog.sudoMessage", sudoLabel);
         case "extract-to":
@@ -1204,7 +1230,8 @@ Item {
                 ok = false;
                 break;
             }
-            Archive.retryPassword(passwordInput.text);
+            Archive.retryPassword(passwordInput.text,
+                passwordOrigin || undefined);
             break;
         case "sudo":
             // An empty field is allowed: it means "try with what sudo
@@ -1235,7 +1262,7 @@ Item {
 
     function close() {
         if (type === "password")
-            Archive.cancelPassword();
+            Archive.cancelPassword(passwordOrigin || undefined);
         if (type === "sudo")
             Helper.cancelSudo();
         if (type === "defaults" && defaultsDontShow)
@@ -1257,6 +1284,11 @@ Item {
         detailsUsage = null;
         detailsLoading = false;
         detailsError = "";
+        // The keys go back to the view that was behind the dialog;
+        // without this the hidden field keeps the focus and the
+        // arrow keys stay dead until the next click.
+        if (focusBack)
+            Qt.callLater(function () { if (focusBack) focusBack.forceActiveFocus(); });
     }
 
     // Take only the files whose names are free, leave the others alone.
@@ -1658,9 +1690,11 @@ Item {
 
     // An archive that is locked waits for its password. The work stands
     // still until the question is answered or let go.
-    function showPassword() {
-        nameError = Archive.pendingPasswordJob
-            && Archive.pendingPasswordJob.passwordFailed
+    function showPassword(origin) {
+        passwordOrigin = origin || "main";
+        var job = passwordOrigin === "archive"
+            ? Archive.pendingPasswordJob : Archive.passwordJobs[passwordOrigin];
+        nameError = job && job.passwordFailed
             ? I18n.t("dialog.passwordWrong") : "";
         type = "password";
         passwordInput.setValue("");

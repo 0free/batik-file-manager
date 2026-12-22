@@ -148,12 +148,35 @@ Rectangle {
     }
 
     // Ctrl+F brings the keyboard to the search of the strings, in the
-    // language section where hundreds of them stand.
+    // language section where hundreds of them stand. It is the same
+    // key as the search of the files (configurable), so while the
+    // strings are searched the main window gives ConnF up (see its
+    // search shortcut): one Ctrl+F, one answer.
     Shortcut {
         sequence: "Ctrl+F"
         enabled: panel.shown && panel.sectionIndex === 10
         context: Qt.WindowShortcut
         onActivated: stringFilter.focusInput()
+    }
+
+    // Whether the period editor that stands over the panel is open.
+    property bool periodEditorOpen: periodEditor.open
+
+    // Whether any dropdown of the panel (or of the period editor that
+    // stands over it) is open. Escape closes such a dropdown first
+    // and only then the panel itself.
+    readonly property bool anyDropdownOpen: {
+        var found = false;
+        (function walk(item) {
+            if (!item || found)
+                return;
+            if (typeof item.closeDropdown === "function" && item.open)
+                found = true;
+            var kids = item.children;
+            for (var i = 0; kids && i < kids.length && !found; i++)
+                walk(kids[i]);
+        })(periodEditor.open ? periodEditor : panel);
+        return found;
     }
 
     // The panel slides in from the right (LTR) or left (RTL). It is anchored
@@ -169,8 +192,17 @@ Rectangle {
         }
     }
 
-    // The escape key closes the panel when it holds the focus.
-    Keys.onEscapePressed: Config.showSettings = false
+    // The escape key closes what is open over the panel first (the
+    // period editor, then any open dropdown), and only then the panel
+    // itself. The window's own escape path asks anyDropdownOpen too.
+    Keys.onEscapePressed: {
+        if (periodEditor.open)
+            periodEditor.open = false;
+        else if (panel.anyDropdownOpen)
+            panel.closeDropdowns();
+        else
+            Config.showSettings = false;
+    }
 
     function closeDropdowns(item) {
         if (!item)
