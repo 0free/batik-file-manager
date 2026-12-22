@@ -8,7 +8,7 @@ set SCRIPT (readlink -f -- $SCRIPT)
 set APP_DIR (dirname -- $SCRIPT)
 
 set DEFAULT_HELPER "$APP_DIR/bin/batik-helper"
-if set -q BATIK_HELPER
+if set -q BATIK_HELPER; and test -n "$BATIK_HELPER"
     set HELPER_BIN "$BATIK_HELPER"
 else
     set HELPER_BIN "$DEFAULT_HELPER"
@@ -86,8 +86,19 @@ end
 # Quickshell.env() at startup. Paths are not forwarded to quickshell.
 set OPEN_MODE ""
 set OPEN_PATHS ""
-while test (count $argv) -gt 0
-    switch $argv[1]
+# A inherited BATIK_OPEN_* from a parent Batik must not reopen old
+# files on a bare launch; cleared unless this launch names paths.
+set -e BATIK_OPEN_MODE
+set -e BATIK_OPEN_PATHS
+
+set PAST_TERM 0
+set FORWARD_ARGS
+for arg in $argv
+    if test $PAST_TERM -eq 1
+        set -a OPEN_PATHS_LIST $arg
+        continue
+    end
+    switch $arg
         case --batik-photo
             set OPEN_MODE photo
         case --batik-video
@@ -96,24 +107,30 @@ while test (count $argv) -gt 0
             set OPEN_MODE archive
         case --batik-audio
             set OPEN_MODE audio
+        case --
+            set PAST_TERM 1
+        case --version -V -h --help -n --no-duplicate -d --daemonize \
+                --no-color --log-times -v -vv
+            set -a FORWARD_ARGS $arg
+        case '-*'
+            # A dash argument that names an existing file (e.g.
+            # -pic.jpg in the cwd) is a path to open, not an option.
+            if test -e "$arg"
+                set -a OPEN_PATHS_LIST $arg
+            end
         case '*'
-            break
+            set -a OPEN_PATHS_LIST $arg
     end
-    set argv $argv[2..-1]
 end
-if test (count $argv) -gt 0
-    set FORWARD_ARGS $argv
-    set argv
-    for arg in $FORWARD_ARGS
-        switch $arg
-            case '-*'
-                set -a argv $arg
-            case '*'
-                if test -z "$OPEN_PATHS"
-                    set OPEN_PATHS $arg
-                else
-                    set OPEN_PATHS "$OPEN_PATHS\n$arg"
-                end
+set argv $FORWARD_ARGS
+if set -q OPEN_PATHS_LIST; and test (count $OPEN_PATHS_LIST) -gt 0
+    set OPEN_PATHS $OPEN_PATHS_LIST[1]
+    if test (count $OPEN_PATHS_LIST) -gt 1
+        for arg in $OPEN_PATHS_LIST[2..-1]
+            # Joined with the unit separator, which a file
+            # name cannot hold; a newline would be eaten by
+            # fish command substitution.
+            set OPEN_PATHS "$OPEN_PATHS"(printf '\037')$arg
         end
     end
 end
