@@ -27,7 +27,7 @@ use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use zvariant::{Str, Value};
@@ -346,22 +346,44 @@ fn strip_ansi(line: &str) -> String {
     clean
 }
 
+// How much of the dialog's output is kept. The answer is one short
+// line; past this the pipe is still drained (so the dialog cannot stall
+// on a full pipe) but the words are thrown away.
+const KEPT_OUTPUT: usize = 1 << 20;
+
 // Drain one of the dialog's pipes on its own thread and hand the
 // words over when the pipe ends.
 fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>, tx: mpsc::Sender<Vec<u8>>) {
     std::thread::spawn(move || {
         if let Some(mut pipe) = pipe {
-            let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
+            let mut bytes: Vec<u8> = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if bytes.len() < KEPT_OUTPUT {
+                            let room = KEPT_OUTPUT - bytes.len();
+                            bytes.extend_from_slice(&chunk[..n.min(room)]);
+                        }
+                    }
+                }
+            }
             let _ = tx.send(bytes);
         }
     });
 }
 
+// Only one dialog at a time: two D-Bus calls asking at once would open
+// two windows and the answer of one could satisfy the other. The lock is
+// held for the whole of the dialog, from here to the end of run_chooser.
+static CHOOSER_LOCK: Mutex<()> = Mutex::new(());
+
 fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
     if let Some(answer) = auto_answer() {
         return answer;
     }
+    let _dialog_guard = CHOOSER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     // An app asking to *pick a folder* calls OpenFile with the
     // "directory" option set; that needs its own dialog mode, or the
@@ -463,11 +485,25 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
             Err(_) => return (2, HashMap::new()),
         }
     }
+    // Both pipes end with the dialog; take both answers. A stream that
+    // is slow to finish must not take the other stream's answer with it:
+    // keep waiting until both have come or the dialog's time is up.
     let mut combined = Vec::new();
-    for _ in 0..2 {
-        match rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(bytes) => combined.extend_from_slice(&bytes),
-            Err(_) => break,
+    let mut received = 0usize;
+    while received < 2 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_secs(2))) {
+            Ok(bytes) => {
+                combined.extend_from_slice(&bytes);
+                received += 1;
+            }
+            // A channel still open but silent: try again until the
+            // deadline. A closed channel will never speak: stop.
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
     let (response, uris) = parse_answer(&combined);
