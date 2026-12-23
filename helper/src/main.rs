@@ -1343,32 +1343,59 @@ fn run_extract_tool(
     kind: &str,
     what: &str,
 ) -> Result<ToolRun, String> {
-    run_tool_polling(command, what, "extract", total_bytes, files_total, &|text| {
+    run_extract_tool_with_input(command, dest_dir, total_bytes, files_total, kind, what, None)
+}
+
+fn run_extract_tool_with_input(
+    command: &mut Command,
+    dest_dir: &Path,
+    total_bytes: u64,
+    files_total: usize,
+    kind: &str,
+    what: &str,
+    input: Option<Vec<u8>>,
+) -> Result<ToolRun, String> {
+    run_tool_polling_with_input(command, what, "extract", total_bytes, files_total, &|text| {
         let name = current_extract_name(text, kind);
         let (done, files_done) = written_so_far(dest_dir);
         (done, files_done, shown_name(&name.unwrap_or_default(), dest_dir))
-    })
+    }, input)
 }
 
 /// Runs a tool while its output is watched, telling the window how far
 /// the work has come. `report` reads the words gathered so far and says
-/// the bytes done, the files done and the name in hand.
+/// the bytes done, the files done and the name in hand. With words for
+/// the tool's standard input, a 7z password is fed that way (where 7z
+/// asks for one), so it never stands in the process list.
 #[allow(clippy::too_many_arguments)]
-fn run_tool_polling(
+fn run_tool_polling_with_input(
     command: &mut Command,
     what: &str,
     phase: &str,
     total_bytes: u64,
     files_total: usize,
     report: &dyn Fn(&str) -> (u64, usize, String),
+    input: Option<Vec<u8>>,
 ) -> Result<ToolRun, String> {
+    use std::io::Write as _;
     command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
         .map_err(|e| format!("{} is not available: {}", what, e))?;
+    if let Some(bytes) = input {
+        if let Some(mut stdin) = child.stdin.take() {
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            });
+        }
+    }
     let out = Arc::new(Mutex::new(Vec::<u8>::new()));
     let err = Arc::new(Mutex::new(Vec::<u8>::new()));
     let read_into = |pipe: Option<std::process::ChildStdout>,
@@ -1604,10 +1631,34 @@ fn run_pack_tool(
     files_total: usize,
     what: &str,
 ) -> Result<(), String> {
+    run_pack_tool_with_input(
+        command, entries, base_done, base_files, total, files_total, what, None,
+    )
+}
+
+/// As `run_pack_tool`, with words for the tool's standard input (a 7z
+/// password, fed instead of standing in the process list).
+#[allow(clippy::too_many_arguments)]
+fn run_pack_tool_with_input(
+    command: &mut Command,
+    entries: &[PackEntry],
+    base_done: u64,
+    base_files: usize,
+    total: u64,
+    files_total: usize,
+    what: &str,
+    input: Option<Vec<u8>>,
+) -> Result<(), String> {
     let group_total: u64 = entries.iter().map(|entry| entry.size).sum();
-    let run = run_tool_polling(command, what, "compress", total, files_total, &|text| {
-        compress_report(text, entries, group_total, base_done, base_files)
-    })?;
+    let run = run_tool_polling_with_input(
+        command,
+        what,
+        "compress",
+        total,
+        files_total,
+        &|text| compress_report(text, entries, group_total, base_done, base_files),
+        input,
+    )?;
     if !run.status.success() {
         return Err(tool_error_message(&run.stdout, &run.stderr, what));
     }
@@ -2514,6 +2565,134 @@ pub(crate) fn tool_exists(name: &str) -> bool {
         .is_ok()
 }
 
+/// The answer of a tool run with a cap on what it may say.
+pub(crate) struct CappedOutput {
+    pub(crate) output: std::process::Output,
+    /// The tool said more than the cap allowed and was killed. The words
+    /// kept are the beginning of its answer, which a listing can still
+    /// use; a caller that needs the whole answer must say so itself.
+    pub(crate) overflow: bool,
+}
+
+/// Run a tool and keep at most `cap` bytes of its normal output (and a
+/// small end of its errors), instead of the unbounded memory that
+/// `Command::output` would hold for a hostile archive with millions of
+/// entries. The tool is killed when it passes the cap, so it also cannot
+/// burn processor making an answer nobody keeps. `input`, when there,
+/// goes to its standard input: a 7z password is fed that way, so the
+/// password never stands in the process list where any program of the
+/// same user could read it while the work runs.
+// The cap is on what is kept, the draining goes on either way.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn output_capped(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    cap: usize,
+) -> Result<CappedOutput, String> {
+    use std::io::{Read as _, Write as _};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    command
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("{}", e))?;
+    if let Some(bytes) = input {
+        if let Some(mut stdin) = child.stdin.take() {
+            let bytes = bytes.to_vec();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            });
+        }
+    }
+    let overflow = Arc::new(AtomicBool::new(false));
+    let drain = |reading: Option<std::process::ChildStdout>,
+                 limit: usize,
+                 mark: Arc<AtomicBool>|
+     -> Option<std::thread::JoinHandle<Vec<u8>>> {
+        reading.map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut kept: Vec<u8> = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if kept.len() < limit {
+                                let room = limit - kept.len();
+                                kept.extend_from_slice(&buf[..n.min(room)]);
+                                if n > room {
+                                    mark.store(true, Ordering::Relaxed);
+                                }
+                            } else {
+                                mark.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
+                kept
+            })
+        })
+    };
+    // stderr is drained with its own small cap and its own flag, which
+    // nobody reads: the overflow that matters is the answer's.
+    let err_overflow = Arc::new(AtomicBool::new(false));
+    let out_thread = drain(child.stdout.take(), cap, overflow.clone());
+    let err_thread = child.stderr.take().map(|mut pipe| {
+        let mark = err_overflow;
+        std::thread::spawn(move || {
+            let mut kept: Vec<u8> = Vec::new();
+            let mut buf = [0u8; 8192];
+            loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if kept.len() < 65536 {
+                            let room = 65536 - kept.len();
+                            kept.extend_from_slice(&buf[..n.min(room)]);
+                        } else {
+                            mark.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
+            kept
+        })
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if overflow.load(Ordering::Relaxed) {
+                    let _ = child.kill();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => return Err(format!("{}", e)),
+        }
+    };
+    let _ = err_overflow;
+    let stdout = out_thread.map(|t| t.join().unwrap_or_default()).unwrap_or_default();
+    let stderr = err_thread.map(|t| t.join().unwrap_or_default()).unwrap_or_default();
+    Ok(CappedOutput {
+        overflow: overflow.load(Ordering::Relaxed),
+        output: std::process::Output {
+            status,
+            stdout,
+            stderr,
+        },
+    })
+}
+
+/// How much of a listing is kept. A hundred thousand entries (the cap in
+/// the archive reading) need a few megabytes of words; sixteen times
+/// that is room for every honest listing and a wall for a hostile one.
+pub(crate) const LISTING_CAP: usize = 16 * 1024 * 1024;
+
 /// Run a tool of the system and tell what it said when it fails.
 fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
     let output = command
@@ -2855,8 +3034,15 @@ fn cmd_compress_with_password(
                     // into the same folder again and find the socket under
                     // another name, past the name that was left out.
                     command.arg("a").arg("-tzip").arg("-snl").arg("-bsp1");
-                    if let Some(password) = password {
-                        command.arg(format!("-p{}", password));
+                    // The password is asked for on the pipe, twice (enter
+                    // it and re-enter it), never in the process list. At
+                    // the making, a bare "-p" is what asks; with no "-p"
+                    // at all 7z would quietly pack without a password.
+                    // (At reading it is the other way round: a bare "-p"
+                    // means an empty password there and never asks.)
+                    let pw_input = password.map(|pw| format!("{0}\n{0}\n", pw).into_bytes());
+                    if password.is_some() {
+                        command.arg("-p");
                     }
                     command.arg(&out_name);
                     for name in &names {
@@ -2866,7 +3052,7 @@ fn cmd_compress_with_password(
                         command.arg(format!("-x!{}", relative));
                     }
                     command.current_dir(&dir);
-                    run_pack_tool(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z")?;
+                    run_pack_tool_with_input(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z", pw_input)?;
                     base_done += group_total;
                     base_files += group_files;
                 }
@@ -2885,8 +3071,11 @@ fn cmd_compress_with_password(
                 let group_files = entries.iter().filter(|e| !e.dir).count();
                 let mut command = Command::new("7z");
                 command.arg("a").arg("-t7z").arg("-snl").arg("-bsp1");
-                if let Some(password) = password {
-                    command.arg(format!("-p{}", password));
+                // Bare "-p" asks twice on the pipe here; no flag at all
+                // would pack unencrypted without a word.
+                let pw_input = password.map(|pw| format!("{0}\n{0}\n", pw).into_bytes());
+                if password.is_some() {
+                    command.arg("-p");
                 }
                 command.arg(&out_name);
                 for name in &names {
@@ -2896,7 +3085,7 @@ fn cmd_compress_with_password(
                     command.arg(format!("-x!{}", relative));
                 }
                 command.current_dir(&dir);
-                run_pack_tool(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z")?;
+                run_pack_tool_with_input(&mut command, &entries, base_done, base_files, pack_total, pack_files, "7z", pw_input)?;
                 base_done += group_total;
                 base_files += group_files;
             }
@@ -2952,14 +3141,13 @@ fn list_archive(
         archive
     };
     require_regular_file(archive)?;
-    let output = match kind {
+    let capped = match kind {
         "zip" => {
             // The names of a zip are not locked, the password is only
             // needed when the files themselves are unpacked.
-            Command::new("unzip")
-                .arg("-Z1")
-                .arg(tool_path(archive))
-                .output()
+            let mut command = Command::new("unzip");
+            command.arg("-Z1").arg(tool_path(archive));
+            output_capped(&mut command, None, LISTING_CAP)
                 .map_err(|e| format!("unzip is not available: {}", e))?
         }
         "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
@@ -2969,10 +3157,9 @@ fn list_archive(
                 "tar.bz2" => "-tjf",
                 _ => "-tJf",
             };
-            Command::new("tar")
-                .arg(flag)
-                .arg(tool_path(archive))
-                .output()
+            let mut command = Command::new("tar");
+            command.arg(flag).arg(tool_path(archive));
+            output_capped(&mut command, None, LISTING_CAP)
                 .map_err(|e| format!("tar is not available: {}", e))?
         }
         _ => {
@@ -2981,16 +3168,17 @@ fn list_archive(
             }
             let mut command = Command::new("7z");
             command.arg("l").arg("-slt");
-            // An empty password keeps 7z from asking on its pipe, and it
-            // says that the password is wrong instead of breaking off when
-            // the archive is locked.
-            command.arg(format!("-p{}", password.unwrap_or("")));
-            command
-                .arg(tool_path(archive))
-                .output()
+            // With no "-p" 7z asks on its pipe (a bare "-p" would mean
+            // an empty password and no ask); the password (empty
+            // when there is none, so a locked archive is told as a wrong
+            // password instead of a hung ask) is fed on that pipe.
+            command.arg(tool_path(archive));
+            let input = format!("{}\n", password.unwrap_or("")).into_bytes();
+            output_capped(&mut command, Some(&input), LISTING_CAP)
                 .map_err(|e| format!("7z is not available: {}", e))?
         }
     };
+    let output = &capped.output;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut entries: Vec<String> = Vec::new();
     if kind == "zip" || kind.starts_with("tar") {
@@ -3162,12 +3350,12 @@ pub(crate) fn archive_has_links_with_password(
         _ => "",
     };
     if !argument.is_empty() {
-        let output = Command::new("tar")
-            .arg(argument)
-            .arg(tool_path(archive))
-            .output()
+        let mut command = Command::new("tar");
+        command.arg(argument).arg(tool_path(archive));
+        let capped = output_capped(&mut command, None, LISTING_CAP)
             .map_err(|e| format!("tar is not available: {}", e))?;
-        if !output.status.success() {
+        let output = &capped.output;
+        if !output.status.success() && !capped.overflow {
             let why = last_line(&String::from_utf8_lossy(&output.stderr));
             return Err(if why.is_empty() {
                 "tar failed".into()
@@ -3187,13 +3375,15 @@ pub(crate) fn archive_has_links_with_password(
     if tool_exists("7z") {
         let mut command = Command::new("7z");
         command.arg("l").arg("-slt");
-        // An empty password keeps 7z from asking on its pipe, and a locked
-        // archive is then told as a wrong password instead of a break.
-        command.arg(format!("-p{}", password.unwrap_or("")));
-        let output = command
-            .arg(tool_path(archive))
-            .output()
+        // With no "-p" 7z asks on its stdin pipe (a bare "-p" would
+        // mean an empty password and no ask) and the password (empty
+        // when there is none, so a locked archive fails as a wrong
+        // password instead of hanging) is fed there, never in argv.
+        command.arg(tool_path(archive));
+        let input = format!("{}\n", password.unwrap_or("")).into_bytes();
+        let capped = output_capped(&mut command, Some(&input), LISTING_CAP)
             .map_err(|e| format!("7z is not available: {}", e))?;
+        let output = &capped.output;
         let text = String::from_utf8_lossy(&output.stdout);
         // As in the listing: a missing volume of a split rar makes 7z
         // leave with an error although the listing itself came through.
@@ -3240,13 +3430,12 @@ pub(crate) fn archive_has_links_with_password(
     if kind == "zip" {
         // The table of a zip can be read without the password: the names
         // and the link marks stand in the index of the archive.
-        let output = Command::new("unzip")
-            .arg("-Z")
-            .arg("-l")
-            .arg(tool_path(archive))
-            .output()
+        let mut command = Command::new("unzip");
+        command.arg("-Z").arg("-l").arg(tool_path(archive));
+        let capped = output_capped(&mut command, None, LISTING_CAP)
             .map_err(|e| format!("unzip is not available: {}", e))?;
-        if !output.status.success() {
+        let output = &capped.output;
+        if !output.status.success() && !capped.overflow {
             let why = last_line(&String::from_utf8_lossy(&output.stderr));
             return Err(if why.is_empty() {
                 "unzip failed".into()
@@ -3309,10 +3498,10 @@ fn link_stays_inside(link_name: &str, target: &str) -> bool {
 fn zip_link_target(archive: &Path, password: Option<&str>, name: &str) -> Option<String> {
     let mut command = Command::new("7z");
     command.arg("e").arg("-so");
-    command.arg(format!("-p{}", password.unwrap_or("")));
     command.arg(tool_path(archive)).arg(name);
-    command.stdin(Stdio::null());
-    let output = command.output().ok()?;
+    let input = format!("{}\n", password.unwrap_or("")).into_bytes();
+    let capped = output_capped(&mut command, Some(&input), 1024 * 1024).ok()?;
+    let output = &capped.output;
     if !output.status.success() {
         return None;
     }
@@ -3344,12 +3533,12 @@ fn unsafe_archive_link(
         _ => "",
     };
     if !argument.is_empty() {
-        let output = Command::new("tar")
-            .arg(argument)
-            .arg(tool_path(archive))
-            .output()
+        let mut command = Command::new("tar");
+        command.arg(argument).arg(tool_path(archive));
+        let capped = output_capped(&mut command, None, LISTING_CAP)
             .map_err(|e| format!("tar is not available: {}", e))?;
-        if !output.status.success() {
+        let output = &capped.output;
+        if !output.status.success() && !capped.overflow {
             let why = last_line(&String::from_utf8_lossy(&output.stderr));
             return Err(if why.is_empty() {
                 "tar failed".into()
@@ -3381,11 +3570,11 @@ fn unsafe_archive_link(
     if tool_exists("7z") {
         let mut command = Command::new("7z");
         command.arg("l").arg("-slt");
-        command.arg(format!("-p{}", password.unwrap_or("")));
-        let output = command
-            .arg(tool_path(archive))
-            .output()
+        command.arg(tool_path(archive));
+        let input = format!("{}\n", password.unwrap_or("")).into_bytes();
+        let capped = output_capped(&mut command, Some(&input), LISTING_CAP)
             .map_err(|e| format!("7z is not available: {}", e))?;
+        let output = &capped.output;
         let text = String::from_utf8_lossy(&output.stdout);
         let readable = text.contains("Mode =")
             || text.lines().filter(|l| l.trim_start().starts_with("Path = ")).count() >= 2;
@@ -3632,22 +3821,26 @@ fn extract_entries(
             // The log level makes 7z name each file it writes, so that the
             // file in hand can be shown while the unpacking runs.
             command.arg("-bb1");
-            // An empty password keeps 7z from asking on its pipe, so a
-            // locked archive fails with a message about its password.
-            command.arg(format!("-p{}", password.unwrap_or("")));
+            // With no "-p" 7z asks on its stdin pipe (a bare "-p" would
+            // mean an empty password and no ask); the password (empty
+            // when there is none, so a locked archive fails with a
+            // password message instead of hanging) is fed there, never
+            // in argv where any same-user process could read it.
             command
                 .arg(format!("-o{}", dest_dir.to_string_lossy()))
                 .arg(tool_path(archive));
             for name in names {
                 command.arg(glob_escape(name));
             }
-            let run = run_extract_tool(
+            let pw_input = format!("{}\n", password.unwrap_or("")).into_bytes();
+            let run = run_extract_tool_with_input(
                 &mut command,
                 dest_dir,
                 total_bytes,
                 files_total,
                 kind,
                 "7z",
+                Some(pw_input),
             )?;
             if !run.status.success() {
                 // A wrong password makes 7z leave empty placeholder
@@ -6282,26 +6475,39 @@ fn cmd_queue_status() -> Result<String, String> {
 /// session of their own, so the signal reaches them all.
 fn cmd_queue_cancel() -> Result<String, String> {
     let root = jobs_root();
-    if let Some(pid) = runner_pid(&root) {
-        let _ = Command::new("kill")
-            .arg("-TERM")
-            .arg(format!("-{}", pid))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = Command::new("kill")
-            .arg("-TERM")
-            .arg(pid.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        for _ in 0..10 {
-            if runner_pid(&root).is_none() {
-                break;
+    fn signal(signal: &str, pid: u32) {
+        for target in [format!("-{}", pid), pid.to_string()] {
+            let _ = Command::new("kill")
+                .arg(signal)
+                .arg(target)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    fn wait_dead(root: &Path, ticks: u32) -> bool {
+        for _ in 0..ticks {
+            if runner_pid(root).is_none() {
+                return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        runner_pid(root).is_none()
+    }
+    if let Some(pid) = runner_pid(&root) {
+        signal("-TERM", pid);
+        if !wait_dead(&root, 20) {
+            // A runner stuck in uninterruptible work gets no second
+            // chance: KILL cannot be caught, and deleting its job
+            // folders underneath it would corrupt the files it writes.
+            signal("-KILL", pid);
+            if !wait_dead(&root, 20) {
+                return Err(
+                    "the background work is still running and could not be stopped, nothing was cleared"
+                        .into(),
+                );
+            }
         }
     }
     if let Ok(read) = fs::read_dir(jobs_queue(&root)) {
@@ -7933,6 +8139,58 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "important");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn capped_output_stops_a_tool_that_talks_forever() {
+        // `yes` never stops talking: the cap must kill it and keep only
+        // the first bytes, not read without an end into memory.
+        let mut command = Command::new("yes");
+        let capped = output_capped(&mut command, None, 4096).unwrap();
+        assert!(capped.overflow);
+        assert!(capped.output.stdout.len() <= 4096);
+    }
+
+    #[test]
+    fn a_password_given_on_the_pipe_opens_a_7z_archive() {
+        if !tool_exists("7z") {
+            return;
+        }
+        let root = env::temp_dir().join(format!("batik-pwpipe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("note.txt");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&source, "secret words").unwrap();
+        let archive = root.join("locked.7z");
+        let paths = vec![source.to_string_lossy().to_string()];
+        cmd_compress_with_password(&paths, "7z", &archive.to_string_lossy(), Some("open sesame"))
+            .expect("compress with a password fed on stdin");
+        // Listing and unpacking feed the password the same way (bare
+        // -p, words on the pipe) and must open what was packed.
+        let names = list_archive(&archive, "7z", Some("open sesame")).unwrap();
+        assert!(names.iter().any(|n| n.ends_with("note.txt")), "{:?}", names);
+        // Names are not encrypted in a plain 7z archive, so listing
+        // with a wrong password may still show them; unpacking with
+        // one must not produce the content.
+        let wrong_dest = root.join("wrong-out");
+        let _ = cmd_extract_to_with_password(
+            &archive.to_string_lossy(),
+            &wrong_dest.to_string_lossy(),
+            Some("wrong"),
+        );
+        assert_ne!(
+            fs::read_to_string(wrong_dest.join("note.txt")).unwrap_or_default(),
+            "secret words"
+        );
+        let dest = root.join("out");
+        cmd_extract_to_with_password(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            Some("open sesame"),
+        )
+        .expect("extract with a password fed on stdin");
+        assert_eq!(fs::read_to_string(dest.join("note.txt")).unwrap(), "secret words");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

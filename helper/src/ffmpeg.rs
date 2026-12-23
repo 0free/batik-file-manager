@@ -208,8 +208,20 @@ pub fn install(tarball: &str) -> Result<String, String> {
         return Err(format!("{} is not there", tarball));
     }
     let room = dir();
+    fs::create_dir_all(&room).map_err(|e| format!("{}: {}", room.display(), e))?;
+    // A planted link or file at "incoming" must not send the unpacking
+    // anywhere: a link is unlinked itself (remove_file never follows
+    // it), a real folder is emptied, then a fresh folder is made.
     let incoming = room.join("incoming");
-    let _ = fs::remove_dir_all(&incoming);
+    match fs::symlink_metadata(&incoming) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            let _ = fs::remove_file(&incoming);
+        }
+        Ok(_) => {
+            let _ = fs::remove_dir_all(&incoming);
+        }
+        Err(_) => {}
+    }
     fs::create_dir_all(&incoming).map_err(|e| format!("{}: {}", incoming.display(), e))?;
     if crate::archive_has_links(&archive, "tar.xz")? {
         let _ = fs::remove_dir_all(&incoming);
@@ -243,6 +255,11 @@ pub fn install(tarball: &str) -> Result<String, String> {
     for tool in taken {
         let name = tool.file_name().unwrap_or_default().to_string_lossy();
         let target = room.join(&*name);
+        // Never copy through a planted link at the target: unlink what
+        // is there first (a link itself, not its target), then copy.
+        if fs::symlink_metadata(&target).is_ok() {
+            let _ = fs::remove_file(&target);
+        }
         fs::copy(&tool, &target).map_err(|e| format!("{}: {}", tool.display(), e))?;
         // The program must be runnable for everyone.
         let _ = fs::set_permissions(

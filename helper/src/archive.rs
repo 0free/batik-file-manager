@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-use crate::{jbool, jstr, last_line, local_time_string, tool_exists, tool_path};
+use crate::{
+    jbool, jstr, last_line, local_time_string, output_capped, tool_exists, tool_path, LISTING_CAP,
+};
 
 /// One file that is inside an archive.
 pub(crate) struct ArchiveEntry {
@@ -210,12 +212,12 @@ const MAX_ENTRIES: usize = 100_000;
 fn zip_entries(archive: &Path, _password: Option<&str>) -> Result<Vec<ArchiveEntry>, String> {
     // The names and sizes of a zip are not locked, the password is only
     // needed when the files themselves are unpacked.
-    let output = Command::new("unzip")
-        .arg("-l")
-        .arg(tool_path(archive))
-        .output()
+    let mut command = Command::new("unzip");
+    command.arg("-l").arg(tool_path(archive));
+    let capped = output_capped(&mut command, None, LISTING_CAP)
         .map_err(|e| format!("unzip is not available: {}", e))?;
-    if !output.status.success() {
+    let output = &capped.output;
+    if !output.status.success() && !capped.overflow {
         return Err(read_error(&output.stderr));
     }
     let text = String::from_utf8_lossy(&output.stdout);
@@ -279,12 +281,12 @@ fn tar_entries(archive: &Path, kind: &str) -> Result<Vec<ArchiveEntry>, String> 
         "tar.bz2" => "-tjvf",
         _ => "-tJvf",
     };
-    let output = Command::new("tar")
-        .arg(flag)
-        .arg(tool_path(archive))
-        .output()
+    let mut command = Command::new("tar");
+    command.arg(flag).arg(tool_path(archive));
+    let capped = output_capped(&mut command, None, LISTING_CAP)
         .map_err(|e| format!("tar is not available: {}", e))?;
-    if !output.status.success() {
+    let output = &capped.output;
+    if !output.status.success() && !capped.overflow {
         return Err(read_error(&output.stderr));
     }
     let text = String::from_utf8_lossy(&output.stdout);
@@ -366,13 +368,16 @@ fn seven_entries(archive: &Path, password: Option<&str>) -> Result<Vec<ArchiveEn
     }
     let mut command = Command::new("7z");
     command.arg("l").arg("-slt");
-    // An empty password keeps 7z from asking on its pipe, and a locked
-    // archive is then told as a wrong password instead of a break.
-    command.arg(format!("-p{}", password.unwrap_or("")));
-    let output = command
-        .arg(tool_path(archive))
-        .output()
+    // With no "-p" 7z asks on its pipe (a bare "-p" would mean an
+    // empty password and no ask); the password (empty when
+    // there is none, so a locked archive is told as a wrong password
+    // instead of a hung ask) is fed on that pipe, never in the process
+    // list.
+    command.arg(tool_path(archive));
+    let input = format!("{}\n", password.unwrap_or("")).into_bytes();
+    let capped = output_capped(&mut command, Some(&input), LISTING_CAP)
         .map_err(|e| format!("7z is not available: {}", e))?;
+    let output = &capped.output;
     let text = String::from_utf8_lossy(&output.stdout);
     let entries = parse_seven(&text);
     // A split rar whose middle volume is missing still lists every name,
