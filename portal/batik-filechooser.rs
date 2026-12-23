@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Mutex};
@@ -138,7 +138,12 @@ fn last_folder_file() -> PathBuf {
 }
 
 fn read_last_folder() -> Option<String> {
-    let saved = fs::read_to_string(last_folder_file()).ok()?;
+    // Capped read: the file is one short line we wrote ourselves, but a
+    // planted huge file must not be slurped whole into memory.
+    let mut file = fs::File::open(last_folder_file()).ok()?;
+    let mut buf = [0u8; 4096];
+    let n = file.read(&mut buf).ok()?;
+    let saved = String::from_utf8_lossy(&buf[..n]);
     let saved = saved.trim();
     if !saved.is_empty() && Path::new(saved).is_dir() {
         Some(saved.to_string())
@@ -156,7 +161,37 @@ fn remember_folder(folder: Option<String>) {
     if let Some(parent) = target.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = fs::write(target, folder + "\n");
+    // Private atomic write beside the target: a planted link at the
+    // target is replaced by the rename, never followed, and readers
+    // never see a half-written folder.
+    let tmp = target.with_extension(format!("tmp{}", std::process::id()));
+    let written = (|| -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        use std::io::Write as _;
+        file.write_all(folder.as_bytes())?;
+        file.write_all(b"\n")?;
+        fs::rename(&tmp, &target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// A value handed to the dialog in its environment. Nothing past the
+/// first NUL may go in: `Command::env` panics on an interior NUL, and a
+/// caller-supplied path (current_folder is a byte array on the wire,
+/// only trailing NULs trimmed in as_path) could carry one — that panic
+/// would take the whole backend down for every later caller.
+fn env_safe(value: &str) -> String {
+    match value.find('\0') {
+        Some(at) => value[..at].to_string(),
+        None => value.to_string(),
+    }
 }
 
 fn uri_for(path: &str) -> String {
@@ -450,12 +485,12 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
     command
         .arg("-p")
         .arg(&qml)
-        .env("BATIK_CHOOSER_MODE", mode)
-        .env("BATIK_CHOOSER_TITLE", title)
-        .env("BATIK_CHOOSER_DIR", &start)
-        .env("BATIK_CHOOSER_NAME", &suggested)
+        .env("BATIK_CHOOSER_MODE", env_safe(mode))
+        .env("BATIK_CHOOSER_TITLE", env_safe(title))
+        .env("BATIK_CHOOSER_DIR", env_safe(&start))
+        .env("BATIK_CHOOSER_NAME", env_safe(&suggested))
         .env("BATIK_CHOOSER_MULTI", if multiple { "1" } else { "0" })
-        .env("BATIK_CHOOSER_FILTERS", &filters)
+        .env("BATIK_CHOOSER_FILTERS", env_safe(&filters))
         .env("BATIK_CHOOSER_HELPER", &helper)
         .stdout(Stdio::piped())
         // Quickshell's log may ride on stderr: both streams are read.
@@ -487,11 +522,16 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
     }
     // Both pipes end with the dialog; take both answers. A stream that
     // is slow to finish must not take the other stream's answer with it:
-    // keep waiting until both have come or the dialog's time is up.
+    // keep waiting until both have come. But the dialog has exited now,
+    // so its pipes normally end at once — a grandchild holding a pipe
+    // open must not keep this call (and every caller queued behind the
+    // dialog lock) waiting out the full ten minutes. A short grace
+    // after the exit is plenty for the last words to arrive.
+    let drain_deadline = Instant::now() + Duration::from_secs(5);
     let mut combined = Vec::new();
     let mut received = 0usize;
     while received < 2 {
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = drain_deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             break;
         }
