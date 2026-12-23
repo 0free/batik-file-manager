@@ -55,6 +55,15 @@ ShellRoot {
     // moved on must not be acted on.
     property string pendingFolder: ""
     property int pendingGen: -1
+    // The new-folder prompt (save dialog): a name is asked for, the
+    // folder is made in the folder in hand, and the dialog goes into
+    // it. The generation guards the helper's answer like the save
+    // check's.
+    property bool newFolderShown: false
+    property string newFolderError: ""
+    property string mkdirFolder: ""
+    property string mkdirPath: ""
+    property int mkdirGen: -1
 
     // Colours, as in Batik's own dark theme.
     readonly property color bg: "#161a21"
@@ -96,6 +105,8 @@ ShellRoot {
         // the folder being left; its answer must not finish anything.
         statProc.running = false;
         pathProc.running = false;
+        mkdirProc.running = false;
+        newFolderShown = false;
         pendingTypedPath = "";
         heldTypedPath = "";
         navGeneration += 1;
@@ -175,6 +186,38 @@ ShellRoot {
         pathOut = [];
         pathProc.command = [helper, "stat", stage === 1 ? parentOf(target) : target];
         pathProc.running = true;
+    }
+
+    // --- creating a folder (save dialog) -------------------------------
+    function startNewFolder() {
+        if (mkdirProc.running)
+            return;
+        newFolderError = "";
+        newFolderShown = true;
+        newFolderInput.text = "";
+        newFolderInput.forceActiveFocus();
+    }
+
+    function createNewFolder() {
+        var name = newFolderInput.text.trim();
+        if (name.length === 0) {
+            newFolderError = "Please enter a name for the folder.";
+            return;
+        }
+        // A slash would leave the folder in hand, and "." or ".."
+        // name the folder or its parent, not a new one in it.
+        if (name.indexOf("/") !== -1 || name === "." || name === "..") {
+            newFolderError = "The name may not contain a slash.";
+            return;
+        }
+        if (mkdirProc.running)
+            return;
+        mkdirFolder = folder;
+        mkdirGen = navGeneration;
+        mkdirPath = (folder === "/" ? "" : folder) + "/" + name;
+        mkdirOut = [];
+        mkdirProc.command = [helper, "mkdir", mkdirPath];
+        mkdirProc.running = true;
     }
 
     function goUp() {
@@ -277,6 +320,7 @@ ShellRoot {
     property var placesOut: []
     property var mountsOut: []
     property var statOut: []
+    property var mkdirOut: []
 
     function runProc(proc, out) {
         out.length = 0;
@@ -575,6 +619,31 @@ ShellRoot {
                     < String(b.label).toLowerCase() ? -1 : 1;
             });
             root.devices = shown;
+        }
+    }
+
+    Process {
+        id: mkdirProc
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => root.mkdirOut.push(data)
+        }
+        onExited: (exitCode) => {
+            // Moved on while the folder was being made: the answer
+            // belongs to the folder that was left.
+            if (root.mkdirGen !== root.navGeneration
+                    || root.mkdirFolder !== root.folder)
+                return;
+            var res = root.parseOut(root.mkdirOut);
+            if (res && res.ok) {
+                root.newFolderShown = false;
+                // The dialog goes into the folder just made, ready
+                // for the file to be saved there.
+                root.navigate(res.path || root.mkdirPath);
+            } else {
+                root.newFolderError = (res && res.error)
+                    ? String(res.error) : "The folder could not be created.";
+            }
         }
     }
 
@@ -1016,12 +1085,22 @@ ShellRoot {
                         onClicked: root.goUp()
                     }
 
+                    // Save dialog only: make a new folder here and
+                    // go into it.
+                    ChooserButton {
+                        visible: root.mode === "save"
+                        anchors.verticalCenter: parent.verticalCenter
+                        toolTip: "New folder"
+                        icon: "foldernew"
+                        onClicked: root.startNewFolder()
+                    }
+
                     // The place being looked at, editable: type a
                     // folder or file path and press Enter to go
                     // there (Ctrl+L jumps into this box).
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 92
+                        width: parent.width - (root.mode === "save" ? 138 : 92)
                         height: 36
                         radius: 8
                         color: root.surface
@@ -1374,6 +1453,135 @@ ShellRoot {
                                     root.finish(0, [root.uriFor(modelData.path)]);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The new-folder prompt of the save dialog: a name for the
+        // folder to make in the folder in hand. Escape, or a click
+        // away from the card, keeps things as they were.
+        Shortcut {
+            sequence: "Escape"
+            enabled: root.newFolderShown
+            onActivated: {
+                root.newFolderShown = false;
+                root.newFolderError = "";
+            }
+        }
+
+        Rectangle {
+            visible: root.newFolderShown
+            anchors.fill: parent
+            color: "#000000"
+            opacity: 0.35
+            z: 11
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    root.newFolderShown = false;
+                    root.newFolderError = "";
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.newFolderShown
+            anchors.centerIn: parent
+            width: 410
+            height: 216
+            radius: 12
+            color: root.surface
+            border.width: 1
+            border.color: root.border
+            z: 12
+
+            // A click on the card does not close the prompt.
+            MouseArea { anchors.fill: parent }
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 14
+
+                Row {
+                    width: parent.width
+                    spacing: 10
+
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        source: "file://" + root.repoPath + "/icons/ui/foldernew.svg"
+                        smooth: true
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 32
+                        text: "New folder"
+                        color: root.text
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: "in \"" + root.folder + "\""
+                    color: root.textDim
+                    font.pixelSize: 13
+                    elide: Text.ElideMiddle
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 36
+                    radius: 8
+                    color: root.bg
+                    border.width: 1
+                    border.color: newFolderInput.activeFocus ? root.accent : root.border
+
+                    TextInput {
+                        id: newFolderInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        color: root.text
+                        font.pixelSize: 13
+                        verticalAlignment: TextInput.AlignVCenter
+                        selectByMouse: true
+                        onAccepted: root.createNewFolder()
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    height: root.newFolderError.length > 0 ? 18 : 0
+                    text: root.newFolderError
+                    color: root.danger
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+
+                Row {
+                    spacing: 10
+
+                    ChooserButton {
+                        toolTip: "Create folder"
+                        icon: "foldernew"
+                        primary: true
+                        onClicked: root.createNewFolder()
+                    }
+
+                    ChooserButton {
+                        toolTip: "Cancel"
+                        icon: "close"
+                        onClicked: {
+                            root.newFolderShown = false;
+                            root.newFolderError = "";
                         }
                     }
                 }
