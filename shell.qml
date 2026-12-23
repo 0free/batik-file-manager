@@ -491,12 +491,26 @@ ShellRoot {
         }
 
         onVisibleChanged: {
-            // The window was closed: the file goes with it.
-            if (!visible && Editor.opened)
+            if (visible)
+                return;
+            if (!Editor.opened)
+                return;
+            // The file was changed and the window was closed from its
+            // frame: the window comes back and asks what to do.
+            if (Editor.saving) {
+                Qt.callLater(function () { editorWindow.visible = true; });
+            } else if (Editor.dirty) {
+                Qt.callLater(function () {
+                    editorWindow.visible = true;
+                    editor.askClose();
+                });
+            } else {
                 Editor.close();
+            }
         }
 
         EditorWindow {
+            id: editor
             anchors.fill: parent
             onCloseRequested: {
                 Editor.close();

@@ -13,6 +13,55 @@ Item {
     // The editor asks to be closed.
     signal closeRequested()
 
+    // Changes that are not saved stand before the reader: save them, throw
+    // them away, or stay. The close that follows a save waits for the
+    // writing to be done without a complaint.
+    property bool confirmClose: false
+    property bool closeAfterSave: false
+
+    // The close button, Ctrl+W and the frame all come here. A changed
+    // file is not thrown away without asking.
+    function requestClose() {
+        if (Editor.saving)
+            return;
+        if (Editor.dirty) {
+            confirmClose = true;
+            Editor.suppressFocus = true;
+            return;
+        }
+        closeRequested();
+    }
+
+    // The window was closed from its frame while the file was changed.
+    // The window comes back and this question is asked here.
+    function askClose() {
+        if (Editor.saving)
+            return;
+        confirmClose = true;
+        Editor.suppressFocus = true;
+    }
+
+    function answerCancel() {
+        confirmClose = false;
+        closeAfterSave = false;
+        Editor.suppressFocus = false;
+        Editor.focusActiveLine();
+    }
+
+    function answerDiscard() {
+        confirmClose = false;
+        closeAfterSave = false;
+        Editor.suppressFocus = false;
+        closeRequested();
+    }
+
+    function answerSave() {
+        confirmClose = false;
+        closeAfterSave = true;
+        Editor.suppressFocus = false;
+        Editor.save();
+    }
+
     // The size of the letters of the program.
     readonly property int fontSize: Config.editorFontSize
     readonly property int lineHeight: Math.round(fontSize * 1.55)
@@ -269,7 +318,14 @@ Item {
     Shortcut {
         sequence: "Ctrl+W"
         context: Qt.WindowShortcut
-        onActivated: window.closeRequested()
+        onActivated: window.requestClose()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.confirmClose
+        context: Qt.WindowShortcut
+        onActivated: window.answerCancel()
     }
 
     Shortcut {
@@ -284,6 +340,25 @@ Item {
         function onOpenedChanged() {
             if (window.searchOpen)
                 window.closeSearch();
+            window.confirmClose = false;
+            window.closeAfterSave = false;
+        }
+        // The close that was asked for after a save happens once the
+        // writing is done; a save that failed (the file is still changed)
+        // leaves the editor open with its complaint.
+        function onSavingChanged() {
+            if (window.closeAfterSave && !Editor.saving && !Editor.dirty) {
+                window.closeAfterSave = false;
+                window.closeRequested();
+            } else if (window.closeAfterSave && !Editor.saving && Editor.dirty) {
+                window.closeAfterSave = false;
+            }
+        }
+        function onDirtyChanged() {
+            if (window.closeAfterSave && !Editor.saving && !Editor.dirty) {
+                window.closeAfterSave = false;
+                window.closeRequested();
+            }
         }
     }
 
@@ -375,7 +450,7 @@ Item {
             AppButton {
                 icon: "close"
                 tooltip: I18n.t("editor.close")
-                onClicked: window.closeRequested()
+                onClicked: window.requestClose()
             }
         }
     }
@@ -1183,6 +1258,147 @@ Item {
                 elide: Text.ElideRight
                 Layout.maximumWidth: window.width / 2
                 Layout.alignment: Qt.AlignVCenter
+            }
+        }
+    }
+
+    // ------------------------------------------------- close without saving?
+    // The changes are not saved: the reader chooses whether to save the
+    // file, throw the changes away, or stay. A click away from the card
+    // counts as staying.
+    Rectangle {
+        anchors.fill: parent
+        visible: window.confirmClose
+        color: Theme.dark ? "#80000000" : "#66ffffff"
+        z: 40
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onClicked: window.answerCancel()
+        }
+    }
+
+    Rectangle {
+        anchors.centerIn: parent
+        visible: window.confirmClose
+        width: Math.min(window.width - 40, 480)
+        height: closeColumn.implicitHeight + 40
+        radius: Theme.radiusLarge
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
+        z: 41
+
+        // A click on the card does not count as staying.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+        }
+
+        Column {
+            id: closeColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 20
+            spacing: Config.dialogSpacing
+
+            Text {
+                width: parent.width
+                text: I18n.t("imageEdit.confirmCloseTitle")
+                color: Theme.text
+                font.pixelSize: Theme.fontSize + 3
+                font.bold: true
+                wrapMode: Text.Wrap
+                horizontalAlignment: I18n.alignment
+            }
+
+            Text {
+                width: parent.width
+                text: I18n.t("imageEdit.confirmCloseText")
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize
+                wrapMode: Text.Wrap
+                horizontalAlignment: I18n.alignment
+            }
+
+            Row {
+                anchors.right: parent.right
+                spacing: Theme.spacingSmall
+
+                Rectangle {
+                    width: Math.max(96, closeCancelText.implicitWidth + 24)
+                    height: 34
+                    radius: Theme.radiusSmall
+                    color: closeCancelMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.border
+
+                    Text {
+                        id: closeCancelText
+                        anchors.centerIn: parent
+                        text: I18n.t("common.cancel")
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: closeCancelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: window.answerCancel()
+                    }
+                }
+
+                Rectangle {
+                    width: Math.max(96, closeDiscardText.implicitWidth + 24)
+                    height: 34
+                    radius: Theme.radiusSmall
+                    color: closeDiscardMouse.containsMouse ? Theme.danger : Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.border
+
+                    Text {
+                        id: closeDiscardText
+                        anchors.centerIn: parent
+                        text: I18n.t("imageEdit.discard")
+                        color: closeDiscardMouse.containsMouse ? Theme.accentText : Theme.text
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: closeDiscardMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: window.answerDiscard()
+                    }
+                }
+
+                Rectangle {
+                    width: Math.max(96, closeSaveText.implicitWidth + 24)
+                    height: 34
+                    radius: Theme.radiusSmall
+                    color: closeSaveMouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent
+
+                    Text {
+                        id: closeSaveText
+                        anchors.centerIn: parent
+                        text: I18n.t("common.save")
+                        color: Theme.accentText
+                        font.pixelSize: Theme.fontSize
+                    }
+
+                    MouseArea {
+                        id: closeSaveMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: window.answerSave()
+                    }
+                }
             }
         }
     }
