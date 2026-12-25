@@ -10,8 +10,10 @@ import Quickshell.Io
 // answer goes back as one CHOOSERRESULT line on stdout.
 //
 // This file intentionally uses no part of lib/: the dialog must stand
-// on its own, so the colours of Batik's dark theme are written out
-// here instead of imported.
+// on its own. The user's UI settings (theme, accent, font, radius,
+// view defaults, icon theme) are read by the backend from the same
+// settings file the main window uses and handed over here, and the
+// palettes of lib/Theme.qml are written out for both colour schemes.
 ShellRoot {
     id: root
 
@@ -28,6 +30,27 @@ ShellRoot {
         }
     }
 
+    // The user's UI settings, picked out by the backend (see there).
+    readonly property var uiSettings: {
+        try {
+            var parsed = JSON.parse(Quickshell.env("BATIK_CHOOSER_UI") || "{}");
+            return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+    readonly property string uiTheme: String(uiSettings.theme || "dark")
+    readonly property string uiAccentName: String(uiSettings.accentName || "blue")
+    readonly property string uiIconTheme: String(uiSettings.iconTheme || "batik")
+
+    // What the helper finds out about the desktop, for the "system"
+    // choices among the settings above.
+    property string detectedScheme: ""
+    property string detectedAccent: ""
+    property string detectedIconTheme: ""
+    property var iconPaths: ({})
+    property int iconRevision: 0
+
     property string folder: Quickshell.env("BATIK_CHOOSER_DIR") || home
     property var places: []
     property var devices: []
@@ -35,13 +58,29 @@ ShellRoot {
     property var selectedPaths: []
     property string message: ""
     property bool done: false
-    // "list", "grid" or "details": the shape of the file area.
-    property string viewMode: "list"
+    // "list", "grid" or "details": the shape of the file area. The
+    // compact view of the main window has no place here and opens as
+    // the list.
+    property string viewMode: {
+        var v = String(uiSettings.defaultViewMode || "list");
+        return (v === "grid" || v === "details") ? v : "list";
+    }
     // The column the files are sorted by ("name", "size", "type" or
     // "mtime"), and whether that order runs backwards. Folders stay
-    // first either way; the direction turns the column itself.
-    property string sortKey: "name"
-    property bool sortDesc: false
+    // first (when the settings want them first); the direction turns
+    // the column itself.
+    property string sortKey: {
+        var k = String(uiSettings.defaultSortKey || "name");
+        if (k === "modified" || k === "date" || k === "created")
+            k = "mtime";
+        return ["name", "size", "type", "mtime"].indexOf(k) !== -1 ? k : "name";
+    }
+    property bool sortDesc: String(uiSettings.defaultSortOrder || "asc") === "desc"
+    readonly property bool showHiddenUi: uiSettings.showHidden === true
+    readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
+    // The height of a list row, from the settings (default 32).
+    readonly property int rowHeightUi: Math.max(24, Math.min(64,
+        Number(uiSettings.rowHeight) > 0 ? Number(uiSettings.rowHeight) : 34))
     // What was typed over the files, looking for a name that starts
     // with it. Cleared when the typing rests.
     property string typeBuffer: ""
@@ -65,15 +104,72 @@ ShellRoot {
     property string mkdirPath: ""
     property int mkdirGen: -1
 
-    // Colours, as in Batik's own dark theme.
-    readonly property color bg: "#161a21"
-    readonly property color surface: "#1b2029"
-    readonly property color surfaceHover: "#232a36"
-    readonly property color text: "#e7edf5"
-    readonly property color textDim: "#97a3b6"
-    readonly property color border: "#2a313d"
-    readonly property color accent: "#4c8dff"
-    readonly property color danger: "#ff7a72"
+    // ------------------------------------------------------------ the look
+    // The palette of the theme the user chose, as lib/Theme.qml writes
+    // it. "system" follows the colour scheme of the desktop, which
+    // the platform knows first and the helper otherwise.
+    readonly property bool dark: {
+        if (uiTheme === "dark")
+            return true;
+        if (uiTheme !== "system")
+            return false;
+        try {
+            var scheme = Qt.styleHints.colorScheme;
+            if (scheme === Qt.ColorScheme.Dark)
+                return true;
+            if (scheme === Qt.ColorScheme.Light)
+                return false;
+        } catch (e) {
+        }
+        return detectedScheme !== "light";
+    }
+    readonly property color bg: dark ? "#161a21" : "#f7f9fc"
+    readonly property color surface: dark ? "#1b2029" : "#ffffff"
+    readonly property color surfaceHover: dark ? "#29303d" : "#e6ebf3"
+    readonly property color text: dark ? "#e7edf5" : "#1c2128"
+    readonly property color textDim: dark ? "#97a3b6" : "#57606c"
+    readonly property color border: dark ? "#2a313d" : "#d5dbe5"
+    readonly property color danger: dark ? "#f4685f" : "#cf222e"
+
+    // The accent of the user. A name that is not one of the accents
+    // (the name comes from a file) falls back to blue; "system" takes
+    // the accent of the desktop when the helper found one.
+    readonly property var accentMap: ({
+        "blue": "#4c8dff", "teal": "#2fb8a6", "green": "#3fb950",
+        "amber": "#e3b341", "orange": "#f0883e", "red": "#f4685f",
+        "pink": "#e07ad6", "purple": "#a371f7", "grey": "#8b98a9"
+    })
+    readonly property color accent: {
+        if (uiAccentName === "system" && detectedAccent.length > 0)
+            return detectedAccent;
+        return Object.prototype.hasOwnProperty.call(accentMap, uiAccentName)
+            ? accentMap[uiAccentName] : accentMap["blue"];
+    }
+    // The colour of the text that is drawn on the accent.
+    readonly property color accentText: {
+        var luminance = 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b;
+        return luminance > 0.55 ? "#101418" : "#ffffff";
+    }
+
+    // Font sizes. The main window's fontSize (16 by default) stands
+    // three over the dialog's own, so the values the dialog has always
+    // used stay when nothing was chosen.
+    readonly property int fontBase: {
+        var wanted = Number(uiSettings.fontSize);
+        if (!(wanted > 0))
+            wanted = 16;
+        return Math.max(9, Math.min(30, wanted - 3));
+    }
+    readonly property int fontSmall: Math.max(8, fontBase - 2)
+    readonly property int fontMid: Math.max(8, fontBase - 1)
+    readonly property int fontLarge: fontBase + 3
+
+    // Corner radii: the dialog's own eight (and twelve for the big
+    // cards), grown by the radius of the settings.
+    readonly property int uiRadius: 8 + Math.max(0, Math.min(24,
+        Number(uiSettings.radius) > 0 ? Number(uiSettings.radius) : 0))
+    readonly property int uiRadiusSmall: Math.max(2, Math.round(uiRadius * 0.6))
+    readonly property int uiRadiusLarge: uiRadius + 4
 
     function uriFor(path) {
         return "file://" + String(path).split("/").map(function (part) {
@@ -321,6 +417,11 @@ ShellRoot {
     property var mountsOut: []
     property var statOut: []
     property var mkdirOut: []
+    property var systemOut: []
+    property var iconsOut: []
+    // The icon theme an icons answer belongs to: one that lands after
+    // the theme has moved on is dropped.
+    property string iconsRunTheme: ""
 
     function runProc(proc, out) {
         out.length = 0;
@@ -389,7 +490,7 @@ ShellRoot {
     }
 
     function entryShown(entry) {
-        if (!entry || entry.hidden)
+        if (!entry || (entry.hidden && !showHiddenUi))
             return false;
         // Picking a folder: files are not on offer at all.
         if (mode === "directory")
@@ -413,29 +514,144 @@ ShellRoot {
         return cut > 0 ? h.substring(0, cut) : "";
     }
 
+    // The icon theme of the settings: "batik" (the marks of Batik),
+    // "system" (the theme of the desktop) or a theme by name. The
+    // lookup tables are the ones of lib/System.qml, for the marks
+    // this dialog shows; what the theme has none of falls back to
+    // the marks of Batik, as in the main window.
+    readonly property var portalUiNames: ({
+        "up": ["go-up", "go-top", "view-top"],
+        "home": ["go-home", "user-home", "system-home"],
+        "foldernew": ["folder-new", "document-new"],
+        "details": ["view-list-details", "view-list", "format-justify-fill"],
+        "list": ["view-list-text", "view-list-details", "view-list"],
+        "grid": ["view-grid", "grid-rectangular", "view-multi-column"],
+        "close": ["window-close", "dialog-cancel", "close"],
+        "trash": ["user-trash", "trash", "edit-delete"],
+        "download": ["folder-download", "edit-download", "go-down"],
+        "file": ["text-x-generic", "text-plain", "file"],
+        "image": ["image-x-generic", "image", "multimedia-photo-viewer"],
+        "drive": ["drive-harddisk", "drive-removable-media", "harddrive"],
+        "monitor": ["video-display", "preferences-desktop-display", "computer"],
+        "volume": ["audio-volume-high", "audio-volume-medium"],
+        "chevdown": ["pan-down-symbolic", "go-down", "arrow-down"],
+        "exclamation": ["dialog-warning", "emblem-warning", "dialog-information"],
+        "save": ["document-save", "document-save-as", "document-new"],
+        "folderopen": ["folder-open", "inode-directory"]
+    })
+    readonly property var portalTypeNames: ({
+        "folder": ["folder", "inode-directory"],
+        "folderopen": ["folder-open", "inode-directory"],
+        "link": ["emblem-symbolic-link", "emblem-link", "text-x-generic"],
+        "image": ["image-x-generic", "image", "multimedia-photo-viewer"],
+        "video": ["video-x-generic", "video", "multimedia-video-player"],
+        "audio": ["audio-x-generic", "audio", "multimedia-audio-player"],
+        "document": ["text-x-generic", "text-plain", "document-text"],
+        "pdf": ["application-pdf", "x-office-pdf", "text-x-generic"],
+        "spreadsheet": ["application-vnd.oasis.opendocument.spreadsheet", "office-calc"],
+        "presentation": ["application-vnd.oasis.opendocument.presentation", "office-impress"],
+        "archive": ["package-x-generic", "application-x-archive", "folder-archive"],
+        "code": ["text-x-generic", "text-x-source", "application-x-executable"],
+        "config": ["preferences-system", "system-settings", "configure"],
+        "font": ["font-x-generic", "application-x-font-ttf"],
+        "app": ["application-x-executable", "system-run"],
+        "disk": ["drive-optical", "drive-harddisk", "drive-removable-media"],
+        "hidden": ["dialog-warning", "view-hidden", "dialog-information"],
+        "file": ["text-x-generic", "text-plain", "file"]
+    })
+    readonly property string lookupTheme: {
+        if (uiIconTheme === "batik" || uiIconTheme.length === 0)
+            return "";
+        return uiIconTheme === "system" ? detectedIconTheme : uiIconTheme;
+    }
+    readonly property bool exactTheme: uiIconTheme !== "batik"
+        && uiIconTheme !== "system" && uiIconTheme.length > 0
+    readonly property bool iconsEnabled: uiIconTheme !== "batik"
+        && uiIconTheme.length > 0
+
+    // The path of the first icon of the candidates that the theme
+    // has, empty when it has none of them.
+    function systemPath(candidates) {
+        var revision = iconRevision;
+        if (!candidates)
+            return "";
+        for (var i = 0; i < candidates.length; i++) {
+            if (!Object.prototype.hasOwnProperty.call(iconPaths, candidates[i]))
+                continue;
+            var path = iconPaths[candidates[i]];
+            if (path && path.length > 0)
+                return path.charAt(0) === "/" ? "file://" + path : path;
+        }
+        return "";
+    }
+
+    function uiIcon(name) {
+        if (iconsEnabled) {
+            var themed = systemPath(portalUiNames[name]);
+            if (themed.length > 0)
+                return themed;
+        }
+        return "file://" + repoPath + "/icons/ui/" + name + ".svg";
+    }
+
+    function typeIcon(name) {
+        if (iconsEnabled) {
+            var themed = systemPath(portalTypeNames[name]);
+            if (themed.length > 0)
+                return themed;
+        }
+        return "file://" + repoPath + "/icons/type/" + name + ".svg";
+    }
+
+    // Ask the helper for the icons of the chosen desktop theme, for
+    // every name this dialog uses. The batik marks stay the fallback
+    // for a name the theme does not have (uiIcon/typeIcon above).
+    function loadIcons() {
+        if (!iconsEnabled || lookupTheme.length === 0 || iconsProc.running)
+            return;
+        var names = [];
+        var tables = [portalUiNames, portalTypeNames];
+        for (var t = 0; t < tables.length; t++) {
+            for (var key in tables[t]) {
+                var list = tables[t][key];
+                for (var i = 0; i < list.length; i++) {
+                    if (names.indexOf(list[i]) === -1)
+                        names.push(list[i]);
+                }
+            }
+        }
+        var args = [helper, "icons", dark ? "dark" : "light",
+                    "--theme=" + lookupTheme];
+        if (exactTheme)
+            args.push("--exact");
+        iconsRunTheme = lookupTheme;
+        iconsOut = [];
+        iconsProc.command = args.concat(names);
+        iconsProc.running = true;
+    }
+
     function placeIcon(icon) {
         var map = {
             "home": "home", "desktop": "monitor", "document": "file",
             "download": "download", "audio": "volume", "image": "image",
             "video": "videoframe", "trash": "trash"
         };
-        return "file://" + repoPath + "/icons/ui/" + (map[icon] || "folder") + ".svg";
+        return uiIcon(map[icon] || "folder");
     }
 
     function deviceIcon() {
-        return "file://" + repoPath + "/icons/ui/drive.svg";
+        return uiIcon("drive");
     }
 
     // The mark of a folder or a file, from the same coloured type
     // icons the file manager itself uses.
     function entryIcon(entry) {
-        var base = "file://" + repoPath + "/icons/type/";
         if (!entry)
-            return base + "file.svg";
+            return typeIcon("file");
         if (entry.dir)
-            return base + (entry.link ? "folderopen" : "folder") + ".svg";
+            return typeIcon(entry.link ? "folderopen" : "folder");
         if (entry.link)
-            return base + "link.svg";
+            return typeIcon("link");
         var byCategory = {
             "image": "image", "video": "video", "audio": "audio",
             "pdf": "pdf", "document": "document", "ebook": "document",
@@ -444,7 +660,7 @@ ShellRoot {
             "font": "font", "app": "app", "disk": "disk",
             "hidden": "hidden", "file": "file"
         };
-        return base + (byCategory[entry.cat] || "file") + ".svg";
+        return typeIcon(byCategory[entry.cat] || "file");
     }
 
     // The kind of an entry in a word: a folder, a link, or its ending.
@@ -469,14 +685,16 @@ ShellRoot {
     }
 
     // The entries in the order the chosen column asks for: folders
-    // first, then by that column (backwards when sortDesc), with the
-    // name as the tiebreak so equal rows keep a steady place.
+    // first (when the settings want them there), then by that column
+    // (backwards when sortDesc), with the name as the tiebreak so
+    // equal rows keep a steady place.
     function sortedEntries(list) {
         var by = sortKey;
         var dir = sortDesc ? -1 : 1;
+        var foldersFirst = foldersFirstUi;
         var arr = (list || []).slice();
         arr.sort(function (a, b) {
-            if (a.dir !== b.dir)
+            if (foldersFirst && a.dir !== b.dir)
                 return a.dir ? -1 : 1;
             var r = 0;
             if (by === "size")
@@ -619,6 +837,42 @@ ShellRoot {
                     < String(b.label).toLowerCase() ? -1 : 1;
             });
             root.devices = shown;
+        }
+    }
+
+    // What the desktop itself says: its colour scheme, its accent and
+    // the name of its icon theme. Once that is known the icons of the
+    // theme the user picked can be asked for.
+    Process {
+        id: systemProc
+        command: [root.helper, "system"]
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => root.systemOut.push(data)
+        }
+        onExited: (exitCode) => {
+            var res = root.parseOut(root.systemOut);
+            if (res && res.ok) {
+                root.detectedScheme = res.colorScheme || "";
+                root.detectedAccent = res.accent || "";
+                root.detectedIconTheme = res.iconTheme || "";
+            }
+            root.loadIcons();
+        }
+    }
+
+    Process {
+        id: iconsProc
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => root.iconsOut.push(data)
+        }
+        onExited: (exitCode) => {
+            if (root.iconsRunTheme !== root.lookupTheme)
+                return;
+            var res = root.parseOut(root.iconsOut);
+            root.iconPaths = res && res.ok && res.icons ? res.icons : {};
+            root.iconRevision++;
         }
     }
 
@@ -765,7 +1019,7 @@ ShellRoot {
         signal clicked
         implicitWidth: 36
         implicitHeight: 36
-        radius: 8
+        radius: root.uiRadius
         color: !enabledButton ? root.surface
             : primary ? root.accent
             : buttonMouse.containsMouse ? root.surfaceHover : root.surface
@@ -777,9 +1031,12 @@ ShellRoot {
             anchors.centerIn: parent
             width: 20
             height: 20
-            source: "file://" + root.repoPath + "/icons/"
-                + (buttonRoot.primary && buttonRoot.enabledButton ? "uiw/" : "ui/")
-                + buttonRoot.icon + ".svg"
+            // The white marks stay batik's own on the accent button;
+            // the others follow the icon theme of the user.
+            source: (buttonRoot.primary && buttonRoot.enabledButton)
+                ? "file://" + root.repoPath + "/icons/uiw/"
+                    + buttonRoot.icon + ".svg"
+                : root.uiIcon(buttonRoot.icon)
             smooth: true
         }
 
@@ -798,7 +1055,7 @@ ShellRoot {
             anchors.horizontalCenter: parent.horizontalCenter
             width: tipText.implicitWidth + 16
             height: 22
-            radius: 5
+            radius: root.uiRadiusSmall
             color: root.surfaceHover
             border.width: 1
             border.color: root.border
@@ -809,7 +1066,7 @@ ShellRoot {
                 anchors.centerIn: parent
                 text: buttonRoot.toolTip
                 color: root.text
-                font.pixelSize: 11
+                font.pixelSize: root.fontSmall
             }
         }
     }
@@ -834,7 +1091,7 @@ ShellRoot {
                 text: parent.parent.label
                 color: parent.parent.active ? root.accent
                     : headerMouse.containsMouse ? root.text : root.textDim
-                font.pixelSize: 11
+                font.pixelSize: root.fontSmall
                 font.bold: true
             }
 
@@ -844,7 +1101,7 @@ ShellRoot {
                 height: 11
                 visible: parent.parent.active
                 rotation: root.sortDesc ? 180 : 0
-                source: "file://" + root.repoPath + "/icons/ui/chevdown.svg"
+                source: root.uiIcon('chevdown')
                 smooth: true
             }
         }
@@ -933,7 +1190,7 @@ ShellRoot {
                     Text {
                         text: "PLACES"
                         color: root.textDim
-                        font.pixelSize: 11
+                        font.pixelSize: root.fontSmall
                         font.bold: true
                         font.letterSpacing: 1.2
                         bottomPadding: 6
@@ -945,7 +1202,7 @@ ShellRoot {
                             required property var modelData
                             width: parent.width
                             height: 34
-                            radius: 8
+                            radius: root.uiRadius
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
@@ -967,7 +1224,7 @@ ShellRoot {
                                 anchors.rightMargin: 10
                                 text: modelData.label
                                 color: root.text
-                                font.pixelSize: 13
+                                font.pixelSize: root.fontBase
                                 elide: Text.ElideRight
                             }
 
@@ -986,7 +1243,7 @@ ShellRoot {
                         bottomPadding: 6
                         text: "DEVICES"
                         color: root.textDim
-                        font.pixelSize: 11
+                        font.pixelSize: root.fontSmall
                         font.bold: true
                         font.letterSpacing: 1.2
                     }
@@ -997,7 +1254,7 @@ ShellRoot {
                             required property var modelData
                             width: parent.width
                             height: 34
-                            radius: 8
+                            radius: root.uiRadius
                             color: mouse.containsMouse ? root.surfaceHover
                                 : root.folder === modelData.path ? root.border : "transparent"
 
@@ -1023,7 +1280,7 @@ ShellRoot {
                                     width: parent.width
                                     text: modelData.label
                                     color: root.text
-                                    font.pixelSize: 13
+                                    font.pixelSize: root.fontBase
                                     elide: Text.ElideRight
                                 }
 
@@ -1031,7 +1288,7 @@ ShellRoot {
                                     width: parent.width
                                     text: modelData.path
                                     color: root.textDim
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.fontSmall
                                     elide: Text.ElideMiddle
                                 }
                             }
@@ -1102,7 +1359,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - (root.mode === "save" ? 138 : 92)
                         height: 36
-                        radius: 8
+                        radius: root.uiRadius
                         color: root.surface
                         border.width: 1
                         border.color: pathInput.activeFocus ? root.accent : root.border
@@ -1114,7 +1371,7 @@ ShellRoot {
                             anchors.rightMargin: 12
                             text: root.folder
                             color: root.text
-                            font.pixelSize: 13
+                            font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
                             selectByMouse: true
                             onAccepted: root.goToTypedPath()
@@ -1166,7 +1423,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Name:"
                         color: root.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: root.fontMid
                     }
 
                     Rectangle {
@@ -1174,7 +1431,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 340
                         height: 36
-                        radius: 8
+                        radius: root.uiRadius
                         color: root.surface
                         border.width: 1
                         border.color: nameInput.activeFocus ? root.accent : root.border
@@ -1185,7 +1442,7 @@ ShellRoot {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             color: root.text
-                            font.pixelSize: 13
+                            font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
                             onAccepted: root.accept()
                         }
@@ -1196,7 +1453,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Extension:"
                         color: root.textDim
-                        font.pixelSize: 12
+                        font.pixelSize: root.fontMid
                     }
 
                     Rectangle {
@@ -1204,7 +1461,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 120
                         height: 36
-                        radius: 8
+                        radius: root.uiRadius
                         color: root.surface
                         border.width: 1
                         border.color: extInput.activeFocus ? root.accent : root.border
@@ -1215,7 +1472,7 @@ ShellRoot {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             color: root.text
-                            font.pixelSize: 13
+                            font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
                             onAccepted: root.accept()
                         }
@@ -1247,7 +1504,7 @@ ShellRoot {
                     leftPadding: 2
                     text: root.message
                     color: root.danger
-                    font.pixelSize: 12
+                    font.pixelSize: root.fontMid
                     elide: Text.ElideRight
                 }
 
@@ -1274,7 +1531,7 @@ ShellRoot {
                                + (root.viewMode !== "grid" ? 1 : 0))
                     clip: true
                     cellWidth: root.viewMode === "grid" ? 120 : width
-                    cellHeight: root.viewMode === "grid" ? 104 : 34
+                    cellHeight: root.viewMode === "grid" ? 104 : root.rowHeightUi
                     model: root.entries
 
                     // Typing over the files goes to the matching entry;
@@ -1324,7 +1581,7 @@ ShellRoot {
                         required property int index
                         width: fileGrid.cellWidth
                         height: fileGrid.cellHeight
-                        radius: 8
+                        radius: root.uiRadius
                         readonly property bool chosen:
                             root.selectedPaths.indexOf(modelData.path) >= 0
                         color: chosen ? root.border
@@ -1353,7 +1610,7 @@ ShellRoot {
                                 width: parent.width - 410
                                 text: modelData.name
                                 color: root.text
-                                font.pixelSize: 13
+                                font.pixelSize: root.fontBase
                                 elide: Text.ElideRight
                             }
 
@@ -1363,7 +1620,7 @@ ShellRoot {
                                 horizontalAlignment: Text.AlignRight
                                 text: modelData.dir ? "" : root.sizeText(modelData.size)
                                 color: root.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: root.fontMid
                             }
 
                             Text {
@@ -1371,7 +1628,7 @@ ShellRoot {
                                 width: 110
                                 text: root.typeText(modelData)
                                 color: root.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: root.fontMid
                                 elide: Text.ElideRight
                             }
 
@@ -1380,7 +1637,7 @@ ShellRoot {
                                 width: 140
                                 text: root.dateText(modelData.mtime)
                                 color: root.textDim
-                                font.pixelSize: 12
+                                font.pixelSize: root.fontMid
                             }
                         }
 
@@ -1405,7 +1662,7 @@ ShellRoot {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: modelData.name
                                 color: root.text
-                                font.pixelSize: 12
+                                font.pixelSize: root.fontMid
                                 elide: Text.ElideRight
                                 maximumLineCount: 2
                                 wrapMode: Text.Wrap
@@ -1492,7 +1749,7 @@ ShellRoot {
             anchors.centerIn: parent
             width: 410
             height: 216
-            radius: 12
+            radius: root.uiRadiusLarge
             color: root.surface
             border.width: 1
             border.color: root.border
@@ -1514,7 +1771,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 22
                         height: 22
-                        source: "file://" + root.repoPath + "/icons/ui/foldernew.svg"
+                        source: root.uiIcon('foldernew')
                         smooth: true
                     }
 
@@ -1523,7 +1780,7 @@ ShellRoot {
                         width: parent.width - 32
                         text: "New folder"
                         color: root.text
-                        font.pixelSize: 16
+                        font.pixelSize: root.fontLarge
                         font.bold: true
                     }
                 }
@@ -1532,14 +1789,14 @@ ShellRoot {
                     width: parent.width
                     text: "in \"" + root.folder + "\""
                     color: root.textDim
-                    font.pixelSize: 13
+                    font.pixelSize: root.fontBase
                     elide: Text.ElideMiddle
                 }
 
                 Rectangle {
                     width: parent.width
                     height: 36
-                    radius: 8
+                    radius: root.uiRadius
                     color: root.bg
                     border.width: 1
                     border.color: newFolderInput.activeFocus ? root.accent : root.border
@@ -1550,7 +1807,7 @@ ShellRoot {
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
                         color: root.text
-                        font.pixelSize: 13
+                        font.pixelSize: root.fontBase
                         verticalAlignment: TextInput.AlignVCenter
                         selectByMouse: true
                         onAccepted: root.createNewFolder()
@@ -1562,7 +1819,7 @@ ShellRoot {
                     height: root.newFolderError.length > 0 ? 18 : 0
                     text: root.newFolderError
                     color: root.danger
-                    font.pixelSize: 12
+                    font.pixelSize: root.fontMid
                     elide: Text.ElideRight
                 }
 
@@ -1606,7 +1863,7 @@ ShellRoot {
             anchors.centerIn: parent
             width: 410
             height: 176
-            radius: 12
+            radius: root.uiRadiusLarge
             color: root.surface
             border.width: 1
             border.color: root.border
@@ -1625,7 +1882,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 22
                         height: 22
-                        source: "file://" + root.repoPath + "/icons/ui/exclamation.svg"
+                        source: root.uiIcon('exclamation')
                         smooth: true
                     }
 
@@ -1634,7 +1891,7 @@ ShellRoot {
                         width: parent.width - 32
                         text: "Replace the existing file?"
                         color: root.text
-                        font.pixelSize: 16
+                        font.pixelSize: root.fontLarge
                         font.bold: true
                     }
                 }
@@ -1643,7 +1900,7 @@ ShellRoot {
                     width: parent.width
                     text: "\"" + root.pendingFilename + "\" already exists in this folder. Saving will replace it, and the file that is there now will be gone."
                     color: root.text
-                    font.pixelSize: 13
+                    font.pixelSize: root.fontBase
                     wrapMode: Text.Wrap
                 }
 
@@ -1674,6 +1931,11 @@ ShellRoot {
             var parts = root.splitNameExt(suggested);
             nameInput.text = parts.name;
             extInput.text = parts.ext;
+            systemOut = [];
+            systemProc.running = true;
+            // A theme chosen by name is known at once; the theme of
+            // the desktop is asked for above and followed up there.
+            root.loadIcons();
             placesOut = [];
             placesProc.running = true;
             mountsOut = [];

@@ -194,6 +194,72 @@ fn env_safe(value: &str) -> String {
     }
 }
 
+// The user's Batik settings, as far as the dialog follows them. The
+// main window reads the same file through lib/Config.qml; the dialog
+// stands on its own, so the few values it uses are picked out here
+// and handed over in the environment (BATIK_CHOOSER_UI, one JSON
+// object). Anything missing or unreadable falls back to the defaults
+// the portal has always used.
+fn settings_path() -> PathBuf {
+    let cfg = env::var_os("XDG_CONFIG_HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/"))
+                .join(".config")
+        });
+    cfg.join("batik").join("settings.json")
+}
+
+fn ui_settings_from(text: &str) -> serde_json::Value {
+    let parsed: serde_json::Value = serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
+    // The file keeps the settings under "settings"; a bare object of
+    // settings is taken as it is.
+    let root = parsed
+        .get("settings")
+        .filter(|s| s.is_object())
+        .unwrap_or(&parsed);
+    let get = |key: &str| root.get(key);
+    let text_of = |key: &str, fallback: &str| -> String {
+        get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| fallback.to_string())
+    };
+    let int_of = |key: &str, fallback: i64| -> i64 {
+        get(key)
+            .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+            .unwrap_or(fallback)
+    };
+    let bool_of = |key: &str, fallback: bool| -> bool {
+        get(key).and_then(|v| v.as_bool()).unwrap_or(fallback)
+    };
+    serde_json::json!({
+        "theme": text_of("theme", "dark"),
+        "accentName": text_of("accentName", "blue"),
+        "fontSize": int_of("fontSize", 16),
+        "radius": int_of("radius", 0),
+        "iconTheme": text_of("iconTheme", "batik"),
+        "defaultViewMode": text_of("defaultViewMode", "list"),
+        "defaultSortKey": text_of("defaultSortKey", "name"),
+        "defaultSortOrder": text_of("defaultSortOrder", "asc"),
+        "showHidden": bool_of("showHidden", false),
+        "foldersFirst": bool_of("foldersFirst", true),
+        "rowHeight": int_of("rowHeight", 32),
+    })
+}
+
+fn ui_settings() -> String {
+    let path = settings_path();
+    let bak = path.with_extension("json.bak");
+    let text = fs::read_to_string(&path)
+        .or_else(|_| fs::read_to_string(&bak))
+        .unwrap_or_default();
+    ui_settings_from(&text).to_string()
+}
+
 fn uri_for(path: &str) -> String {
     let absolute: PathBuf = if Path::new(path).is_absolute() {
         PathBuf::from(path)
@@ -491,6 +557,7 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         .env("BATIK_CHOOSER_NAME", env_safe(&suggested))
         .env("BATIK_CHOOSER_MULTI", if multiple { "1" } else { "0" })
         .env("BATIK_CHOOSER_FILTERS", env_safe(&filters))
+        .env("BATIK_CHOOSER_UI", env_safe(&ui_settings()))
         .env("BATIK_CHOOSER_HELPER", &helper)
         .stdout(Stdio::piped())
         // Quickshell's log may ride on stderr: both streams are read.
@@ -684,6 +751,36 @@ impl FileChooser {
     ) -> Answer<'static> {
         let owned = owned_options(options);
         run_chooser("savefiles", &title, &owned)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ui_settings_from;
+
+    #[test]
+    fn ui_settings_reads_the_settings_block() {
+        let ui = ui_settings_from(
+            r#"{"settings":{"theme":"light","accentName":"teal","fontSize":20,"radius":6,"showHidden":true}}"#,
+        );
+        assert_eq!(ui["theme"], "light");
+        assert_eq!(ui["accentName"], "teal");
+        assert_eq!(ui["fontSize"], 20);
+        assert_eq!(ui["radius"], 6);
+        assert_eq!(ui["showHidden"], true);
+        // Untouched values keep the portal defaults.
+        assert_eq!(ui["iconTheme"], "batik");
+        assert_eq!(ui["foldersFirst"], true);
+    }
+
+    #[test]
+    fn ui_settings_bare_object_and_garbage() {
+        let bare = ui_settings_from(r#"{"theme":"system"}"#);
+        assert_eq!(bare["theme"], "system");
+        assert_eq!(bare["fontSize"], 16);
+        let junk = ui_settings_from("not json at all");
+        assert_eq!(junk["theme"], "dark");
+        assert_eq!(junk["accentName"], "blue");
     }
 }
 
