@@ -20,6 +20,9 @@ ShellRoot {
     // The ask, from the environment the backend set.
     readonly property string mode: Quickshell.env("BATIK_CHOOSER_MODE") || "save"
     readonly property string helper: Quickshell.env("BATIK_CHOOSER_HELPER") || ""
+    // The answer line must carry this token, so nothing a path echoes into
+    // the log can be taken for the dialog's answer.
+    readonly property string resultToken: Quickshell.env("BATIK_CHOOSER_TOKEN") || ""
     readonly property string home: Quickshell.env("HOME") || "/"
     readonly property bool multiple: (Quickshell.env("BATIK_CHOOSER_MULTI") || "0") === "1"
     readonly property var filterPatterns: {
@@ -76,7 +79,7 @@ ShellRoot {
     readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
     // The height of a list row, from the settings (default 32).
     readonly property int rowHeightUi: Math.max(24, Math.min(64,
-        Number(uiSettings.rowHeight) > 0 ? Number(uiSettings.rowHeight) : 34))
+        Number(uiSettings.rowHeight) > 0 ? Number(uiSettings.rowHeight) : 32))
     // What was typed over the files, looking for a name that starts
     // with it. Cleared when the typing rests.
     property string typeBuffer: ""
@@ -94,6 +97,9 @@ ShellRoot {
     property string pendingSuggestDir: ""
     property string pendingSuggestQuery: ""
     property bool pathSuggestQuiet: false
+    // An arrow picked a suggestion out; Enter may take it. Plain Enter
+    // always goes where the typed path says.
+    property bool pathSuggestPicked: false
     property var suggestOut: []
     // While saving: asking before a file that is already there is
     // replaced by the save.
@@ -105,6 +111,14 @@ ShellRoot {
     // moved on must not be acted on.
     property string pendingFolder: ""
     property int pendingGen: -1
+    // Per-request tokens: a stopped or superseded helper process whose
+    // answer still lands later must not be taken for the current ask.
+    property int statToken: 0
+    property int statRunToken: -1
+    property int pathToken: 0
+    property int pathRunToken: -1
+    property int mkdirToken: 0
+    property int mkdirRunToken: -1
     // The new-folder prompt (save dialog): a name is asked for, the
     // folder is made in the folder in hand, and the dialog goes into
     // it. The generation guards the helper's answer like the save
@@ -114,6 +128,9 @@ ShellRoot {
     property string mkdirFolder: ""
     property string mkdirPath: ""
     property int mkdirGen: -1
+    // While a card stands over the dialog the fields behind it take no
+    // input, so the pending save cannot go stale under the question.
+    readonly property bool modalOpen: root.confirmShown || root.newFolderShown
 
     // ------------------------------------------------------------ the look
     // The palette of the theme the user chose, as lib/Theme.qml writes
@@ -196,11 +213,14 @@ ShellRoot {
         // backend can remember it for the next dialog — with the view
         // and the sort, as they stand now. Every way out (accept,
         // cancel, closing the window) comes through here.
-        console.log("CHOOSERRESULT " + JSON.stringify(
+        console.log("CHOOSERRESULT "
+            + (root.resultToken.length > 0 ? root.resultToken + " " : "")
+            + JSON.stringify(
             { "response": response, "uris": uris,
               "view": root.viewMode, "sortKey": root.sortKey,
               "sortDesc": root.sortDesc,
-              "folder": (root.mode === "directory" && root.selectedPaths.length > 0)
+              "folder": (root.mode === "directory" && root.selectedPaths.length > 0
+                  && root.parentOf(root.selectedPaths[0]) === root.folder)
                   ? root.selectedPaths[0] : root.folder }));
         Qt.quit();
     }
@@ -217,10 +237,14 @@ ShellRoot {
         statProc.running = false;
         pathProc.running = false;
         mkdirProc.running = false;
+        statToken += 1;
+        pathToken += 1;
+        mkdirToken += 1;
         newFolderShown = false;
         pendingTypedPath = "";
         heldTypedPath = "";
         clearPathSuggest();
+        pathSuggestPicked = false;
         suggestTimer.stop();
         suggestGen += 1;
         typeBuffer = "";
@@ -228,6 +252,10 @@ ShellRoot {
         navGeneration += 1;
         folder = path;
         pathInput.text = folder;
+        // The old folder's entries must not stay clickable while its
+        // replacement is on the way.
+        entries = [];
+        fileGrid.currentIndex = -1;
         selectedPaths = [];
         message = "";
         confirmShown = false;
@@ -252,8 +280,14 @@ ShellRoot {
     function normalizeTypedPath(raw) {
         var p = String(raw || "").trim();
         if (p.indexOf("file://") === 0) {
-            p = p.substring(7);
-            try { p = decodeURIComponent(p); } catch (e) { }
+            var rest = p.substring(7);
+            if (rest.indexOf("localhost/") === 0)
+                rest = rest.substring(9);
+            else if (rest.charAt(0) !== "/")
+                // Another host is not a place on this machine.
+                return folder;
+            try { rest = decodeURIComponent(rest); } catch (e) { }
+            p = rest;
         }
         if (p === "~")
             p = home;
@@ -326,13 +360,17 @@ ShellRoot {
     function clearPathSuggest() {
         pathSuggestions = [];
         pathSuggestIndex = 0;
+        pathSuggestPicked = false;
     }
 
     function refreshPathSuggest() {
-        if (pathSuggestQuiet || !pathInput.activeFocus
+        if (pathSuggestQuiet)
+            return;
+        // Old suggestions never outlive the text they were for.
+        clearPathSuggest();
+        if (!pathInput.activeFocus
                 || String(pathInput.text) === String(folder)) {
             suggestGen += 1;
-            clearPathSuggest();
             return;
         }
         var spec = pathSuggestSpec(pathInput.text);
@@ -343,7 +381,8 @@ ShellRoot {
     }
 
     function startPathSuggest() {
-        if (pathSuggestQuiet || suggestProc.running)
+        if (pathSuggestQuiet || suggestProc.running || !pathInput.activeFocus
+                || String(pathInput.text) === String(folder))
             return;
         suggestRunDir = pendingSuggestDir;
         suggestRunQuery = pendingSuggestQuery;
@@ -354,14 +393,26 @@ ShellRoot {
     }
 
     // A click or Tab on a suggestion puts the folder into the box. The
-    // trailing slash leaves the box ready for a name below it.
+    // trailing slash leaves the box ready for a name below it. A stale
+    // suggestion (the text moved on) is not taken.
     function acceptPathSuggestion(index) {
         if (pathSuggestions.length === 0)
             return "";
+        var spec = pathSuggestSpec(pathInput.text);
+        if (spec.dir !== pendingSuggestDir || spec.query !== pendingSuggestQuery) {
+            clearPathSuggest();
+            return "";
+        }
         var at = index === undefined ? pathSuggestIndex : index;
         if (at < 0 || at >= pathSuggestions.length)
             at = 0;
         var picked = pathSuggestions[at];
+        var parent = parentOf(picked.path);
+        if (parent !== spec.dir
+                || String(picked.name).toLowerCase().indexOf(spec.query.toLowerCase()) !== 0) {
+            clearPathSuggest();
+            return "";
+        }
         pathSuggestQuiet = true;
         pathInput.text = picked.path + "/";
         pathSuggestQuiet = false;
@@ -384,6 +435,8 @@ ShellRoot {
         pendingTypedPath = target;
         pendingTypedStage = stage;
         pathRunGen = navGeneration;
+        pathToken += 1;
+        pathRunToken = pathToken;
         pathOut = [];
         pathProc.command = [helper, "stat", stage === 1 ? parentOf(target) : target];
         pathProc.running = true;
@@ -415,10 +468,25 @@ ShellRoot {
             return;
         mkdirFolder = folder;
         mkdirGen = navGeneration;
+        mkdirToken += 1;
+        mkdirRunToken = mkdirToken;
         mkdirPath = (folder === "/" ? "" : folder) + "/" + name;
         mkdirOut = [];
         mkdirProc.command = [helper, "mkdir", mkdirPath];
         mkdirProc.running = true;
+    }
+
+    function cancelNewFolder() {
+        newFolderShown = false;
+        newFolderError = "";
+        mkdirToken += 1;
+        mkdirProc.running = false;
+        fileGrid.forceActiveFocus();
+    }
+
+    function cancelConfirm() {
+        confirmShown = false;
+        fileGrid.forceActiveFocus();
     }
 
     function goUp() {
@@ -473,8 +541,15 @@ ShellRoot {
             finish(0, [uriFor(folder)]);
         } else {
             // Picking a folder: the clicked folder when there is
-            // one, otherwise the folder being looked at.
-            var chosen = selectedPaths.length > 0 ? selectedPaths[0] : folder;
+            // one, otherwise the folder being looked at. A path left
+            // over from another folder is not taken.
+            var chosen = folder;
+            if (selectedPaths.length > 0) {
+                var picked = selectedPaths[0];
+                var pickedEntry = entryForPath(picked);
+                if (parentOf(picked) === folder && pickedEntry && pickedEntry.dir)
+                    chosen = picked;
+            }
             finish(0, [uriFor(chosen)]);
         }
     }
@@ -500,6 +575,8 @@ ShellRoot {
         pendingUri = uriFor(target);
         pendingFolder = folder;
         pendingGen = navGeneration;
+        statToken += 1;
+        statRunToken = statToken;
         statOut = [];
         statProc.command = [helper, "stat", target];
         statProc.running = true;
@@ -507,8 +584,18 @@ ShellRoot {
 
     function acceptOpen() {
         var uris = [];
-        for (var i = 0; i < selectedPaths.length; i++)
-            uris.push(uriFor(selectedPaths[i]));
+        for (var i = 0; i < selectedPaths.length; i++) {
+            var path = selectedPaths[i];
+            var entry = entryForPath(path);
+            // A folder is opened by Enter, never returned as a file;
+            // a path that is gone or belongs to a folder left behind
+            // is not returned either.
+            if (!entry || entry.dir)
+                continue;
+            if (parentOf(path) !== folder)
+                continue;
+            uris.push(uriFor(path));
+        }
         if (uris.length === 0) {
             message = "Please select a file.";
             return;
@@ -526,7 +613,7 @@ ShellRoot {
     property var iconsOut: []
     // The icon theme an icons answer belongs to: one that lands after
     // the theme has moved on is dropped.
-    property string iconsRunTheme: ""
+    property string iconsRunKey: ""
 
     function runProc(proc, out) {
         out.length = 0;
@@ -555,43 +642,107 @@ ShellRoot {
     }
 
     // Patterns are matched as the portal sends them: case is kept,
-    // and "[...]" is a character class ("[!...]" negates it).
+    // and "[...]" is a character class ("[!...]" negates it). The match
+    // is a small table walk, not a RegExp: a hostile pattern cannot
+    // throw ("[z-a]") or backtrack forever, and both sides are bounded.
     function globMatches(pattern, name) {
-        var regex = "^";
-        for (var i = 0; i < pattern.length; i++) {
-            var ch = pattern.charAt(i);
-            if (ch === "*")
-                regex += ".*";
-            else if (ch === "?")
-                regex += ".";
-            else if (ch === "[") {
-                var j = i + 1;
-                var cls = "";
-                if (pattern.charAt(j) === "!") {
-                    cls += "^";
-                    j++;
+        var pat = String(pattern || "");
+        var text = String(name || "");
+        if (pat.length > 1024 || text.length > 4096)
+            return false;
+        var toks = [];
+        var i = 0;
+        while (i < pat.length) {
+            var ch = pat.charAt(i);
+            if (ch === "*") {
+                if (toks.length === 0 || toks[toks.length - 1].t !== "*")
+                    toks.push({ "t": "*" });
+                i++;
+            } else if (ch === "?") {
+                toks.push({ "t": "?" });
+                i++;
+            } else if (ch === "[") {
+                var neg = false;
+                var k = i + 1;
+                if (pat.charAt(k) === "!") {
+                    neg = true;
+                    k++;
                 }
-                if (pattern.charAt(j) === "]") {
-                    cls += "\\]";
-                    j++;
+                var items = [];
+                if (pat.charAt(k) === "]") {
+                    items.push({ "lo": 93, "hi": 93 });
+                    k++;
                 }
-                while (j < pattern.length && pattern.charAt(j) !== "]") {
-                    var c = pattern.charAt(j);
-                    cls += (c === "\\" || c === "^") ? "\\" + c : c;
-                    j++;
+                var closed = false;
+                while (k < pat.length) {
+                    if (pat.charAt(k) === "]") {
+                        closed = true;
+                        k++;
+                        break;
+                    }
+                    var lo = pat.charCodeAt(k);
+                    if (pat.charAt(k + 1) === "-"
+                            && k + 2 < pat.length
+                            && pat.charAt(k + 2) !== "]") {
+                        items.push({ "lo": lo, "hi": pat.charCodeAt(k + 2) });
+                        k += 3;
+                    } else {
+                        items.push({ "lo": lo, "hi": lo });
+                        k++;
+                    }
                 }
-                if (j >= pattern.length) {
-                    regex += "\\[";
+                if (!closed) {
+                    toks.push({ "t": "lit", "c": "[" });
+                    i++;
                 } else {
-                    regex += "[" + cls + "]";
-                    i = j;
+                    toks.push({ "t": "class", "neg": neg, "items": items });
+                    i = k;
+                }
+            } else {
+                toks.push({ "t": "lit", "c": ch });
+                i++;
+            }
+        }
+        var n = text.length;
+        var prev = [];
+        var next = [];
+        for (var j = 0; j <= n; j++)
+            prev[j] = false;
+        prev[0] = true;
+        for (var t = 0; t < toks.length; t++) {
+            var tok = toks[t];
+            for (var m = 0; m <= n; m++)
+                next[m] = false;
+            if (tok.t === "*") {
+                next[0] = prev[0];
+                for (var s = 1; s <= n; s++)
+                    next[s] = prev[s] || next[s - 1];
+            } else {
+                for (var q = 1; q <= n; q++) {
+                    if (!prev[q - 1])
+                        continue;
+                    var code = text.charCodeAt(q - 1);
+                    if (tok.t === "?") {
+                        next[q] = true;
+                    } else if (tok.t === "lit") {
+                        next[q] = code === tok.c.charCodeAt(0);
+                    } else {
+                        var inClass = false;
+                        for (var r = 0; r < tok.items.length; r++) {
+                            var item = tok.items[r];
+                            if (item.lo <= item.hi && code >= item.lo && code <= item.hi) {
+                                inClass = true;
+                                break;
+                            }
+                        }
+                        next[q] = tok.neg ? !inClass : inClass;
+                    }
                 }
             }
-            else
-                regex += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+            prev = next;
+            next = [];
         }
-        regex += "$";
-        return new RegExp(regex).test(name);
+        return prev[n] === true;
     }
 
     function entryShown(entry) {
@@ -685,7 +836,7 @@ ShellRoot {
                 continue;
             var path = iconPaths[candidates[i]];
             if (path && path.length > 0)
-                return path.charAt(0) === "/" ? "file://" + path : path;
+                return path.charAt(0) === "/" ? uriFor(path) : path;
         }
         return "";
     }
@@ -696,7 +847,7 @@ ShellRoot {
             if (themed.length > 0)
                 return themed;
         }
-        return "file://" + repoPath + "/icons/ui/" + name + ".svg";
+        return uriFor(repoPath + "/icons/ui/" + name + ".svg");
     }
 
     function typeIcon(name) {
@@ -705,8 +856,16 @@ ShellRoot {
             if (themed.length > 0)
                 return themed;
         }
-        return "file://" + repoPath + "/icons/type/" + name + ".svg";
+        return uriFor(repoPath + "/icons/type/" + name + ".svg");
     }
+
+    // The scheme is part of the icon lookup: the icons of a theme are
+    // drawn for one colour scheme.
+    function iconsKey() {
+        return lookupTheme + ":" + (dark ? "dark" : "light");
+    }
+
+    onDarkChanged: if (iconsEnabled) loadIcons()
 
     // Ask the helper for the icons of the chosen desktop theme, for
     // every name this dialog uses. The batik marks stay the fallback
@@ -729,7 +888,7 @@ ShellRoot {
                     "--theme=" + lookupTheme];
         if (exactTheme)
             args.push("--exact");
-        iconsRunTheme = lookupTheme;
+        iconsRunKey = iconsKey();
         iconsOut = [];
         iconsProc.command = args.concat(names);
         iconsProc.running = true;
@@ -908,10 +1067,25 @@ ShellRoot {
             onRead: (data) => root.suggestOut.push(data)
         }
         onExited: (exitCode) => {
+            var current = root.pathSuggestSpec(pathInput.text);
             if (root.suggestRunGen !== root.suggestGen
                     || root.suggestRunDir !== root.pendingSuggestDir
-                    || root.suggestRunQuery !== root.pendingSuggestQuery) {
-                root.startPathSuggest();
+                    || root.suggestRunQuery !== root.pendingSuggestQuery
+                    || current.dir !== root.suggestRunDir
+                    || current.query !== root.suggestRunQuery
+                    || !pathInput.activeFocus
+                    || root.pathSuggestQuiet) {
+                // Ask again only while the box is still being typed in
+                // and its text still wants a suggestion.
+                if (pathInput.activeFocus && !root.pathSuggestQuiet
+                        && String(pathInput.text) !== String(root.folder)) {
+                    var spec = root.pathSuggestSpec(pathInput.text);
+                    root.pendingSuggestDir = spec.dir;
+                    root.pendingSuggestQuery = spec.query;
+                    root.startPathSuggest();
+                } else {
+                    root.clearPathSuggest();
+                }
                 return;
             }
             var res = root.parseOut(root.suggestOut);
@@ -942,6 +1116,7 @@ ShellRoot {
                 shown = shown.slice(0, 12);
             root.pathSuggestions = shown;
             root.pathSuggestIndex = 0;
+            root.pathSuggestPicked = false;
         }
     }
 
@@ -1044,8 +1219,12 @@ ShellRoot {
             onRead: (data) => root.iconsOut.push(data)
         }
         onExited: (exitCode) => {
-            if (root.iconsRunTheme !== root.lookupTheme)
+            // The theme or the colour scheme moved on while the lookup
+            // ran: ask again for the one that stands now.
+            if (root.iconsRunKey !== root.iconsKey()) {
+                Qt.callLater(function () { root.loadIcons(); });
                 return;
+            }
             var res = root.parseOut(root.iconsOut);
             root.iconPaths = res && res.ok && res.icons ? res.icons : {};
             root.iconRevision++;
@@ -1059,10 +1238,12 @@ ShellRoot {
             onRead: (data) => root.mkdirOut.push(data)
         }
         onExited: (exitCode) => {
-            // Moved on while the folder was being made: the answer
-            // belongs to the folder that was left.
-            if (root.mkdirGen !== root.navGeneration
-                    || root.mkdirFolder !== root.folder)
+            // Moved on, or the prompt was put away, while the folder
+            // was being made: the answer belongs to that old ask.
+            if (root.mkdirRunToken !== root.mkdirToken
+                    || root.mkdirGen !== root.navGeneration
+                    || root.mkdirFolder !== root.folder
+                    || !root.newFolderShown)
                 return;
             var res = root.parseOut(root.mkdirOut);
             if (res && res.ok) {
@@ -1084,9 +1265,10 @@ ShellRoot {
             onRead: (data) => root.statOut.push(data)
         }
         onExited: (exitCode) => {
-            // The user navigated away while the check ran: the
-            // answer belongs to the folder that was left.
-            if (root.pendingGen !== root.navGeneration
+            // The user navigated away or asked again while the check
+            // ran: the answer belongs to the earlier ask.
+            if (root.statRunToken !== root.statToken
+                    || root.pendingGen !== root.navGeneration
                     || root.pendingFolder !== root.folder)
                 return;
             var res = root.parseOut(root.statOut);
@@ -1114,6 +1296,9 @@ ShellRoot {
             onRead: (data) => root.pathOut.push(data)
         }
         onExited: (exitCode) => {
+            // An answer of a stopped or older stat is dropped.
+            if (root.pathRunToken !== root.pathToken)
+                return;
             // A newer typed path was held while this one ran: it
             // wins, and this answer is never acted on.
             if (root.heldTypedPath.length > 0) {
@@ -1210,8 +1395,8 @@ ShellRoot {
             // The white marks stay batik's own on the accent button;
             // the others follow the icon theme of the user.
             source: (buttonRoot.primary && buttonRoot.enabledButton)
-                ? "file://" + root.repoPath + "/icons/uiw/"
-                    + buttonRoot.icon + ".svg"
+                ? root.uriFor(root.repoPath + "/icons/uiw/"
+                    + buttonRoot.icon + ".svg")
                 : root.uiIcon(buttonRoot.icon)
             smooth: true
         }
@@ -1238,6 +1423,7 @@ ShellRoot {
             z: 20
 
             Text {
+                textFormat: Text.PlainText
                 id: tipText
                 anchors.centerIn: parent
                 text: buttonRoot.toolTip
@@ -1263,6 +1449,7 @@ ShellRoot {
             spacing: 4
 
             Text {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: parent.parent.label
                 color: parent.parent.active ? root.accent
@@ -1364,6 +1551,7 @@ ShellRoot {
                     spacing: 6
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "PLACES"
                         color: root.textDim
                         font.pixelSize: root.fontSmall
@@ -1393,6 +1581,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: 40
@@ -1415,6 +1604,7 @@ ShellRoot {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         topPadding: 18
                         bottomPadding: 6
                         text: "DEVICES"
@@ -1453,6 +1643,7 @@ ShellRoot {
                                 spacing: 0
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     width: parent.width
                                     text: modelData.label
                                     color: root.text
@@ -1461,6 +1652,7 @@ ShellRoot {
                                 }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     width: parent.width
                                     text: modelData.path
                                     color: root.textDim
@@ -1514,7 +1706,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         toolTip: "Up"
                         icon: "up"
-                        enabledButton: root.folder !== "/"
+                        enabledButton: root.folder !== "/" && !root.modalOpen
                         onClicked: root.goUp()
                     }
 
@@ -1525,6 +1717,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         toolTip: "New folder"
                         icon: "foldernew"
+                        enabledButton: !root.modalOpen
                         onClicked: root.startNewFolder()
                     }
 
@@ -1552,14 +1745,18 @@ ShellRoot {
                             font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
                             selectByMouse: true
+                            enabled: !root.modalOpen
                             onTextChanged: root.refreshPathSuggest()
                             onAccepted: {
-                                // A name that is only begun takes the
-                                // first suggested folder with Enter;
-                                // a whole path goes where it says.
-                                if (root.pathSuggestions.length > 0
-                                        && root.pendingSuggestQuery.length > 0)
+                                // A folder picked out with the arrows
+                                // is taken; otherwise the path goes
+                                // exactly where it says (a save name
+                                // like /tmp/report must not turn into
+                                // /tmp/reports just because that exists).
+                                if (root.pathSuggestPicked
+                                        && root.pathSuggestions.length > 0)
                                     root.acceptPathSuggestion();
+                                root.pathSuggestPicked = false;
                                 root.goToTypedPath();
                             }
                             onActiveFocusChanged: {
@@ -1576,11 +1773,13 @@ ShellRoot {
                                     root.pathSuggestIndex = Math.min(
                                         root.pathSuggestions.length - 1,
                                         root.pathSuggestIndex + 1);
+                                    root.pathSuggestPicked = true;
                                     event.accepted = true;
                                 } else if (event.key === Qt.Key_Up
                                         && root.pathSuggestions.length > 0) {
                                     root.pathSuggestIndex = Math.max(0,
                                         root.pathSuggestIndex - 1);
+                                    root.pathSuggestPicked = true;
                                     event.accepted = true;
                                 } else if (event.key === Qt.Key_Tab
                                         && root.pathSuggestions.length > 0) {
@@ -1644,6 +1843,7 @@ ShellRoot {
                                         }
 
                                         Text {
+                                            textFormat: Text.PlainText
                                             anchors.verticalCenter: parent.verticalCenter
                                             anchors.left: parent.left
                                             anchors.leftMargin: 34
@@ -1675,6 +1875,7 @@ ShellRoot {
 
                     Shortcut {
                         sequence: "Ctrl+L"
+                        enabled: !root.modalOpen
                         onActivated: {
                             pathInput.forceActiveFocus();
                             pathInput.selectAll();
@@ -1688,6 +1889,7 @@ ShellRoot {
                             : "List view"
                         icon: root.viewMode === "list" ? "grid"
                             : root.viewMode === "grid" ? "details" : "list"
+                        enabledButton: !root.modalOpen
                         onClicked: root.viewMode = root.viewMode === "list"
                             ? "grid" : root.viewMode === "grid"
                             ? "details" : "list"
@@ -1702,6 +1904,7 @@ ShellRoot {
                         toolTip: "Choose"
                         icon: "folderopen"
                         primary: true
+                        enabledButton: !root.modalOpen
                         onClicked: root.accept()
                     }
 
@@ -1710,6 +1913,7 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         toolTip: "Cancel"
                         icon: "close"
+                        enabledButton: !root.modalOpen
                         onClicked: root.finish(1, [])
                     }
                 }
@@ -1733,6 +1937,7 @@ ShellRoot {
                     spacing: 10
 
                     Text {
+                        textFormat: Text.PlainText
                         visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Name:"
@@ -1758,11 +1963,13 @@ ShellRoot {
                             color: root.text
                             font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
+                            enabled: !root.modalOpen
                             onAccepted: root.accept()
                         }
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         visible: root.mode === "save"
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Extension:"
@@ -1788,6 +1995,7 @@ ShellRoot {
                             color: root.text
                             font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
+                            enabled: !root.modalOpen
                             onAccepted: root.accept()
                         }
                     }
@@ -1800,6 +2008,7 @@ ShellRoot {
                         icon: root.mode === "open" || root.mode === "directory"
                             ? "folderopen" : "save"
                         primary: true
+                        enabledButton: !root.modalOpen
                         onClicked: root.accept()
                     }
 
@@ -1807,11 +2016,13 @@ ShellRoot {
                         anchors.verticalCenter: parent.verticalCenter
                         toolTip: "Cancel"
                         icon: "close"
+                        enabledButton: !root.modalOpen
                         onClicked: root.finish(1, [])
                     }
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     visible: root.message.length > 0
                     width: parent.width
                     height: root.message.length > 0 ? 24 : 0
@@ -1846,6 +2057,7 @@ ShellRoot {
                                + (root.message.length > 0 ? 1 : 0)
                                + (root.viewMode !== "grid" ? 1 : 0))
                     clip: true
+                    enabled: !root.modalOpen
                     cellWidth: root.viewMode === "grid" ? 120 : width
                     cellHeight: root.viewMode === "grid" ? 104 : root.rowHeightUi
                     model: root.entries
@@ -1855,6 +2067,7 @@ ShellRoot {
                     // their own typing: the keys only come here while
                     // the list holds the focus.
                     focus: true
+                    activeFocusOnTab: false
                     Keys.onPressed: (event) => {
                         if (event.key === Qt.Key_Slash) {
                             pathInput.forceActiveFocus();
@@ -1864,14 +2077,21 @@ ShellRoot {
                         }
                         if (event.key === Qt.Key_Return
                                 || event.key === Qt.Key_Enter) {
-                            if (root.selectedPaths.length > 0
-                                    && root.typeBuffer.length > 0) {
-                                var picked = root.selectedPaths[0];
+                            // Enter acts on what is marked, whether it
+                            // was typed to or clicked, and even after
+                            // the typing has rested.
+                            var picked = root.selectedPaths.length > 0
+                                ? root.selectedPaths[0] : "";
+                            if (picked.length === 0
+                                    && fileGrid.currentIndex >= 0
+                                    && fileGrid.currentIndex < root.entries.length)
+                                picked = root.entries[fileGrid.currentIndex].path;
+                            if (picked.length > 0) {
                                 var chosen = root.entryForPath(picked);
                                 if (chosen && chosen.dir) {
-                                    // Enter goes into the folder typing
-                                    // picked out (in the folder picker
-                                    // the folder is already chosen).
+                                    // Enter goes into a folder; in the
+                                    // folder picker the folder is
+                                    // already the choice.
                                     if (root.mode !== "directory")
                                         root.navigate(chosen.path);
                                 } else if (root.mode === "save") {
@@ -1948,6 +2168,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 410
                                 text: modelData.name
@@ -1957,6 +2178,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 90
                                 horizontalAlignment: Text.AlignRight
@@ -1966,6 +2188,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 110
                                 text: root.typeText(modelData)
@@ -1975,6 +2198,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 140
                                 text: root.dateText(modelData.mtime)
@@ -1999,6 +2223,7 @@ ShellRoot {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
@@ -2066,10 +2291,13 @@ ShellRoot {
         Shortcut {
             sequence: "Escape"
             enabled: root.newFolderShown
-            onActivated: {
-                root.newFolderShown = false;
-                root.newFolderError = "";
-            }
+            onActivated: root.cancelNewFolder()
+        }
+
+        Shortcut {
+            sequence: "Escape"
+            enabled: root.confirmShown
+            onActivated: root.cancelConfirm()
         }
 
         Rectangle {
@@ -2081,10 +2309,7 @@ ShellRoot {
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: {
-                    root.newFolderShown = false;
-                    root.newFolderError = "";
-                }
+                onClicked: root.cancelNewFolder()
             }
         }
 
@@ -2120,6 +2345,7 @@ ShellRoot {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 32
                         text: "New folder"
@@ -2130,6 +2356,7 @@ ShellRoot {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width
                     text: "in \"" + root.folder + "\""
                     color: root.textDim
@@ -2159,6 +2386,7 @@ ShellRoot {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width
                     height: root.newFolderError.length > 0 ? 18 : 0
                     text: root.newFolderError
@@ -2180,10 +2408,7 @@ ShellRoot {
                     ChooserButton {
                         toolTip: "Cancel"
                         icon: "close"
-                        onClicked: {
-                            root.newFolderShown = false;
-                            root.newFolderError = "";
-                        }
+                        onClicked: root.cancelNewFolder()
                     }
                 }
             }
@@ -2231,6 +2456,7 @@ ShellRoot {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 32
                         text: "Replace the existing file?"
@@ -2241,6 +2467,7 @@ ShellRoot {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width
                     text: "\"" + root.pendingFilename + "\" already exists in this folder. Saving will replace it, and the file that is there now will be gone."
                     color: root.text
@@ -2259,12 +2486,14 @@ ShellRoot {
                             root.confirmShown = false;
                             root.finish(0, [root.pendingUri]);
                         }
+                        // (The name cannot have changed under the
+                        // question: the fields are disabled meanwhile.)
                     }
 
                     ChooserButton {
                         toolTip: "Cancel"
                         icon: "close"
-                        onClicked: root.confirmShown = false
+                        onClicked: root.cancelConfirm()
                     }
                 }
             }

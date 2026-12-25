@@ -20,15 +20,17 @@
 //! is skipped and a fixed answer is given ("cancel", "save:/path/file" or
 //! "open:/path/file"). Nothing in a normal session sets this.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zvariant::{Str, Value};
 
@@ -82,16 +84,21 @@ fn as_path(value: Option<&Value>) -> Option<String> {
                     _ => None,
                 })
                 .collect();
-            if bytes.len() == a.inner().len() {
-                String::from_utf8_lossy(&bytes).into_owned()
-            } else {
+            if bytes.len() != a.inner().len() {
                 return None;
             }
+            String::from_utf8(bytes).ok()?
         }
         Some(Value::Value(inner)) => return as_path(Some(inner)),
         _ => return None,
     };
-    Some(text.trim_end_matches('\0').to_string())
+    // A path is bytes on the wire and ends with NUL padding. A NUL inside
+    // is not padding: it would silently cut the path short, so refuse it.
+    let trimmed = text.trim_end_matches('\0');
+    if trimmed.contains('\0') {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 // One path segment, percent-encoded for a file URI.
@@ -196,37 +203,64 @@ fn read_last_folder() -> Option<String> {
     let mut buf = [0u8; 4096];
     let n = file.read(&mut buf).ok()?;
     let saved = String::from_utf8_lossy(&buf[..n]);
-    let saved = saved.trim();
-    if !saved.is_empty() && Path::new(saved).is_dir() {
+    // Only the newline we wrote is taken off: a folder name may begin or
+    // end with spaces.
+    let saved = saved.trim_end_matches('\n');
+    if !saved.is_empty() && !saved.contains('\n') && Path::new(saved).is_dir() {
         Some(saved.to_string())
     } else {
         None
     }
 }
 
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 // Private atomic write beside the target: a planted link at the
-// target is replaced by the rename, never followed, and readers
-// never see a half-written file.
+// target is replaced by the rename, never followed; the temporary
+// file itself is made fresh with create_new and 0600, so a planted
+// name or link there fails the write instead of being followed.
 fn write_private_file(target: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = target.parent() {
-        let _ = fs::create_dir_all(parent);
+        fs::create_dir_all(parent)?;
+        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
     }
-    let tmp = target.with_extension(format!("tmp{}", std::process::id()));
-    let written = (|| -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new()
+    let mut last_err = None;
+    for _ in 0..16 {
+        let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = target.with_extension(format!("tmp{}-{}", std::process::id(), n));
+        let mut file = match fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            .open(&tmp)?;
+            .open(&tmp)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
         use std::io::Write as _;
-        file.write_all(text.as_bytes())?;
-        fs::rename(&tmp, target)
-    })();
-    if written.is_err() {
+        let written = (|| -> std::io::Result<()> {
+            file.write_all(text.as_bytes())?;
+            file.sync_all().ok();
+            fs::rename(&tmp, target)
+        })();
+        if written.is_ok() {
+            return Ok(());
+        }
         let _ = fs::remove_file(&tmp);
+        return written;
     }
-    written
+    Err(last_err.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary file")))
+}
+
+// A small file read with a cap, for settings and remembered state.
+fn read_capped(path: &Path, limit: usize) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    file.take(limit as u64).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 fn remember_folder(folder: Option<String>) {
@@ -309,8 +343,8 @@ fn ui_settings_from(text: &str) -> serde_json::Value {
 fn ui_settings() -> String {
     let path = settings_path();
     let bak = path.with_extension("json.bak");
-    let text = fs::read_to_string(&path)
-        .or_else(|_| fs::read_to_string(&bak))
+    let text = read_capped(&path, 1 << 20)
+        .or_else(|| read_capped(&bak, 1 << 20))
         .unwrap_or_default();
     let mut value = ui_settings_from(&text);
     // The view and the sort the last dialog was left with ride along in
@@ -367,6 +401,42 @@ fn auto_answer() -> Option<Answer<'static>> {
     None
 }
 
+// A path the caller sent for the dialog to start at: absolute, with no
+// NUL and no "."/".." pieces, so the dialog never has to guess.
+fn clean_abs_path(value: Option<String>) -> Option<String> {
+    let text = value?;
+    if !text.starts_with('/') || text.contains('\0') {
+        return None;
+    }
+    let path = Path::new(&text);
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::RootDir => {}
+            std::path::Component::Normal(piece) => parts.push(piece.to_string_lossy().into_owned()),
+            _ => return None,
+        }
+    }
+    Some(if parts.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", parts.join("/"))
+    })
+}
+
+static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+// A fresh token per dialog: the answer line must carry it, so words the
+// caller's paths echo into the log cannot be taken for an answer.
+fn dialog_token() -> String {
+    let n = TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    format!("{:x}-{:x}-{:x}", std::process::id(), n, nanos)
+}
+
 fn is_executable(path: &Path) -> bool {
     fs::metadata(path)
         .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -420,6 +490,21 @@ fn mime_globs(mime: &str) -> Vec<String> {
         ("video/mp4", &["*.mp4"]),
         ("video/webm", &["*.webm"]),
         ("video/x-matroska", &["*.mkv"]),
+        ("application/vnd.oasis.opendocument.text", &["*.odt"]),
+        ("application/vnd.oasis.opendocument.spreadsheet", &["*.ods"]),
+        ("application/vnd.oasis.opendocument.presentation", &["*.odp"]),
+        ("application/msword", &["*.doc"]),
+        ("application/vnd.ms-excel", &["*.xls"]),
+        ("application/vnd.ms-powerpoint", &["*.ppt"]),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", &["*.docx"]),
+        ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", &["*.xlsx"]),
+        ("application/vnd.openxmlformats-officedocument.presentationml.presentation", &["*.pptx"]),
+        ("application/rtf", &["*.rtf"]),
+        ("application/epub+zip", &["*.epub"]),
+        ("application/x-tar", &["*.tar"]),
+        ("application/gzip", &["*.gz", "*.tgz"]),
+        ("application/x-7z-compressed", &["*.7z"]),
+        ("application/vnd.rar", &["*.rar"]),
     ];
     if let Some((_, globs)) = known.iter().find(|(m, _)| *m == mime) {
         return globs.iter().map(|g| g.to_string()).collect();
@@ -428,11 +513,13 @@ fn mime_globs(mime: &str) -> Vec<String> {
     // "application/ogg"); a structured suffix ("svg+xml") names it too.
     let subtype = mime.rsplit('/').next().unwrap_or("");
     let ending = subtype.rsplit('+').next().unwrap_or(subtype);
-    if !ending.is_empty()
-        && ending.len() <= 12
-        && ending.bytes().all(|b| b.is_ascii_alphanumeric())
-    {
-        return vec![format!("*.{}", ending.to_lowercase())];
+    for candidate in [ending, ending.rsplit('.').next().unwrap_or(ending)] {
+        if !candidate.is_empty()
+            && candidate.len() <= 12
+            && candidate.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return vec![format!("*.{}", candidate.to_lowercase())];
+        }
     }
     Vec::new()
 }
@@ -450,9 +537,14 @@ fn filter_patterns(filter: &Value) -> Vec<String> {
         _ => return Vec::new(),
     };
     let mut out = Vec::new();
+    let mut push = |text: String| {
+        if out.len() < 64 && !text.is_empty() && text.len() <= 256 {
+            out.push(text);
+        }
+    };
     for pattern in patterns.inner() {
         match pattern {
-            Value::Str(s) => out.push(s.as_str().to_string()),
+            Value::Str(s) => push(s.as_str().to_string()),
             Value::Structure(p) => {
                 let kind = match p.fields().first() {
                     Some(Value::U32(n)) => *n,
@@ -463,9 +555,11 @@ fn filter_patterns(filter: &Value) -> Vec<String> {
                     _ => continue,
                 };
                 if kind == 0 {
-                    out.push(text);
+                    push(text);
                 } else {
-                    out.extend(mime_globs(&text));
+                    for glob in mime_globs(&text) {
+                        push(glob);
+                    }
                 }
             }
             _ => {}
@@ -529,9 +623,12 @@ fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>, tx: mpsc::Sender<Vec<u8
                 match pipe.read(&mut chunk) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        if bytes.len() < KEPT_OUTPUT {
-                            let room = KEPT_OUTPUT - bytes.len();
-                            bytes.extend_from_slice(&chunk[..n.min(room)]);
+                        // Keep the tail, not the head: the answer is
+                        // printed last, after any noise a dialog made.
+                        bytes.extend_from_slice(&chunk[..n]);
+                        if bytes.len() > KEPT_OUTPUT {
+                            let cut = bytes.len() - KEPT_OUTPUT;
+                            bytes.drain(..cut);
                         }
                     }
                 }
@@ -563,8 +660,8 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
 
     // NB only current_folder is a path. "directory" above is a
     // boolean option, not a place.
-    let current_file = as_path(options.get("current_file"));
-    let mut start = as_path(options.get("current_folder"));
+    let current_file = clean_abs_path(as_path(options.get("current_file")));
+    let mut start = clean_abs_path(as_path(options.get("current_folder")));
     if start
         .as_ref()
         .map(|s| !Path::new(s).is_dir())
@@ -613,10 +710,16 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
 
     let qml = portal_dir().join("ChooserWindow.qml");
     let helper = repo_dir().join("bin").join("batik-helper");
+    let token = dialog_token();
     let mut command = Command::new(&binary);
     command
         .arg("-p")
         .arg(&qml)
+        // Its own process group, so a timeout takes any children it
+        // started with it, and no inherited standard input.
+        .process_group(0)
+        .stdin(Stdio::null())
+        .env("BATIK_CHOOSER_TOKEN", &token)
         .env("BATIK_CHOOSER_MODE", env_safe(mode))
         .env("BATIK_CHOOSER_TITLE", env_safe(title))
         .env("BATIK_CHOOSER_DIR", env_safe(&start))
@@ -644,6 +747,15 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
             Ok(Some(_)) => break,
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    // Take the whole group: the dialog may have helper
+                    // processes of its own holding the pipes open.
+                    let pid = child.id();
+                    let _ = Command::new("kill")
+                        .arg("-KILL")
+                        .arg(format!("-{}", pid))
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
                     let _ = child.kill();
                     let _ = child.wait();
                     return (2, HashMap::new());
@@ -679,27 +791,40 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    let (response, uris) = parse_answer(&combined);
-    if response != 0 || uris.is_empty() {
+    let (response, uris) = parse_answer(&combined, &token);
+    if response != 0 {
         return (response, HashMap::new());
+    }
+    if uris.is_empty() {
+        // Success with no URIs breaks the caller's contract.
+        return (2, HashMap::new());
     }
 
     let uris = if mode == "savefiles" {
         // The dialog answered with the folder; the files to save are
         // the basenames the caller handed over.
         let mut names = Vec::new();
+        let mut seen = HashSet::new();
         if let Some(Value::Array(files)) = options.get("files") {
             for item in files.inner() {
-                if let Some(name) = as_path(Some(item)) {
-                    if let Some(base) = Path::new(&name).file_name() {
-                        names.push(base.to_string_lossy().into_owned());
-                    }
+                let name = match as_path(Some(item)) {
+                    Some(n) => n,
+                    None => return (2, HashMap::new()),
+                };
+                let base = match Path::new(&name).file_name() {
+                    Some(b) => b.to_string_lossy().into_owned(),
+                    None => return (2, HashMap::new()),
+                };
+                if base.is_empty() || !seen.insert(base.clone()) {
+                    // Two files of one name in one folder cannot both
+                    // be saved; say no rather than give the caller the
+                    // same path twice.
+                    return (2, HashMap::new());
                 }
+                names.push(base);
             }
         }
         if names.is_empty() {
-            // Nothing to save: answering success with no URIs breaks
-            // the caller's contract.
             return (2, HashMap::new());
         }
         let folder = uris[0].trim_end_matches('/');
@@ -726,28 +851,29 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
     (0, result)
 }
 
-fn parse_answer(stdout: &[u8]) -> (u32, Vec<String>) {
+fn parse_answer(stdout: &[u8], token: &str) -> (u32, Vec<String>) {
     let (mut response, mut uris) = (1u32, Vec::new());
+    let marker = format!("CHOOSERRESULT {} ", token);
     for line in String::from_utf8_lossy(stdout).lines() {
         // Quickshell does not print console.log() bare: the line
         // arrives coloured and prefixed ("DEBUG qml: CHOOSERRESULT
         // {...}"), so look for the marker inside the cleaned line.
-        // Matching only at the very start missed every answer and
-        // every save looked like a cancel.
+        // The marker carries the token handed to this dialog only, so
+        // no echoed caller path can pass for an answer.
         let clean = strip_ansi(line);
-        let at = match clean.find("CHOOSERRESULT ") {
+        let at = match clean.find(&marker) {
             Some(at) => at,
             None => continue,
         };
         let answer: serde_json::Value =
-            match serde_json::from_str(&clean[at + "CHOOSERRESULT ".len()..]) {
+            match serde_json::from_str(&clean[at + marker.len()..]) {
                 Ok(a) => a,
                 Err(_) => continue,
             };
-        response = answer
-            .get("response")
-            .and_then(|r| r.as_u64())
-            .unwrap_or(1) as u32;
+        response = match answer.get("response").and_then(|r| r.as_u64()) {
+            Some(n) if n <= 2 => n as u32,
+            _ => continue,
+        };
         uris = answer
             .get("uris")
             .and_then(|u| u.as_array())
@@ -833,7 +959,7 @@ impl FileChooser {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_last_viewsort, ui_settings_from};
+    use super::{clean_abs_path, parse_answer, parse_last_viewsort, ui_settings_from};
 
     #[test]
     fn ui_settings_reads_the_settings_block() {
@@ -874,6 +1000,29 @@ mod tests {
         assert_eq!(parse_last_viewsort("grid\nbogus\n0\n"), None);
         assert_eq!(parse_last_viewsort("grid\nsize\nyes\n"), None);
         assert_eq!(parse_last_viewsort(""), None);
+    }
+
+    #[test]
+    fn an_answer_needs_its_own_token_and_known_response() {
+        let line = "DEBUG qml: CHOOSERRESULT tok-1 {\"response\":0,\"uris\":[\"file:///no/such/x\"]}\n";
+        assert_eq!(
+            parse_answer(line.as_bytes(), "tok-1"),
+            (0, vec!["file:///no/such/x".to_string()])
+        );
+        assert_eq!(parse_answer(line.as_bytes(), "other"), (1, Vec::new()));
+        let bad = "CHOOSERRESULT tok-1 {\"response\":99,\"uris\":[\"file:///x\"]}\n";
+        assert_eq!(parse_answer(bad.as_bytes(), "tok-1"), (1, Vec::new()));
+    }
+
+    #[test]
+    fn caller_paths_must_be_absolute_and_normal() {
+        assert_eq!(
+            clean_abs_path(Some("/tmp/a".to_string())),
+            Some("/tmp/a".to_string())
+        );
+        assert_eq!(clean_abs_path(Some("tmp/a".to_string())), None);
+        assert_eq!(clean_abs_path(Some("/tmp/../etc".to_string())), None);
+        assert_eq!(clean_abs_path(Some("/".to_string())), Some("/".to_string()));
     }
 }
 
