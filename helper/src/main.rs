@@ -4065,11 +4065,57 @@ fn cmd_archive_extract(
             ));
         }
     }
-    if let Err(message) = extract_safely(&archive, kind, &dest, names, password) {
+    // A chosen folder stands for everything inside it: the tools copy a
+    // named folder entry itself, which holds no file, so the files below it
+    // are named as well.
+    let mut chosen: Vec<String> = Vec::new();
+    if !names.is_empty() {
+        for entry in &entries {
+            let path = entry.trim_end_matches('/');
+            for name in names {
+                let asked = name.trim_end_matches('/');
+                if !asked.is_empty()
+                    && (path == asked || path.starts_with(&format!("{}/", asked)))
+                {
+                    if !chosen.contains(entry) {
+                        chosen.push(entry.clone());
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    // A folder entry that has files below it is left out: tar and unzip
+    // copy the files below it anyway, and naming both the folder and the
+    // files makes tar look for the files a second time. A folder that holds
+    // nothing stays named, so that it is made as well.
+    if !chosen.is_empty() {
+        let all = chosen.clone();
+        chosen.retain(|entry| {
+            if !entry.ends_with('/') {
+                return true;
+            }
+            !all.iter().any(|other| {
+                other != entry && other.starts_with(entry.as_str())
+            })
+        });
+    }
+    let extract_names: &[String] = if chosen.is_empty() { names } else { &chosen };
+    if let Err(message) = extract_safely(&archive, kind, &dest, extract_names, password) {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
-    let files = if names.is_empty() { entries.len() } else { names.len() };
+    let files = if extract_names.is_empty() {
+        entries.len()
+    } else {
+        let mut count = 0;
+        for entry in &entries {
+            if !entry.ends_with('/') && extract_names.contains(entry) {
+                count += 1;
+            }
+        }
+        if count == 0 { extract_names.len() } else { count }
+    };
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"folder\":{},\"files\":{}}}",
         jstr(path),
@@ -8062,6 +8108,40 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.join("source").join("a.txt")).unwrap(),
             "hello"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_chosen_folder_brings_the_files_inside_it() {
+        let root = env::temp_dir().join(format!("batik-pick-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join("a.txt"), "hello").unwrap();
+        fs::write(source.join("sub").join("b.txt"), "world").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[source.to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        cmd_archive_extract(
+            &archive.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+        )
+        .unwrap();
+        let dest = root.join("out");
+        assert_eq!(
+            fs::read_to_string(dest.join("source").join("a.txt")).unwrap(),
+            "hello"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("source").join("sub").join("b.txt")).unwrap(),
+            "world"
         );
         let _ = fs::remove_dir_all(root);
     }
