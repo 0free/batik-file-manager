@@ -1,0 +1,23 @@
+pkgbase = batik
+	pkgdesc = Batik file manager with photo, video and archive viewers and an xdg-desktop-portal file chooser
+	pkgver = 1.0
+	pkgrel = 1
+	url = https://github.com/0free/batik-file-manager
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cargo
+	makedepends = rust
+	depends = fish
+	depends = quickshell
+	depends = hicolor-icon-theme
+	optdepends = ffmpeg: video thumbnails and video playback
+	optdepends = ffprobe: video and audio information
+	optdepends = p7zip: 7z archives
+	optdepends = unzip: extract zip archives
+	optdepends = zip: create zip archives
+	optdepends = tar: tar archives
+	optdepends = xdg-desktop-portal: let other applications use the Batik file dialog
+	source = batik-1.0.tar.gz::https://github.com/0free/batik-file-manager/archive/refs/tags/v1.0.tar.gz
+	sha256sums = 7e1cbaf3b1916818b9b89ecd93ac840b7e8dc5564dd49987c8788e416d55a3a8
+
+pkgname = batik
