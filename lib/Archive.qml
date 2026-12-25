@@ -40,35 +40,39 @@ QtObject {
     signal passwordRequired(string origin)
 
     function stashPasswordJob(job) {
+        // Every origin keeps its own slot, the archive viewer included:
+        // a question from one window must never be answered with the
+        // other window's waiting work.
         var origin = job.origin || "main";
-        if (origin === "archive") {
-            archive.pendingPasswordJob = job;
-        } else {
-            var jobs = {};
-            for (var key in archive.passwordJobs)
-                jobs[key] = archive.passwordJobs[key];
-            jobs[origin] = job;
-            archive.passwordJobs = jobs;
-            archive.pendingPasswordJob = job;
-        }
+        var jobs = {};
+        for (var key in archive.passwordJobs)
+            jobs[key] = archive.passwordJobs[key];
+        jobs[origin] = job;
+        archive.passwordJobs = jobs;
+        archive.pendingPasswordJob = job;
     }
 
     function takePasswordJob(origin) {
-        if (origin === "archive") {
+        if (origin === undefined || origin === null) {
             var job = archive.pendingPasswordJob;
-            archive.pendingPasswordJob = null;
-            return job;
+            if (!job)
+                return null;
+            return archive.takePasswordJob(job.origin || "main");
         }
-        var waiting = archive.passwordJobs[origin || "main"];
+        var key = origin;
+        var waiting = archive.passwordJobs[key];
         if (waiting) {
             var jobs = {};
-            for (var key in archive.passwordJobs) {
-                if (key !== (origin || "main"))
-                    jobs[key] = archive.passwordJobs[key];
+            for (var other in archive.passwordJobs) {
+                if (other !== key)
+                    jobs[other] = archive.passwordJobs[other];
             }
             archive.passwordJobs = jobs;
-            if (archive.pendingPasswordJob === waiting)
+            if (archive.pendingPasswordJob === waiting) {
                 archive.pendingPasswordJob = null;
+                for (var left in jobs)
+                    archive.pendingPasswordJob = jobs[left];
+            }
         }
         return waiting || null;
     }
@@ -213,8 +217,7 @@ QtObject {
     function passwordName(origin) {
         var job = origin === undefined || origin === null
             ? archive.pendingPasswordJob
-            : (origin === "archive" ? archive.pendingPasswordJob
-               : archive.passwordJobs[origin]);
+            : archive.passwordJobs[origin];
         if (!job)
             return "";
         return archive.baseName(job.path || "");

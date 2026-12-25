@@ -1692,8 +1692,7 @@ Item {
     // still until the question is answered or let go.
     function showPassword(origin) {
         passwordOrigin = origin || "main";
-        var job = passwordOrigin === "archive"
-            ? Archive.pendingPasswordJob : Archive.passwordJobs[passwordOrigin];
+        var job = Archive.passwordJobs[passwordOrigin];
         nameError = job && job.passwordFailed
             ? I18n.t("dialog.passwordWrong") : "";
         type = "password";
