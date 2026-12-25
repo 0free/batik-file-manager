@@ -80,6 +80,21 @@ ShellRoot {
     // What was typed over the files, looking for a name that starts
     // with it. Cleared when the typing rests.
     property string typeBuffer: ""
+    // --- folder name completion for the path box -----------------------
+    // While a path is typed, the folders of the folder the typed part
+    // names stand under the box. The listing of that folder is asked
+    // of the helper; an answer that comes after the typing moved on is
+    // dropped.
+    property var pathSuggestions: []
+    property int pathSuggestIndex: 0
+    property string suggestRunDir: ""
+    property string suggestRunQuery: ""
+    property int suggestRunGen: -1
+    property int suggestGen: 0
+    property string pendingSuggestDir: ""
+    property string pendingSuggestQuery: ""
+    property bool pathSuggestQuiet: false
+    property var suggestOut: []
     // While saving: asking before a file that is already there is
     // replaced by the save.
     property bool confirmShown: false
@@ -205,6 +220,11 @@ ShellRoot {
         newFolderShown = false;
         pendingTypedPath = "";
         heldTypedPath = "";
+        clearPathSuggest();
+        suggestTimer.stop();
+        suggestGen += 1;
+        typeBuffer = "";
+        typeTimer.stop();
         navGeneration += 1;
         folder = path;
         pathInput.text = folder;
@@ -262,6 +282,91 @@ ShellRoot {
 
     function baseOf(p) {
         return p.substring(p.lastIndexOf("/") + 1);
+    }
+
+    // --- completing a folder name in the path box ----------------------
+    // The folder the typed part before the last slash names, with "~"
+    // and the folder in hand for a relative path.
+    function resolveDirPart(dirPart) {
+        var p = String(dirPart || "");
+        if (p === "~")
+            p = home;
+        else if (p.indexOf("~/") === 0)
+            p = home + p.substring(1);
+        if (p.length === 0)
+            p = folder;
+        else if (p.charAt(0) !== "/")
+            p = (folder === "/" ? "" : folder) + "/" + p;
+        var parts = [];
+        var segs = p.split("/");
+        for (var i = 0; i < segs.length; i++) {
+            if (segs[i] === "" || segs[i] === ".")
+                continue;
+            if (segs[i] === "..")
+                parts.pop();
+            else
+                parts.push(segs[i]);
+        }
+        return "/" + parts.join("/");
+    }
+
+    // The folder to look in and the part of the name still being typed.
+    function pathSuggestSpec(raw) {
+        var text = String(raw || "");
+        var cut = text.lastIndexOf("/");
+        var dirPart = cut >= 0 ? (cut === 0 ? "/" : text.substring(0, cut)) : "";
+        var query = cut >= 0 ? text.substring(cut + 1) : text;
+        if (cut < 0 && text.charAt(0) === "~") {
+            dirPart = "~";
+            query = text.substring(1);
+        }
+        return { "dir": resolveDirPart(dirPart), "query": query };
+    }
+
+    function clearPathSuggest() {
+        pathSuggestions = [];
+        pathSuggestIndex = 0;
+    }
+
+    function refreshPathSuggest() {
+        if (pathSuggestQuiet || !pathInput.activeFocus
+                || String(pathInput.text) === String(folder)) {
+            suggestGen += 1;
+            clearPathSuggest();
+            return;
+        }
+        var spec = pathSuggestSpec(pathInput.text);
+        pendingSuggestDir = spec.dir;
+        pendingSuggestQuery = spec.query;
+        suggestGen += 1;
+        suggestTimer.restart();
+    }
+
+    function startPathSuggest() {
+        if (pathSuggestQuiet || suggestProc.running)
+            return;
+        suggestRunDir = pendingSuggestDir;
+        suggestRunQuery = pendingSuggestQuery;
+        suggestRunGen = suggestGen;
+        suggestOut = [];
+        suggestProc.command = [helper, "list", suggestRunDir];
+        suggestProc.running = true;
+    }
+
+    // A click or Tab on a suggestion puts the folder into the box. The
+    // trailing slash leaves the box ready for a name below it.
+    function acceptPathSuggestion(index) {
+        if (pathSuggestions.length === 0)
+            return "";
+        var at = index === undefined ? pathSuggestIndex : index;
+        if (at < 0 || at >= pathSuggestions.length)
+            at = 0;
+        var picked = pathSuggestions[at];
+        pathSuggestQuiet = true;
+        pathInput.text = picked.path + "/";
+        pathSuggestQuiet = false;
+        clearPathSuggest();
+        return picked.path;
     }
 
     function goToTypedPath() {
@@ -735,27 +840,45 @@ ShellRoot {
         return Qt.formatDateTime(new Date(stamp * 1000), "yyyy-MM-dd hh:mm");
     }
 
-    // Typing over the files: go to the entry whose name starts with
-    // what was typed. A folder is entered (or picked, when a folder
-    // is asked for), a file is picked out.
+    function entryForPath(path) {
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].path === path)
+                return entries[i];
+        }
+        return null;
+    }
+
+    // Typing over the files picks out the entry whose name starts with
+    // what was typed (or, failing that, holds it). The entry is only
+    // marked, so more letters can follow; Enter goes into a folder or
+    // takes a file, whichever stand marked. A folder picked out by
+    // typing opens on Enter instead of on the first letter, so a name
+    // that begins like a folder can still be typed whole.
     function typeAheadGo() {
         var needle = typeBuffer.toLowerCase();
         if (needle.length === 0)
             return;
-        for (var i = 0; i < entries.length; i++) {
-            var entry = entries[i];
-            if (String(entry.name || "").toLowerCase().indexOf(needle) !== 0)
-                continue;
-            if (entry.dir) {
-                if (mode === "directory")
-                    selectedPaths = [entry.path];
-                else
-                    navigate(entry.path);
-            } else if (mode !== "directory" && mode !== "savefiles") {
-                selectedPaths = [entry.path];
+        var found = -1;
+        for (var pass = 0; pass < 2 && found < 0; pass++) {
+            for (var i = 0; i < entries.length; i++) {
+                var entry = entries[i];
+                if ((mode === "directory" || mode === "savefiles") && !entry.dir)
+                    continue;
+                var name = String(entry.name || "").toLowerCase();
+                var hit = pass === 0 ? name.indexOf(needle) === 0
+                    : name.indexOf(needle) >= 0;
+                if (hit) {
+                    found = i;
+                    break;
+                }
             }
-            return;
         }
+        if (found < 0)
+            return;
+        var matched = entries[found];
+        selectedPaths = [matched.path];
+        fileGrid.currentIndex = found;
+        fileGrid.positionViewAtIndex(found, GridView.Contain);
     }
 
     function sizeText(size) {
@@ -767,6 +890,59 @@ ShellRoot {
             value /= 1024;
         }
         return value + " B";
+    }
+
+    Timer {
+        id: suggestTimer
+        interval: 120
+        repeat: false
+        onTriggered: root.startPathSuggest()
+    }
+
+    // The folders that complete the typed path. A listing that lands
+    // after more letters were typed asks again for the newer text.
+    Process {
+        id: suggestProc
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => root.suggestOut.push(data)
+        }
+        onExited: (exitCode) => {
+            if (root.suggestRunGen !== root.suggestGen
+                    || root.suggestRunDir !== root.pendingSuggestDir
+                    || root.suggestRunQuery !== root.pendingSuggestQuery) {
+                root.startPathSuggest();
+                return;
+            }
+            var res = root.parseOut(root.suggestOut);
+            var all = res && res.entries ? res.entries : [];
+            var needle = root.pendingSuggestQuery.toLowerCase();
+            var shown = [];
+            for (var i = 0; i < all.length; i++) {
+                var entry = all[i];
+                if (!entry || !entry.dir)
+                    continue;
+                if (entry.hidden && !root.showHiddenUi
+                        && needle.charAt(0) !== ".")
+                    continue;
+                var name = String(entry.name || "");
+                if (needle.length > 0
+                        && name.toLowerCase().indexOf(needle) !== 0)
+                    continue;
+                var base = root.suggestRunDir === "/" ? ""
+                    : root.suggestRunDir;
+                shown.push({ "name": name, "path": base + "/" + name });
+            }
+            shown.sort(function (a, b) {
+                var x = a.name.toLowerCase();
+                var y = b.name.toLowerCase();
+                return x < y ? -1 : x > y ? 1 : 0;
+            });
+            if (shown.length > 12)
+                shown = shown.slice(0, 12);
+            root.pathSuggestions = shown;
+            root.pathSuggestIndex = 0;
+        }
     }
 
     Process {
@@ -1356,6 +1532,7 @@ ShellRoot {
                     // folder or file path and press Enter to go
                     // there (Ctrl+L jumps into this box).
                     Rectangle {
+                        id: pathBox
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - (root.mode === "save" ? 138
                             : root.mode === "directory" ? 184 : 92)
@@ -1375,10 +1552,123 @@ ShellRoot {
                             font.pixelSize: root.fontBase
                             verticalAlignment: TextInput.AlignVCenter
                             selectByMouse: true
-                            onAccepted: root.goToTypedPath()
+                            onTextChanged: root.refreshPathSuggest()
+                            onAccepted: {
+                                // A name that is only begun takes the
+                                // first suggested folder with Enter;
+                                // a whole path goes where it says.
+                                if (root.pathSuggestions.length > 0
+                                        && root.pendingSuggestQuery.length > 0)
+                                    root.acceptPathSuggestion();
+                                root.goToTypedPath();
+                            }
                             onActiveFocusChanged: {
-                                if (!activeFocus)
+                                if (!activeFocus) {
+                                    root.clearPathSuggest();
+                                    suggestTimer.stop();
+                                    root.suggestGen += 1;
                                     text = root.folder;
+                                }
+                            }
+                            Keys.onPressed: (event) => {
+                                if (event.key === Qt.Key_Down
+                                        && root.pathSuggestions.length > 0) {
+                                    root.pathSuggestIndex = Math.min(
+                                        root.pathSuggestions.length - 1,
+                                        root.pathSuggestIndex + 1);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Up
+                                        && root.pathSuggestions.length > 0) {
+                                    root.pathSuggestIndex = Math.max(0,
+                                        root.pathSuggestIndex - 1);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Tab
+                                        && root.pathSuggestions.length > 0) {
+                                    root.acceptPathSuggestion();
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Escape) {
+                                    root.clearPathSuggest();
+                                    suggestTimer.stop();
+                                    root.suggestGen += 1;
+                                    pathInput.text = root.folder;
+                                    fileGrid.forceActiveFocus();
+                                    event.accepted = true;
+                                }
+                            }
+                        }
+
+                        // The folders that complete the typed path, as
+                        // a list under the box.
+                        Rectangle {
+                            visible: root.pathSuggestions.length > 0
+                                && pathInput.activeFocus
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.bottom
+                            anchors.topMargin: 4
+                            height: visible ? suggestColumn.implicitHeight + 8 : 0
+                            radius: root.uiRadius
+                            color: root.surface
+                            border.width: 1
+                            border.color: root.border
+                            z: 60
+                            clip: true
+
+                            Column {
+                                id: suggestColumn
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 4
+                                spacing: 0
+
+                                Repeater {
+                                    model: root.pathSuggestions
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        width: parent.width
+                                        height: 32
+                                        radius: root.uiRadiusSmall
+                                        color: index === root.pathSuggestIndex
+                                            ? root.surfaceHover : "transparent"
+
+                                        Image {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            width: 18
+                                            height: 18
+                                            source: root.typeIcon("folder")
+                                            smooth: true
+                                        }
+
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 34
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 10
+                                            text: modelData.name
+                                            color: root.text
+                                            font.pixelSize: root.fontBase
+                                            elide: Text.ElideRight
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onEntered: root.pathSuggestIndex = index
+                                            onClicked: {
+                                                var picked = root.acceptPathSuggestion(index);
+                                                if (picked.length > 0)
+                                                    root.navigate(picked);
+                                                fileGrid.forceActiveFocus();
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1577,13 +1867,39 @@ ShellRoot {
                             if (root.selectedPaths.length > 0
                                     && root.typeBuffer.length > 0) {
                                 var picked = root.selectedPaths[0];
-                                if (root.mode === "save")
+                                var chosen = root.entryForPath(picked);
+                                if (chosen && chosen.dir) {
+                                    // Enter goes into the folder typing
+                                    // picked out (in the folder picker
+                                    // the folder is already chosen).
+                                    if (root.mode !== "directory")
+                                        root.navigate(chosen.path);
+                                } else if (root.mode === "save") {
                                     root.fillNameBoxes(root.baseOf(picked));
-                                else if (root.mode === "open"
-                                         && !root.multiple)
+                                } else if (root.mode === "open"
+                                         && !root.multiple) {
                                     root.finish(0, [root.uriFor(picked)]);
+                                }
+                                root.typeBuffer = "";
+                                typeTimer.stop();
                                 event.accepted = true;
                             }
+                            return;
+                        }
+                        if (event.key === Qt.Key_Backspace
+                                && root.typeBuffer.length > 0) {
+                            root.typeBuffer = root.typeBuffer.slice(0, -1);
+                            if (root.typeBuffer.length > 0)
+                                root.typeAheadGo();
+                            typeTimer.restart();
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Escape
+                                && root.typeBuffer.length > 0) {
+                            root.typeBuffer = "";
+                            typeTimer.stop();
+                            event.accepted = true;
                             return;
                         }
                         if (event.text && event.text.length === 1
@@ -1704,6 +2020,8 @@ ShellRoot {
                                 // The list takes the keys: typing now
                                 // goes to the matching entry.
                                 fileGrid.forceActiveFocus();
+                                root.typeBuffer = "";
+                                typeTimer.stop();
                                 if (modelData.dir) {
                                     // In the folder picker a click
                                     // picks the folder itself; in the
