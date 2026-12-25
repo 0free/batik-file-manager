@@ -29,6 +29,65 @@ Rectangle {
         return Archive.sortAscending ? text + " \u25b2" : text + " \u25bc";
     }
 
+    // --- the folders in the archive -------------------------------------
+    // A folder stands in the list like a file, with its whole inner way
+    // as its name. To read the folders at a glance the rows are indented
+    // by their depth, a folder is written bold with the number of the
+    // things in it, and a file shows its own name with the folder it
+    // stands in written dimmer before it. The full name stays the name
+    // of the entry: choosing and unpacking use it unchanged.
+
+    // The name of an entry without the slash a folder carries at the end.
+    function cleanName(name, isDir) {
+        var n = String(name || "");
+        if (isDir && n.endsWith("/"))
+            n = n.substring(0, n.length - 1);
+        return n;
+    }
+
+    // The parts of a way in the archive, without empty parts and a
+    // leading ".".
+    function nameParts(name, isDir) {
+        return cleanName(name, isDir).split("/").filter(function (part) {
+            return part.length > 0 && part !== ".";
+        });
+    }
+
+    // The folder an entry stands in, without a slash at the end; empty
+    // when the entry stands at the top.
+    function parentPath(name, isDir) {
+        var parts = nameParts(name, isDir);
+        parts.pop();
+        return parts.join("/");
+    }
+
+    // The entry's own name, the last part of its way.
+    function shortName(name, isDir) {
+        var parts = nameParts(name, isDir);
+        return parts.length > 0 ? parts[parts.length - 1] : cleanName(name, isDir);
+    }
+
+    // How deep an entry stands: the top of the archive is zero.
+    function depthOf(name, isDir) {
+        return Math.max(0, nameParts(name, isDir).length - 1);
+    }
+
+    // The number of things in every folder: counted once for the whole
+    // archive, so that a row only has to look its folder up.
+    readonly property var folderCounts: {
+        var counts = {};
+        var all = Archive.entries || [];
+        for (var i = 0; i < all.length; i++) {
+            var parts = nameParts(all[i].name, all[i].dir);
+            var prefix = "";
+            for (var j = 0; j + 1 < parts.length; j++) {
+                prefix = prefix.length > 0 ? prefix + "/" + parts[j] : parts[j];
+                counts[prefix] = (counts[prefix] || 0) + 1;
+            }
+        }
+        return counts;
+    }
+
     // The place in the list where a range of files begins.
     property int anchorIndex: -1
     // How many rows fit in the view, for the keys that turn a page.
@@ -301,6 +360,11 @@ Rectangle {
             required property var modelData
             required property int index
 
+            readonly property string cleanName: window.cleanName(row.modelData.name, row.modelData.dir)
+            readonly property string parentPath: window.parentPath(row.modelData.name, row.modelData.dir)
+            readonly property string shownName: window.shortName(row.modelData.name, row.modelData.dir)
+            readonly property int depth: window.depthOf(row.modelData.name, row.modelData.dir)
+
             width: view.width
             height: window.rowHeight
 
@@ -343,28 +407,57 @@ Rectangle {
                 spacing: Theme.spacing
                 LayoutMirroring.enabled: I18n.rtl
 
+                // Deeper entries stand further in, so the folders of
+                // the archive can be read as a tree.
+                Item {
+                    Layout.preferredWidth: row.depth * Math.round(Theme.fontSize * 1.25)
+                    Layout.fillHeight: true
+                }
+
                 Icon {
                     Layout.preferredWidth: Config.archiveIconSize
                     Layout.preferredHeight: Config.archiveIconSize
                     source: Archive.iconFor(row.modelData)
                 }
 
-                // The whole way of the file in the archive is told, so that
-                // two files of the same name in different folders can be
-                // told apart.
-                Text {
+                // The name itself stands in full, the folder it lies in
+                // stands dimmer before it, so two files of the same name
+                // in different folders can still be told apart and the
+                // eye rests on the name.
+                RowLayout {
                     Layout.fillWidth: true
-                    text: row.modelData.name
-                    color: Archive.isSelected(row.modelData.name)
-                        ? Theme.selectionText : Theme.text
-                    font.pixelSize: Theme.fontSize
-                    elide: Text.ElideMiddle
-                    horizontalAlignment: I18n.alignment
+                    spacing: 0
+
+                    Text {
+                        visible: row.parentPath.length > 0
+                        Layout.maximumWidth: Math.round(row.width * 0.45)
+                        text: row.parentPath + "/"
+                        color: Archive.isSelected(row.modelData.name)
+                            ? Theme.selectionText : Theme.textFaint
+                        font.pixelSize: Theme.fontSize
+                        elide: Text.ElideLeft
+                        horizontalAlignment: I18n.alignment
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: row.shownName
+                        color: Archive.isSelected(row.modelData.name)
+                            ? Theme.selectionText : Theme.text
+                        font.pixelSize: Theme.fontSize
+                        font.bold: row.modelData.dir
+                        elide: Text.ElideMiddle
+                        horizontalAlignment: I18n.alignment
+                    }
                 }
 
                 Text {
                     Layout.preferredWidth: window.sizeWidth
-                    text: row.modelData.dir ? "" : Format.size(row.modelData.size)
+                    // A folder tells how many entries lie under it, as
+                    // the window counts the archive as a whole.
+                    text: row.modelData.dir
+                        ? I18n.t("archive.items", window.folderCounts[row.cleanName] || 0)
+                        : Format.size(row.modelData.size)
                     color: Archive.isSelected(row.modelData.name)
                         ? Theme.selectionText : Theme.textDim
                     font.pixelSize: Theme.fontSize
