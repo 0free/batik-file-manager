@@ -59,23 +59,16 @@ ShellRoot {
     property string message: ""
     property bool done: false
     // "list", "grid" or "details": the shape of the file area. The
-    // compact view of the main window has no place here and opens as
-    // the list.
-    property string viewMode: {
-        var v = String(uiSettings.defaultViewMode || "list");
-        return (v === "grid" || v === "details") ? v : "list";
-    }
+    // dialog always opens in the details view, whatever the main
+    // window's default view is.
+    property string viewMode: "details"
     // The column the files are sorted by ("name", "size", "type" or
-    // "mtime"), and whether that order runs backwards. Folders stay
-    // first (when the settings want them first); the direction turns
-    // the column itself.
-    property string sortKey: {
-        var k = String(uiSettings.defaultSortKey || "name");
-        if (k === "modified" || k === "date" || k === "created")
-            k = "mtime";
-        return ["name", "size", "type", "mtime"].indexOf(k) !== -1 ? k : "name";
-    }
-    property bool sortDesc: String(uiSettings.defaultSortOrder || "asc") === "desc"
+    // "mtime"), and whether that order runs backwards. The dialog
+    // always opens sorted by modified time, newest first. Folders
+    // stay first (when the settings want them first); the direction
+    // turns the column itself.
+    property string sortKey: "mtime"
+    property bool sortDesc: true
     readonly property bool showHiddenUi: uiSettings.showHidden === true
     readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
     // The height of a list row, from the settings (default 32).
