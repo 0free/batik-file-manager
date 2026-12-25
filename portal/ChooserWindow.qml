@@ -1357,7 +1357,8 @@ ShellRoot {
                     // there (Ctrl+L jumps into this box).
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - (root.mode === "save" ? 138 : 92)
+                        width: parent.width - (root.mode === "save" ? 138
+                            : root.mode === "directory" ? 184 : 92)
                         height: 36
                         radius: root.uiRadius
                         color: root.surface
@@ -1401,6 +1402,26 @@ ShellRoot {
                             ? "grid" : root.viewMode === "grid"
                             ? "details" : "list"
                     }
+
+                    // Folder picker only: Choose and Cancel stand
+                    // here, beside the view choice, instead of in
+                    // the (hidden) name row below.
+                    ChooserButton {
+                        visible: root.mode === "directory"
+                        anchors.verticalCenter: parent.verticalCenter
+                        toolTip: "Choose"
+                        icon: "folderopen"
+                        primary: true
+                        onClicked: root.accept()
+                    }
+
+                    ChooserButton {
+                        visible: root.mode === "directory"
+                        anchors.verticalCenter: parent.verticalCenter
+                        toolTip: "Cancel"
+                        icon: "close"
+                        onClicked: root.finish(1, [])
+                    }
                 }
 
                 Rectangle {
@@ -1410,10 +1431,13 @@ ShellRoot {
                 }
 
                 // The name of the file to save, in its own two boxes,
-                // with Save (or Open/Choose) and Cancel beside them.
+                // with Save (or Open) and Cancel beside them.
                 // Outside the save dialog the boxes are hidden and only
-                // the buttons stand in this row.
+                // the buttons stand in this row. In the folder picker
+                // the buttons stand up in the header instead, so the
+                // whole row is away there.
                 Row {
+                    visible: root.mode !== "directory"
                     width: parent.width
                     height: 40
                     spacing: 10
@@ -1524,10 +1548,12 @@ ShellRoot {
                 GridView {
                     id: fileGrid
                     width: parent.width
-                    height: parent.height - 40 - 1 - 40 - 1
+                    height: parent.height - 40 - 1
+                        - (root.mode === "directory" ? 0 : 40) - 1
                         - (root.message.length > 0 ? 24 : 0)
                         - (root.viewMode !== "grid" ? 28 : 0)
-                        - 12 * (4 + (root.message.length > 0 ? 1 : 0)
+                        - 12 * ((root.mode === "directory" ? 3 : 4)
+                               + (root.message.length > 0 ? 1 : 0)
                                + (root.viewMode !== "grid" ? 1 : 0))
                     clip: true
                     cellWidth: root.viewMode === "grid" ? 120 : width
