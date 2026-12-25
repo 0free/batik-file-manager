@@ -59,16 +59,19 @@ ShellRoot {
     property string message: ""
     property bool done: false
     // "list", "grid" or "details": the shape of the file area. The
-    // dialog always opens in the details view, whatever the main
-    // window's default view is.
-    property string viewMode: "details"
+    // dialog opens in the view it was last closed in (handed over by
+    // the backend in the UI settings), else in the details view.
+    property string viewMode: ["list", "grid", "details"].indexOf(String(uiSettings.lastView || "")) >= 0
+        ? String(uiSettings.lastView) : "details"
     // The column the files are sorted by ("name", "size", "type" or
     // "mtime"), and whether that order runs backwards. The dialog
-    // always opens sorted by modified time, newest first. Folders
-    // stay first (when the settings want them first); the direction
-    // turns the column itself.
-    property string sortKey: "mtime"
-    property bool sortDesc: true
+    // opens with the sort it was last closed in, else by modified
+    // time, newest first. Folders stay first (when the settings want
+    // them first); the direction turns the column itself.
+    property string sortKey: ["name", "size", "type", "mtime"].indexOf(String(uiSettings.lastSortKey || "")) >= 0
+        ? String(uiSettings.lastSortKey) : "mtime"
+    property bool sortDesc: typeof uiSettings.lastSortDesc === "boolean"
+        ? uiSettings.lastSortDesc : true
     readonly property bool showHiddenUi: uiSettings.showHidden === true
     readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
     // The height of a list row, from the settings (default 32).
@@ -175,9 +178,13 @@ ShellRoot {
             return;
         root.done = true;
         // The folder last browsed to goes with the answer, so the
-        // backend can remember it for the next dialog.
+        // backend can remember it for the next dialog — with the view
+        // and the sort, as they stand now. Every way out (accept,
+        // cancel, closing the window) comes through here.
         console.log("CHOOSERRESULT " + JSON.stringify(
             { "response": response, "uris": uris,
+              "view": root.viewMode, "sortKey": root.sortKey,
+              "sortDesc": root.sortDesc,
               "folder": (root.mode === "directory" && root.selectedPaths.length > 0)
                   ? root.selectedPaths[0] : root.folder }));
         Qt.quit();

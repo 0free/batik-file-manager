@@ -122,9 +122,8 @@ fn as_index(value: Option<&Value>) -> usize {
     }
 }
 
-// Where the folder last used in a dialog is remembered.
-fn last_folder_file() -> PathBuf {
-    let state = env::var_os("XDG_STATE_HOME")
+fn state_dir() -> PathBuf {
+    env::var_os("XDG_STATE_HOME")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -133,8 +132,61 @@ fn last_folder_file() -> PathBuf {
                 .unwrap_or_else(|| PathBuf::from("/"))
                 .join(".local")
                 .join("state")
-        });
-    state.join("batik").join("portal-last-folder")
+        })
+        .join("batik")
+}
+
+// Where the folder last used in a dialog is remembered.
+fn last_folder_file() -> PathBuf {
+    state_dir().join("portal-last-folder")
+}
+
+// Where the view and the sort last used in a dialog are remembered:
+// three short lines, view, sort column, direction ("1" backwards).
+fn last_viewsort_file() -> PathBuf {
+    state_dir().join("portal-last-viewsort")
+}
+
+fn valid_view(view: &str) -> bool {
+    matches!(view, "list" | "grid" | "details")
+}
+
+fn valid_sort_key(key: &str) -> bool {
+    matches!(key, "name" | "size" | "type" | "mtime")
+}
+
+fn parse_last_viewsort(text: &str) -> Option<(String, String, bool)> {
+    let mut lines = text.lines();
+    let view = lines.next()?.trim().to_string();
+    let key = lines.next()?.trim().to_string();
+    let desc = lines.next()?.trim().to_string();
+    if !valid_view(&view) || !valid_sort_key(&key) {
+        return None;
+    }
+    match desc.as_str() {
+        "1" => Some((view, key, true)),
+        "0" => Some((view, key, false)),
+        _ => None,
+    }
+}
+
+fn read_last_viewsort() -> Option<(String, String, bool)> {
+    // Capped read, as with the remembered folder above.
+    let mut file = fs::File::open(last_viewsort_file()).ok()?;
+    let mut buf = [0u8; 4096];
+    let n = file.read(&mut buf).ok()?;
+    parse_last_viewsort(&String::from_utf8_lossy(&buf[..n]))
+}
+
+fn remember_viewsort(view: Option<String>, key: Option<String>, desc: Option<bool>) {
+    let (view, key, desc) = match (view, key, desc) {
+        (Some(v), Some(k), Some(d)) if valid_view(&v) && valid_sort_key(&k) => (v, k, d),
+        _ => return,
+    };
+    let _ = write_private_file(
+        &last_viewsort_file(),
+        &format!("{}\n{}\n{}\n", view, key, if desc { 1 } else { 0 }),
+    );
 }
 
 fn read_last_folder() -> Option<String> {
@@ -152,18 +204,13 @@ fn read_last_folder() -> Option<String> {
     }
 }
 
-fn remember_folder(folder: Option<String>) {
-    let folder = match folder {
-        Some(f) if Path::new(&f).is_dir() => f,
-        _ => return,
-    };
-    let target = last_folder_file();
+// Private atomic write beside the target: a planted link at the
+// target is replaced by the rename, never followed, and readers
+// never see a half-written file.
+fn write_private_file(target: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = target.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    // Private atomic write beside the target: a planted link at the
-    // target is replaced by the rename, never followed, and readers
-    // never see a half-written folder.
     let tmp = target.with_extension(format!("tmp{}", std::process::id()));
     let written = (|| -> std::io::Result<()> {
         let mut file = fs::OpenOptions::new()
@@ -173,13 +220,21 @@ fn remember_folder(folder: Option<String>) {
             .mode(0o600)
             .open(&tmp)?;
         use std::io::Write as _;
-        file.write_all(folder.as_bytes())?;
-        file.write_all(b"\n")?;
-        fs::rename(&tmp, &target)
+        file.write_all(text.as_bytes())?;
+        fs::rename(&tmp, target)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
+    written
+}
+
+fn remember_folder(folder: Option<String>) {
+    let folder = match folder {
+        Some(f) if Path::new(&f).is_dir() => f,
+        _ => return,
+    };
+    let _ = write_private_file(&last_folder_file(), &format!("{}\n", folder));
 }
 
 /// A value handed to the dialog in its environment. Nothing past the
@@ -257,7 +312,18 @@ fn ui_settings() -> String {
     let text = fs::read_to_string(&path)
         .or_else(|_| fs::read_to_string(&bak))
         .unwrap_or_default();
-    ui_settings_from(&text).to_string()
+    let mut value = ui_settings_from(&text);
+    // The view and the sort the last dialog was left with ride along in
+    // the same object; the dialog falls back to details, newest first
+    // when there are none.
+    if let Some((view, key, desc)) = read_last_viewsort() {
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("lastView".to_string(), serde_json::Value::String(view));
+            obj.insert("lastSortKey".to_string(), serde_json::Value::String(key));
+            obj.insert("lastSortDesc".to_string(), serde_json::Value::Bool(desc));
+        }
+    }
+    value.to_string()
 }
 
 fn uri_for(path: &str) -> String {
@@ -696,6 +762,17 @@ fn parse_answer(stdout: &[u8]) -> (u32, Vec<String>) {
             .and_then(|f| f.as_str())
             .map(|s| s.to_string());
         remember_folder(folder);
+        remember_viewsort(
+            answer
+                .get("view")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            answer
+                .get("sortKey")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            answer.get("sortDesc").and_then(|v| v.as_bool()),
+        );
     }
     (response, uris)
 }
@@ -756,7 +833,7 @@ impl FileChooser {
 
 #[cfg(test)]
 mod tests {
-    use super::ui_settings_from;
+    use super::{parse_last_viewsort, ui_settings_from};
 
     #[test]
     fn ui_settings_reads_the_settings_block() {
@@ -781,6 +858,22 @@ mod tests {
         let junk = ui_settings_from("not json at all");
         assert_eq!(junk["theme"], "dark");
         assert_eq!(junk["accentName"], "blue");
+    }
+
+    #[test]
+    fn last_viewsort_round_trips_and_rejects_junk() {
+        assert_eq!(
+            parse_last_viewsort("grid\nsize\n0\n"),
+            Some(("grid".to_string(), "size".to_string(), false))
+        );
+        assert_eq!(
+            parse_last_viewsort("details\nmtime\n1\n"),
+            Some(("details".to_string(), "mtime".to_string(), true))
+        );
+        assert_eq!(parse_last_viewsort("bogus\nsize\n0\n"), None);
+        assert_eq!(parse_last_viewsort("grid\nbogus\n0\n"), None);
+        assert_eq!(parse_last_viewsort("grid\nsize\nyes\n"), None);
+        assert_eq!(parse_last_viewsort(""), None);
     }
 }
 
