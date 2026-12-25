@@ -1409,7 +1409,20 @@ fn read_text_file(file: &Path) -> Result<String, String> {
             TEXT_LIMIT / (1024 * 1024)
         ));
     }
-    fs::read_to_string(file).map_err(|e| format!("could not read {}: {}", file.display(), e))
+    // Read at most the limit even if the file grows between the stat and
+    // the read.
+    let mut content = String::new();
+    fs::File::open(file)
+        .and_then(|f| f.take(TEXT_LIMIT + 1).read_to_string(&mut content))
+        .map_err(|e| format!("could not read {}: {}", file.display(), e))?;
+    if content.len() as u64 > TEXT_LIMIT {
+        return Err(format!(
+            "{} is too big for the editor ({} MB at most)",
+            file.display(),
+            TEXT_LIMIT / (1024 * 1024)
+        ));
+    }
+    Ok(content)
 }
 
 /// Read a text file and tell what is in it.
@@ -1714,9 +1727,9 @@ pub fn cmd_text_format(path: &str, lang_name: &str) -> Result<String, String> {
         // sibling_temp already made the file privately; write in it.
         let mut handle = fs::OpenOptions::new()
             .write(true)
-            .create(true)
             .truncate(true)
             .mode(0o600)
+            .custom_flags(crate::O_NOFOLLOW_FLAG)
             .open(&temporary)
             .map_err(|e| format!("could not write {}: {}", path, e))?;
         handle

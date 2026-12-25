@@ -33,6 +33,13 @@ mod ffmpeg;
 mod image;
 mod archive;
 
+// Opening the private temporary file we just made without following a link
+// that may have been put in its place afterwards. (Linux O_NOFOLLOW.)
+#[cfg(target_os = "linux")]
+pub(crate) const O_NOFOLLOW_FLAG: i32 = 0x20000;
+#[cfg(not(target_os = "linux"))]
+pub(crate) const O_NOFOLLOW_FLAG: i32 = 0;
+
 // ---------------------------------------------------------------- json utils
 
 pub(crate) fn json_escape(s: &str) -> String {
@@ -1921,6 +1928,43 @@ pub(crate) fn sibling_temp(target: &Path, label: &str) -> Result<PathBuf, String
     ))
 }
 
+/// A fresh private folder beside `target`, made atomically with mkdir.
+fn sibling_temp_dir(target: &Path, label: &str) -> Result<PathBuf, String> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", target.display()))?
+        .to_string_lossy();
+    for _ in 0..100 {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".{}.batik-{}-{}-{}",
+            name,
+            label,
+            std::process::id(),
+            sequence
+        ));
+        match fs::create_dir(&candidate) {
+            Ok(()) => {
+                let _ = fs::set_permissions(&candidate, fs::Permissions::from_mode(0o700));
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "could not create a temporary folder beside {}: {}",
+                    target.display(),
+                    e
+                ))
+            }
+        }
+    }
+    Err(format!(
+        "could not create a temporary folder beside {}",
+        target.display()
+    ))
+}
+
 /// A place beside the archive that keeps the ending of the archive. The
 /// tools of the archives know the format from that ending, and the finished
 /// archive is moved over the place the user chose.
@@ -3269,9 +3313,9 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     // for writing (truncating nothing, the file is empty).
     let file = fs::OpenOptions::new()
         .write(true)
-        .create(true)
         .truncate(true)
         .mode(0o600)
+        .custom_flags(O_NOFOLLOW_FLAG)
         .open(&part)
         .map_err(|e| format!("{}: {}", part.display(), e))?;
     let output = Command::new(tool)
@@ -3675,11 +3719,10 @@ fn extract_safely(
         ));
     }
     let seed = dest_dir.join(".batik-extract");
-    // The temporary file reserves the name; the folder takes its place.
-    // In the moment's gap the name is a file nobody else can use.
-    let staging = sibling_temp(&seed, "dir")?;
-    fs::remove_file(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
-    fs::create_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
+    // The temporary folder is made directly with create_dir: mkdir is
+    // atomic, so no other file or link can take the name between making
+    // it and using it.
+    let staging = sibling_temp_dir(&seed, "dir")?;
     let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700));
     let result = (|| -> Result<(), String> {
         extract_entries(archive, kind, &staging, names, password)?;
@@ -4394,9 +4437,9 @@ fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
         // The file is already made by sibling_temp, privately; write in it.
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
             .truncate(true)
             .mode(0o600)
+            .custom_flags(O_NOFOLLOW_FLAG)
             .open(&tmp)
             .map_err(|e| format!("{}: {}", tmp.display(), e))?;
         file.write_all(text.as_bytes())
@@ -5342,7 +5385,11 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
         // first page, the file is moved to the output path afterwards.
         let parent = output.parent().unwrap_or(Path::new("."));
         let stem = output.file_stem().unwrap_or_default().to_string_lossy();
-        let prefix = parent.join(format!("{}_thumb", stem));
+        // A fresh private prefix: two thumbnails of files with the same
+        // name must not write over each other.
+        let prefix = sibling_temp(&parent.join(format!("{}_thumb", stem)), "pdf")?;
+        let _ = fs::remove_file(&prefix);
+        let generated = PathBuf::from(format!("{}.png", prefix.to_string_lossy()));
         let result = Command::new("pdftoppm")
             .arg("-f").arg("1")
             .arg("-l").arg("1")
@@ -5352,18 +5399,20 @@ fn cmd_thumbnail(args: &[String]) -> Result<String, String> {
             .arg(&prefix)
             .output()
             .map_err(|e| format!("pdftoppm error: {}", e))?;
-        let generated = PathBuf::from(format!("{}.png", prefix.to_string_lossy()));
         if !result.status.success() || !generated.exists() {
             // The page could not be read, the picture is not there.
             let _ = fs::remove_file(&generated);
+            let _ = fs::remove_file(&prefix);
             return Err(format!(
                 "no picture could be read from {}: {}",
                 file.display(),
                 last_line(&String::from_utf8_lossy(&result.stderr))
             ));
         }
-        fs::rename(&generated, output)
-            .map_err(|e| format!("failed to move thumbnail: {}", e))?;
+        let moved = fs::rename(&generated, output)
+            .map_err(|e| format!("failed to move thumbnail: {}", e));
+        let _ = fs::remove_file(&prefix);
+        moved?;
     } else {
         return Err(format!("thumbnail not supported for .{}", ext));
     }
@@ -5776,37 +5825,42 @@ fn cmd_clipboard_files_read() -> Result<String, String> {
     );
     let mut had_tool = false;
     for tool in &tools {
-        let output = Command::new(tool[0]).args(&tool[1..]).output();
-        if let Ok(out) = output {
-            had_tool = true;
-            // The tool says with its exit that the clipboard holds nothing
-            // of the kind that is asked for.
-            if !out.status.success() {
+        let mut command = Command::new(tool[0]);
+        command.args(&tool[1..]);
+        let run = match output_capped(&mut command, None, 1024 * 1024) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        had_tool = true;
+        let out = &run.output;
+        // The tool says with its exit that the clipboard holds nothing
+        // of the kind that is asked for. A hostile clipboard owner that
+        // never ends its list is cut off at the cap and skipped.
+        if !out.status.success() || run.overflow {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut paths: Vec<String> = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
                 continue;
             }
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut paths: Vec<String> = Vec::new();
-            for line in text.lines() {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                if let Some(path) = uri_path(line) {
-                    // A file that is no longer there cannot be pasted. It is
-                    // left out here instead of failing the whole paste when
-                    // the place is checked.
-                    if entry_exists(&path) {
-                        paths.push(path.to_string_lossy().to_string());
-                    }
+            if let Some(path) = uri_path(line) {
+                // A file that is no longer there cannot be pasted. It is
+                // left out here instead of failing the whole paste when
+                // the place is checked.
+                if entry_exists(&path) {
+                    paths.push(path.to_string_lossy().to_string());
                 }
             }
-            let listed = paths
-                .iter()
-                .map(|p| jstr(p))
-                .collect::<Vec<String>>()
-                .join(",");
-            return Ok(format!("{{\"ok\":true,\"paths\":[{}]}}", listed));
         }
+        let listed = paths
+            .iter()
+            .map(|p| jstr(p))
+            .collect::<Vec<String>>()
+            .join(",");
+        return Ok(format!("{{\"ok\":true,\"paths\":[{}]}}", listed));
     }
     if had_tool {
         // A tool of the clipboard is there, the clipboard simply holds no
@@ -6024,7 +6078,15 @@ fn cmd_lang_save(path: &str, values: &[(String, String)]) -> Result<String, Stri
         match translation_key(line) {
             Some(key) if wanted.contains_key(key.as_str()) => {
                 seen.insert(key.clone());
-                let colon = line.find(':').unwrap_or(0);
+                // The colon after the closing quote of the key; a colon
+                // inside the key itself must not be taken for it.
+                let trimmed = line.trim_start();
+                let leading = line.len() - trimmed.len();
+                let after = leading + 1 + key.len() + 1;
+                let colon = line[after.min(line.len())..]
+                    .find(':')
+                    .map(|at| (after.min(line.len()) + at).min(line.len().saturating_sub(1)))
+                    .unwrap_or(0);
                 let comma = if line.trim_end().ends_with(',') {
                     ","
                 } else {
@@ -6125,7 +6187,27 @@ fn pid_is_alive(pid: u32) -> bool {
 /// the lock file is not believed on its own: the process at that pid
 /// must really be a queue runner, or a reused pid would keep the queue
 /// from ever starting again.
+fn runner_lock_held(root: &Path) -> bool {
+    let path = root.join("runner.lock");
+    let file = match fs::OpenOptions::new().read(true).write(true).open(&path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    // LOCK_EX | LOCK_NB, then LOCK_UN when this probe got it.
+    if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 {
+        unsafe { flock(file.as_raw_fd(), 8) };
+        false
+    } else {
+        std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+    }
+}
+
 fn runner_pid(root: &Path) -> Option<u32> {
+    // A pid alive in the file of a runner that has already let the lock
+    // go (it is just leaving) is not a runner any more.
+    if !runner_lock_held(root) {
+        return None;
+    }
     let text = fs::read_to_string(root.join("runner.lock")).ok()?;
     let pid = text.trim().parse::<u32>().ok()?;
     if !pid_is_alive(pid) {
@@ -6393,11 +6475,7 @@ impl JobStatus {
 /// The state is written beside it and moved over the old one, so that a
 /// reader never sees half a line.
 fn write_job_status(root: &Path, status: &JobStatus) {
-    let path = root.join("status.json");
-    let temp = root.join(format!("status.json.tmp.{}", std::process::id()));
-    if fs::write(&temp, status.render()).is_ok() {
-        let _ = fs::rename(&temp, &path);
-    }
+    let _ = write_private_file(&root.join("status.json"), &status.render());
 }
 
 fn waiting_jobs(root: &Path) -> Vec<WaitingJob> {
@@ -6472,16 +6550,26 @@ fn cmd_queue_add(kind: &str, destination: &str, paths: &[String]) -> Result<Stri
     let temp = queue.join(format!(".new-{}", id));
     let place = queue.join(&id);
     fs::create_dir_all(&temp).map_err(|e| format!("{}: {}", temp.display(), e))?;
-    fs::write(temp.join("kind"), format!("{}\n", kind))
-        .map_err(|e| format!("{}: {}", temp.display(), e))?;
-    fs::write(temp.join("destination"), destination.as_bytes())
-        .map_err(|e| format!("{}: {}", temp.display(), e))?;
+    let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(0o700));
+    let write_job_file = |name: &str, bytes: &[u8]| -> Result<(), String> {
+        let path = temp.join(name);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("{}: {}", path.display(), e))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("{}: {}", path.display(), e))
+    };
+    write_job_file("kind", format!("{}\n", kind).as_bytes())?;
+    write_job_file("destination", destination.as_bytes())?;
     let mut list = Vec::new();
     for path in paths {
         list.extend_from_slice(path.as_bytes());
         list.push(0);
     }
-    fs::write(temp.join("paths"), &list).map_err(|e| format!("{}: {}", temp.display(), e))?;
+    write_job_file("paths", &list)?;
     fs::rename(&temp, &place).map_err(|e| format!("{}: {}", place.display(), e))?;
     ensure_runner(&root)?;
     let count = queued_jobs(&root).len();
@@ -6572,7 +6660,9 @@ fn cmd_queue_cancel() -> Result<String, String> {
             }
         }
     }
-    let _ = fs::remove_file(root.join("runner.lock"));
+    // The lock file itself stays: it is never unlinked, so a runner that
+    // starts right after this cannot end up locking a second file beside
+    // a still-live holder of the old one.
     let status = JobStatus::idle(0);
     write_job_status(&root, &status);
     Ok("{\"ok\":true}".into())

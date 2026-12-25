@@ -318,22 +318,32 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
-    let tmp = path.with_extension("tmp");
-    // A link left at the temporary place must not lead the writing
-    // astray: it is taken away and the file is newly made.
-    let _ = fs::remove_file(&tmp);
-    {
+    // A fresh private temporary beside it, made with create_new and opened
+    // without following links; moved over only once it is whole.
+    let tmp = crate::sibling_temp(path, "ini")?;
+    let result = (|| -> Result<(), String> {
         use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
         let mut handle = fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .truncate(true)
+            .mode(0o600)
+            .custom_flags(crate::O_NOFOLLOW_FLAG)
             .open(&tmp)
             .map_err(|e| format!("{}: {}", tmp.display(), e))?;
         handle
             .write_all(text.as_bytes())
             .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        handle
+            .sync_all()
+            .map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        drop(handle);
+        fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
+    result
 }
 
 /// Set a key in a section of an ini file, the other lines are kept.
