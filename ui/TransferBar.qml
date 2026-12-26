@@ -30,7 +30,7 @@ Item {
     implicitHeight: bubbleSize
     z: 10
 
-    readonly property int bubbleSize: 48
+    readonly property int bubbleSize: 64
     // The two rings speak of two scopes: the outer one is the whole work,
     // the inner one is the item in hand.
     readonly property real ratio: opFraction
