@@ -1799,6 +1799,15 @@ FloatingWindow {
             if (origin === "main")
                 dialogs.showPassword(origin);
         }
+        function onOverwriteRequired(origin) {
+            if (origin === "main") {
+                var job = Archive.overwriteJobs[origin];
+                if (job)
+                    dialogs.showOverwrite("extract", [job.path],
+                        job.dest || Fs.parentDirOf(job.path),
+                        job.conflicts || [], origin);
+            }
+        }
     }
 
     Connections {

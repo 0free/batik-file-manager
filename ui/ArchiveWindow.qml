@@ -674,6 +674,15 @@ Rectangle {
             if (origin === "archive")
                 archiveDialogs.showPassword(origin);
         }
+        function onOverwriteRequired(origin) {
+            if (origin === "archive") {
+                var job = Archive.overwriteJobs[origin];
+                if (job)
+                    archiveDialogs.showOverwrite("extract", [job.path],
+                        job.dest || Fs.parentDirOf(job.path),
+                        job.conflicts || [], origin);
+            }
+        }
     }
 
     // The password question of the archive window is asked in the window

@@ -25,6 +25,9 @@ Item {
     // needs the administrator's rights.
     property string sudoLabel: ""
     property string overwriteOperation: ""
+    // The window whose work the question belongs to, for the unpacking
+    // of an archive: its waiting work is kept apart for it.
+    property string overwriteOrigin: ""
     property var overwritePaths: []
     property string overwriteDestination: ""
     property var overwriteConflicts: []
@@ -1203,9 +1206,13 @@ Item {
             }
             break;
         case "overwrite":
-            Fs.applyTransferChoice(overwriteOperation, overwritePaths,
-                overwriteDestination, overwriteConflicts,
-                chosenOverwriteTargets());
+            if (overwriteOperation === "extract")
+                Archive.applyExtractChoice(overwriteOrigin || undefined,
+                    chosenOverwriteTargets());
+            else
+                Fs.applyTransferChoice(overwriteOperation, overwritePaths,
+                    overwriteDestination, overwriteConflicts,
+                    chosenOverwriteTargets());
             break;
         case "openwith":
             if (openWithApp)
@@ -1263,6 +1270,8 @@ Item {
     function close() {
         if (type === "password")
             Archive.cancelPassword(passwordOrigin || undefined);
+        if (type === "overwrite" && overwriteOperation === "extract")
+            Archive.cancelOverwrite(overwriteOrigin || undefined);
         if (type === "sudo")
             Helper.cancelSudo();
         if (type === "defaults" && defaultsDontShow)
@@ -1293,8 +1302,11 @@ Item {
 
     // Take only the files whose names are free, leave the others alone.
     function skipOverwrite() {
-        Fs.applyTransferChoice(overwriteOperation, overwritePaths,
-            overwriteDestination, overwriteConflicts, []);
+        if (overwriteOperation === "extract")
+            Archive.applyExtractChoice(overwriteOrigin || undefined, []);
+        else
+            Fs.applyTransferChoice(overwriteOperation, overwritePaths,
+                overwriteDestination, overwriteConflicts, []);
         close();
     }
 
@@ -1479,8 +1491,9 @@ Item {
         type = "delete";
     }
 
-    function showOverwrite(operation, paths, destination, conflicts) {
+    function showOverwrite(operation, paths, destination, conflicts, origin) {
         overwriteOperation = operation;
+        overwriteOrigin = origin || "";
         overwritePaths = paths;
         overwriteDestination = destination;
         overwriteConflicts = conflicts;

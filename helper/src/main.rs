@@ -7,7 +7,7 @@
 // Uses only the Rust standard library. Media metadata is read from file
 // headers; no external decoding library is linked in.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -2889,6 +2889,37 @@ fn password_from_stdin() -> Option<String> {
     }
 }
 
+/// The password and the files to replace, for an unpacking. The first
+/// line of the pipe is the password, as before; every line after it holds
+/// one path the user said may be replaced, parted by a NUL byte (a path
+/// may itself hold a newline). With no lines after the password nothing
+/// is replaced, which is how the pipe was always read.
+fn password_and_replace_from_stdin() -> (Option<String>, Vec<String>) {
+    if std::io::stdin().is_terminal() {
+        return (None, Vec::new());
+    }
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        return (None, Vec::new());
+    }
+    let (first, rest) = match text.find('\n') {
+        Some(at) => (&text[..at], &text[at + 1..]),
+        None => (&text[..], ""),
+    };
+    let password = first.trim_end_matches('\r');
+    let password = if password.is_empty() {
+        None
+    } else {
+        Some(password.to_string())
+    };
+    let replace = rest
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(|path| path.to_string())
+        .collect();
+    (password, replace)
+}
+
 /// Pack the given files into an archive, without a password.
 #[cfg(test)]
 fn cmd_compress(paths: &[String], format: &str, dest: &str) -> Result<String, String> {
@@ -3287,8 +3318,23 @@ fn entry_leaves_place(entry: &str) -> bool {
     entry.trim_start_matches("./").starts_with('/')
 }
 
+/// Is the place a folder of its own, not a link that leads to one? A
+/// link is replaced (or kept) as a link, never merged through.
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
 /// Unpack a file that is only compressed, and not an archive of many files.
-fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, String> {
+/// `replace` holds the places the user said may be replaced; a file that
+/// is there and is not in it is never written over.
+fn extract_one_file(
+    archive: &Path,
+    kind: &str,
+    dest: &Path,
+    replace: &HashSet<PathBuf>,
+) -> Result<String, String> {
     let tool = match kind {
         "gz" => "gzip",
         "bz2" => "bzip2",
@@ -3304,9 +3350,9 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
     }
     let target = dest.join(&name);
     // An unpacked file does not take the place of a file that is already
-    // there. The user chose the place, the file that is in it is not ours
-    // to replace without a word.
-    if entry_exists(&target) {
+    // there, unless the user said this file may be replaced.
+    let replacing = replace.contains(&target);
+    if entry_exists(&target) && !replacing {
         return Err(format!("{} already exists", target.display()));
     }
     emit_extract_progress(0, 0, 0, 1, &name);
@@ -3344,7 +3390,11 @@ fn extract_one_file(archive: &Path, kind: &str, dest: &Path) -> Result<String, S
         return Err(format!("{} failed: {}", tool, message));
     }
     // The file is put in its place only when it is whole, so that a file
-    // that is already there is never left half written.
+    // that is already there is never left half written. A folder that is
+    // to be replaced by the file goes first, when the user said so.
+    if replacing && is_real_dir(&target) {
+        fs::remove_dir_all(&target).map_err(|e| format!("{}: {}", target.display(), e))?;
+    }
     fs::rename(&part, &target).map_err(|e| {
         let _ = fs::remove_file(&part);
         format!("{}: {}", target.display(), e)
@@ -3713,14 +3763,49 @@ fn unsafe_archive_link(
     Ok(None)
 }
 
+/// Put the unpacked files of one folder in their place. A folder that is
+/// already there is merged into, file by file; a file (or a folder where a
+/// file stands, or the other way round) that is already there is replaced
+/// only when its place is in `replace`, and is left alone otherwise.
+fn merge_staged(staged: &Path, dest: &Path, replace: &HashSet<PathBuf>) -> Result<(), String> {
+    let read = fs::read_dir(staged).map_err(|e| format!("{}: {}", staged.display(), e))?;
+    for entry in read {
+        let entry = entry.map_err(|e| format!("{}: {}", staged.display(), e))?;
+        let from = entry.path();
+        let target = dest.join(entry.file_name());
+        if !entry_exists(&target) {
+            fs::rename(&from, &target)
+                .map_err(|e| format!("{}: {}", target.display(), e))?;
+        } else if is_real_dir(&from) && is_real_dir(&target) {
+            // Both are folders of their own: the contents are merged,
+            // and each file inside is judged on its own place.
+            merge_staged(&from, &target, replace)?;
+        } else if replace.contains(&target) {
+            if is_real_dir(&target) {
+                fs::remove_dir_all(&target)
+                    .map_err(|e| format!("{}: {}", target.display(), e))?;
+            } else {
+                fs::remove_file(&target)
+                    .map_err(|e| format!("{}: {}", target.display(), e))?;
+            }
+            fs::rename(&from, &target)
+                .map_err(|e| format!("{}: {}", target.display(), e))?;
+        }
+        // Otherwise the place is kept as it is, and the unpacked copy is
+        // taken away with the staging folder.
+    }
+    Ok(())
+}
+
 /// Unpack into a private folder beside the destination and put the files in
-/// their place only when none of them would replace a file that is there.
+/// their place, replacing only the places the user said may be replaced.
 fn extract_safely(
     archive: &Path,
     kind: &str,
     dest_dir: &Path,
     names: &[String],
     password: Option<&str>,
+    replace: &HashSet<PathBuf>,
 ) -> Result<(), String> {
     // A link that stays inside the destination is unpacked with the rest;
     // one that points out of it is refused by name, so that a later file
@@ -3739,36 +3824,7 @@ fn extract_safely(
     let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700));
     let result = (|| -> Result<(), String> {
         extract_entries(archive, kind, &staging, names, password)?;
-        let mut entries: Vec<PathBuf> = Vec::new();
-        let read = fs::read_dir(&staging).map_err(|e| format!("{}: {}", staging.display(), e))?;
-        for entry in read {
-            let entry = entry.map_err(|e| format!("{}: {}", staging.display(), e))?;
-            entries.push(entry.path());
-        }
-        // Nothing is moved when one of the names is already in the place.
-        for entry in &entries {
-            let name = entry.file_name().unwrap_or_default();
-            let target = dest_dir.join(name);
-            if entry_exists(&target) {
-                return Err(format!("{} already exists", target.display()));
-            }
-        }
-        let mut moved: Vec<PathBuf> = Vec::new();
-        for entry in &entries {
-            let name = entry.file_name().unwrap_or_default();
-            let target = dest_dir.join(name);
-            if let Err(error) = fs::rename(entry, &target) {
-                // A failure in the middle puts back what was moved, so that
-                // no half of the archive is left in the place.
-                for done in moved.iter().rev() {
-                    let done_name = done.file_name().unwrap_or_default();
-                    let _ = fs::rename(dest_dir.join(done_name), done);
-                }
-                return Err(format!("{}: {}", target.display(), error));
-            }
-            moved.push(entry.clone());
-        }
-        Ok(())
+        merge_staged(&staging, dest_dir, replace)
     })();
     let _ = fs::remove_dir_all(&staging);
     result
@@ -3938,11 +3994,28 @@ fn archive_first_volume(path: &Path) -> PathBuf {
     }
 }
 
+/// The places an unpacking may replace, as paths in the destination: a
+/// relative place is read from the folder that is unpacked into.
+fn replace_set(dest_dir: &Path, replace: &[String]) -> HashSet<PathBuf> {
+    replace
+        .iter()
+        .map(|place| {
+            let place = PathBuf::from(place);
+            if place.is_absolute() {
+                place
+            } else {
+                dest_dir.join(place)
+            }
+        })
+        .collect()
+}
+
 /// Unpack an archive into a folder.
 fn cmd_extract_to_inner(
     path: &str,
     dest: &str,
     password: Option<&str>,
+    replace: &[String],
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
     let archive = archive_first_volume(&archive);
@@ -3952,10 +4025,11 @@ fn cmd_extract_to_inner(
     let kind = archive_kind(&archive);
     let dest_dir = PathBuf::from(dest);
     fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {}", dest_dir.display(), e))?;
+    let replace = replace_set(&dest_dir, replace);
 
     // A file that is only compressed and not an archive of many files.
     if matches!(kind, "gz" | "bz2" | "xz") {
-        return extract_one_file(&archive, kind, &dest_dir);
+        return extract_one_file(&archive, kind, &dest_dir, &replace);
     }
 
     // The names of the files are read before anything is written, a file
@@ -3970,7 +4044,7 @@ fn cmd_extract_to_inner(
         }
     }
 
-    extract_safely(&archive, kind, &dest_dir, &[], password)?;
+    extract_safely(&archive, kind, &dest_dir, &[], password, &replace)?;
 
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
@@ -3983,13 +4057,14 @@ fn cmd_extract_to_inner(
 /// Unpack an archive in the folder that holds it, without a password.
 #[cfg(test)]
 fn cmd_extract_here(path: &str) -> Result<String, String> {
-    cmd_extract_here_with_password(path, None)
+    cmd_extract_here_with_password(path, None, &[])
 }
 
 /// Unpack an archive in the folder that holds it.
 fn cmd_extract_here_with_password(
     path: &str,
     password: Option<&str>,
+    replace: &[String],
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
     let archive = archive_first_volume(&archive);
@@ -3997,13 +4072,13 @@ fn cmd_extract_here_with_password(
         return Err(format!("{} does not exist", path));
     }
     let dest = parent_dir(&archive);
-    cmd_extract_to_inner(path, &dest.to_string_lossy(), password)
+    cmd_extract_to_inner(path, &dest.to_string_lossy(), password, replace)
 }
 
 /// Unpack an archive in a folder of the user's choice, without a password.
 #[cfg(test)]
 fn cmd_extract_to(path: &str, dest: &str) -> Result<String, String> {
-    cmd_extract_to_with_password(path, dest, None)
+    cmd_extract_to_with_password(path, dest, None, &[])
 }
 
 /// Unpack an archive in a folder of the user's choice.
@@ -4011,8 +4086,83 @@ fn cmd_extract_to_with_password(
     path: &str,
     dest: &str,
     password: Option<&str>,
+    replace: &[String],
 ) -> Result<String, String> {
-    cmd_extract_to_inner(path, dest, password)
+    cmd_extract_to_inner(path, dest, password, replace)
+}
+
+/// The places an unpacking into a folder would have to replace: a file
+/// that is there, or a folder where a file stands (or the other way
+/// round). A folder standing where the archive has a folder is merged
+/// into, not replaced, so it is no conflict. Nothing is written.
+fn cmd_archive_extract_conflicts(
+    path: &str,
+    dest: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let archive = archive_first_volume(&archive);
+    if !entry_exists(&archive) {
+        return Err(format!("{} does not exist", path));
+    }
+    let kind = archive_kind(&archive);
+    let dest_dir = PathBuf::from(dest);
+    let mut conflicts: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut note = |target: PathBuf, conflicts: &mut Vec<PathBuf>| {
+        if seen.insert(target.clone()) {
+            conflicts.push(target);
+        }
+    };
+    if matches!(kind, "gz" | "bz2" | "xz") {
+        // A file that is only compressed unpacks to the archive's name
+        // without its ending, the one place it can collide with.
+        let mut name = base_name(&archive);
+        if let Some((head, _)) = name.rsplit_once('.') {
+            name = head.to_string();
+        }
+        if name.is_empty() {
+            name = "extracted".to_string();
+        }
+        let target = dest_dir.join(&name);
+        if entry_exists(&target) {
+            note(target, &mut conflicts);
+        }
+    } else {
+        // The structured listing knows which entries are folders, so a
+        // folder that is there already (its contents merge into it) is
+        // not told as a conflict the way a plain name list would tell it.
+        let entries = crate::archive::entries_with_password(&archive, kind, password)?;
+        for entry in &entries {
+            if entry_leaves_place(&entry.name) {
+                return Err(format!(
+                    "the archive holds a name that leaves the place: {}",
+                    entry.name
+                ));
+            }
+            let rel = entry.name.trim_end_matches('/');
+            if rel.is_empty() {
+                continue;
+            }
+            let target = dest_dir.join(rel);
+            if entry_exists(&target) && !(entry.dir && is_real_dir(&target)) {
+                note(target, &mut conflicts);
+            }
+        }
+    }
+    let mut listed = String::new();
+    for (index, place) in conflicts.iter().enumerate() {
+        if index > 0 {
+            listed.push(',');
+        }
+        listed.push_str(&jstr(&place.to_string_lossy()));
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"conflicts\":[{}]}}",
+        jstr(path),
+        jstr(dest),
+        listed
+    ))
 }
 
 /// The files that are in an archive, with their size and their date.
@@ -4060,7 +4210,7 @@ fn cmd_extract_to_folder_with_password(
     // away again when the unpacking fails.
     fs::create_dir(&dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
     // A folder that stays empty because the unpacking failed is a mess.
-    if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy(), password) {
+    if let Err(message) = cmd_extract_to_inner(path, &dest.to_string_lossy(), password, &[]) {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
@@ -4093,7 +4243,7 @@ fn cmd_archive_extract(
 
     // A file that is only compressed and not an archive of many files.
     if matches!(kind, "gz" | "bz2" | "xz") {
-        if let Err(message) = extract_one_file(&archive, kind, &dest) {
+        if let Err(message) = extract_one_file(&archive, kind, &dest, &HashSet::new()) {
             let _ = fs::remove_dir_all(&dest);
             return Err(message);
         }
@@ -4158,7 +4308,9 @@ fn cmd_archive_extract(
         });
     }
     let extract_names: &[String] = if chosen.is_empty() { names } else { &chosen };
-    if let Err(message) = extract_safely(&archive, kind, &dest, extract_names, password) {
+    if let Err(message) =
+        extract_safely(&archive, kind, &dest, extract_names, password, &HashSet::new())
+    {
         let _ = fs::remove_dir_all(&dest);
         return Err(message);
     }
@@ -7791,16 +7943,16 @@ fn main() {
             if rest.is_empty() {
                 Err("extract-here requires <path>".into())
             } else {
-                let password = password_from_stdin();
-                cmd_extract_here_with_password(&rest[0], password.as_deref())
+                let (password, replace) = password_and_replace_from_stdin();
+                cmd_extract_here_with_password(&rest[0], password.as_deref(), &replace)
             }
         }
         "extract-to" => {
             if rest.len() < 2 {
                 Err("extract-to requires <path> <dest>".into())
             } else {
-                let password = password_from_stdin();
-                cmd_extract_to_with_password(&rest[0], &rest[1], password.as_deref())
+                let (password, replace) = password_and_replace_from_stdin();
+                cmd_extract_to_with_password(&rest[0], &rest[1], password.as_deref(), &replace)
             }
         }
         "extract-to-folder" => {
@@ -7817,6 +7969,14 @@ fn main() {
             } else {
                 let password = password_from_stdin();
                 cmd_archive_extract(&rest[0], &rest[1..], password.as_deref())
+            }
+        }
+        "archive-extract-conflicts" => {
+            if rest.len() < 2 {
+                Err("archive-extract-conflicts requires <path> <dest>".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_extract_conflicts(&rest[0], &rest[1], password.as_deref())
             }
         }
         "archive-list" => {
@@ -8301,8 +8461,8 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_does_not_replace_files_that_are_there() {
-        let root = env::temp_dir().join(format!("batik-no-replace-{}", std::process::id()));
+    fn an_archive_merges_into_folders_that_are_there() {
+        let root = env::temp_dir().join(format!("batik-merge-extract-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let source = root.join("source");
         fs::create_dir_all(&source).unwrap();
@@ -8317,10 +8477,107 @@ mod tests {
         fs::remove_dir_all(&source).unwrap();
         fs::create_dir_all(&source).unwrap();
         fs::write(source.join("keep.txt"), "keep").unwrap();
+        // The folder itself is no conflict: its contents merge into it.
+        let conflicts = cmd_archive_extract_conflicts(
+            &archive.to_string_lossy(),
+            &root.to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(conflicts.contains("\"conflicts\":[]"), "conflicts: {}", conflicts);
         let result = cmd_extract_here(&archive.to_string_lossy());
-        assert!(result.is_err());
+        assert!(result.is_ok(), "result: {:?}", result);
         assert_eq!(fs::read_to_string(source.join("keep.txt")).unwrap(), "keep");
-        assert!(!source.join("a.txt").exists());
+        assert_eq!(
+            fs::read_to_string(source.join("a.txt")).unwrap(),
+            "from archive"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn files_that_are_there_are_kept_unless_named_for_replacing() {
+        let root = env::temp_dir().join(format!("batik-replace-extract-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("a.txt"), "from archive").unwrap();
+        fs::write(source.join("b.txt"), "new b").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[source.to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        fs::create_dir_all(&source).unwrap();
+        let existing = source.join("a.txt");
+        fs::write(&existing, "old").unwrap();
+        // Only the file that is there is told as a conflict, by the
+        // absolute place it would be replaced at.
+        let conflicts = cmd_archive_extract_conflicts(
+            &archive.to_string_lossy(),
+            &root.to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            conflicts.contains(&format!("\"{}\"", existing.to_string_lossy())),
+            "conflicts: {}",
+            conflicts
+        );
+        assert!(!conflicts.contains("b.txt"), "conflicts: {}", conflicts);
+        // Without a choice to replace, it is kept and the rest still lands.
+        cmd_extract_here(&archive.to_string_lossy()).unwrap();
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "old");
+        assert_eq!(fs::read_to_string(source.join("b.txt")).unwrap(), "new b");
+        // Named for replacing, it takes the archive's file.
+        cmd_extract_here_with_password(
+            &archive.to_string_lossy(),
+            None,
+            &[existing.to_string_lossy().to_string()],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "from archive");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_single_file_replaces_the_one_that_is_there_when_named() {
+        let root = env::temp_dir().join(format!("batik-replace-one-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let target = dest.join("keep.txt");
+        fs::write(&target, "keep").unwrap();
+        let plain = root.join("keep.txt");
+        fs::write(&plain, "from archive").unwrap();
+        let status = Command::new("gzip")
+            .arg("-kf")
+            .arg(&plain)
+            .stdin(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let archive = root.join("keep.txt.gz");
+        fs::rename(root.join("keep.txt.gz"), &archive).unwrap();
+        let _ = fs::remove_file(&plain);
+        // The one file it would unpack to is the conflict.
+        let conflicts =
+            cmd_archive_extract_conflicts(&archive.to_string_lossy(), &dest.to_string_lossy(), None)
+                .unwrap();
+        assert!(
+            conflicts.contains(&format!("\"{}\"", target.to_string_lossy())),
+            "conflicts: {}",
+            conflicts
+        );
+        let result = extract_one_file(&archive, "gz", &dest, &HashSet::new());
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
+        let replace: HashSet<PathBuf> = [target.clone()].into_iter().collect();
+        extract_one_file(&archive, "gz", &dest, &replace).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "from archive");
         let _ = fs::remove_dir_all(root);
     }
 
@@ -8411,6 +8668,7 @@ mod tests {
             &archive.to_string_lossy(),
             &wrong_dest.to_string_lossy(),
             Some("wrong"),
+            &[],
         );
         assert_ne!(
             fs::read_to_string(wrong_dest.join("note.txt")).unwrap_or_default(),
@@ -8421,6 +8679,7 @@ mod tests {
             &archive.to_string_lossy(),
             &dest.to_string_lossy(),
             Some("open sesame"),
+            &[],
         )
         .expect("extract with a password fed on stdin");
         assert_eq!(fs::read_to_string(dest.join("note.txt")).unwrap(), "secret words");
@@ -8543,7 +8802,7 @@ mod tests {
         fs::write(&target, "keep").unwrap();
         let archive = root.join("keep.txt.gz");
         fs::write(&archive, "not a real archive").unwrap();
-        let result = extract_one_file(&archive, "gz", &dest);
+        let result = extract_one_file(&archive, "gz", &dest, &HashSet::new());
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
         let _ = fs::remove_dir_all(root);

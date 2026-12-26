@@ -38,6 +38,12 @@ QtObject {
     property var passwordJobs: ({})
     property string passwordErrorText: ""
     signal passwordRequired(string origin)
+    // Unpacking work that waits for the answer to replacing the files
+    // that are already there, kept apart for each window the same way
+    // as the password work above.
+    property var pendingOverwriteJob: null
+    property var overwriteJobs: ({})
+    signal overwriteRequired(string origin)
 
     function stashPasswordJob(job) {
         // Every origin keeps its own slot, the archive viewer included:
@@ -75,6 +81,62 @@ QtObject {
             }
         }
         return waiting || null;
+    }
+
+    function stashOverwriteJob(job) {
+        var origin = job.origin || "main";
+        var jobs = {};
+        for (var key in archive.overwriteJobs)
+            jobs[key] = archive.overwriteJobs[key];
+        jobs[origin] = job;
+        archive.overwriteJobs = jobs;
+        archive.pendingOverwriteJob = job;
+    }
+
+    function takeOverwriteJob(origin) {
+        if (origin === undefined || origin === null) {
+            var job = archive.pendingOverwriteJob;
+            if (!job)
+                return null;
+            return archive.takeOverwriteJob(job.origin || "main");
+        }
+        var waiting = archive.overwriteJobs[origin];
+        if (waiting) {
+            var jobs = {};
+            for (var other in archive.overwriteJobs) {
+                if (other !== origin)
+                    jobs[other] = archive.overwriteJobs[other];
+            }
+            archive.overwriteJobs = jobs;
+            if (archive.pendingOverwriteJob === waiting) {
+                archive.pendingOverwriteJob = null;
+                for (var left in jobs)
+                    archive.pendingOverwriteJob = jobs[left];
+            }
+        }
+        return waiting || null;
+    }
+
+    // The files that are to be replaced are chosen. The unpacking goes
+    // on, replacing only those; the rest of the files that are there
+    // stay as they are.
+    function applyExtractChoice(origin, chosen) {
+        var job = archive.takeOverwriteJob(
+            origin === undefined || origin === null ? undefined : origin);
+        if (!job)
+            return;
+        job.replaceChosen = (chosen || []).slice();
+        archive.runExtract(job, job.password);
+    }
+
+    // The question of replacing is let go: nothing is unpacked.
+    function cancelOverwrite(origin) {
+        if (origin !== undefined && origin !== null && origin !== "") {
+            archive.takeOverwriteJob(origin);
+            return;
+        }
+        archive.pendingOverwriteJob = null;
+        archive.overwriteJobs = ({});
     }
     // The number of the reading that is wanted now. A reading that is no
     // longer wanted does not write its files into the archive that is open.
@@ -241,6 +303,10 @@ QtObject {
         archive.pendingPasswordJob = null;
         archive.passwordJobs = waitingMain ? { "main": waitingMain } : ({});
         archive.passwordErrorText = "";
+        var waitingMainOverwrite = archive.overwriteJobs["main"];
+        archive.pendingOverwriteJob = null;
+        archive.overwriteJobs = waitingMainOverwrite
+            ? { "main": waitingMainOverwrite } : ({});
         archive.path = entry.path;
         archive.name = entry.name;
         archive.kind = "";
@@ -317,6 +383,10 @@ QtObject {
         archive.pendingPasswordJob = null;
         archive.passwordJobs = waitingMain ? { "main": waitingMain } : ({});
         archive.passwordErrorText = "";
+        var waitingMainOverwrite = archive.overwriteJobs["main"];
+        archive.pendingOverwriteJob = null;
+        archive.overwriteJobs = waitingMainOverwrite
+            ? { "main": waitingMainOverwrite } : ({});
     }
 
     // Sort the files by the given column. The second time the same column
@@ -440,6 +510,15 @@ QtObject {
         // in the way of an extraction.
         if (!job || archive.busy || archive.extracting)
             return;
+        // Unpacking where files may already be: ask first which of them
+        // are to be replaced, instead of failing on the first one. The
+        // unpacking into a fresh folder of its own never meets a file
+        // that is there, so it needs no question.
+        if ((job.mode === "here" || job.mode === "to")
+                && job.replaceChosen === undefined) {
+            archive.checkExtractConflicts(job, password);
+            return;
+        }
         var args = [];
         if (job.mode === "folder") {
             args = ["extract-to-folder", job.path];
@@ -478,7 +557,12 @@ QtObject {
         }
         Fs.progressActive = true;
         // A newline closes the pipe when there is no password; without it
-        // the helper would wait for words that are never written.
+        // the helper would wait for words that are never written. The
+        // files that are to be replaced follow it, one by one.
+        var input = (password || "") + "\n";
+        if (job.replaceChosen && job.replaceChosen.length > 0)
+            input += job.replaceChosen.join(String.fromCharCode(0))
+                + String.fromCharCode(0);
         Helper.execLong(args, function (res) {
             // The window was closed (or a new unpacking started) while
             // this one was on its way. Its answer is no longer wanted,
@@ -514,7 +598,50 @@ QtObject {
             archive.takePasswordJob(job.origin || "main");
             archive.passwordErrorText = "";
             Fs.error(I18n.t("menu.extractFailed") + ": " + message);
-        }, false, password || "\n");
+        }, false, input);
+    }
+
+    // Which files an unpacking here or into a chosen folder would meet
+    // that are already there, so the user can be asked before anything
+    // is written. A folder that is there is no obstacle: the files of
+    // the archive simply land among its own.
+    function checkExtractConflicts(job, password) {
+        var dest = job.mode === "to" && job.dest && job.dest.length > 0
+            ? job.dest : Fs.parentDirOf(job.path);
+        job.dest = dest;
+        archive.busy = true;
+        archive.extractRequest += 1;
+        var wanted = archive.extractRequest;
+        Helper.exec(["archive-extract-conflicts", job.path, dest],
+            function (res) {
+                if (wanted !== archive.extractRequest)
+                    return;
+                archive.busy = false;
+                if (!res || !res.ok) {
+                    var message = res && res.error ? res.error : "unknown error";
+                    if (archive.asksForPassword(message)) {
+                        // The retry begins again at runExtract, which
+                        // asks about the files once more, this time
+                        // with the password in hand.
+                        job.passwordFailed = !!password;
+                        archive.stashPasswordJob(job);
+                        archive.passwordErrorText = message;
+                        archive.passwordRequired(job.origin || "main");
+                        return;
+                    }
+                    Fs.error(I18n.t("menu.extractFailed") + ": " + message);
+                    return;
+                }
+                var conflicts = res.conflicts || [];
+                if (conflicts.length === 0) {
+                    archive.runExtract(job, password);
+                    return;
+                }
+                job.conflicts = conflicts;
+                job.password = password;
+                archive.stashOverwriteJob(job);
+                archive.overwriteRequired(job.origin || "main");
+            }, false, password || "\n");
     }
 
     // The password of the work that waits for one is given. The work is
