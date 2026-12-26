@@ -396,6 +396,10 @@ fn categorize(name: &str, ext: &str, is_dir: bool) -> &'static str {
     if is_dir {
         return "folder".into();
     }
+    // A numbered volume of a split archive: photos.zip.001 to .999.
+    if crate::archive::is_split_volume(name) {
+        return "archive".into();
+    }
     // The later volumes of a split rar: movie.r00 to movie.r99.
     let ext_bytes = ext.as_bytes();
     if ext_bytes.len() == 3
@@ -2776,7 +2780,12 @@ fn archive_kind(path: &Path) -> &'static str {
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+    if crate::archive::is_split_volume(&name) {
+        // One archive cut into numbered pieces, "photos.zip.001" and
+        // on. No single tool of zip reads the first piece alone, so the
+        // work goes to 7z, which chains the pieces beside it.
+        "split"
+    } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         "tar.gz"
     } else if name.ends_with(".tar.bz2") || name.ends_with(".tbz2") {
         "tar.bz2"
@@ -3178,7 +3187,7 @@ fn list_archive(
     password: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let normalized;
-    let archive = if kind == "rar" {
+    let archive = if kind == "rar" || kind == "split" {
         normalized = crate::archive::first_volume(archive);
         &normalized
     } else {
@@ -3380,7 +3389,7 @@ pub(crate) fn archive_has_links_with_password(
     password: Option<&str>,
 ) -> Result<bool, String> {
     let normalized;
-    let archive = if kind == "rar" {
+    let archive = if kind == "rar" || kind == "split" {
         normalized = crate::archive::first_volume(archive);
         &normalized
     } else {
@@ -3563,7 +3572,7 @@ fn unsafe_archive_link(
     password: Option<&str>,
 ) -> Result<Option<String>, String> {
     let normalized;
-    let archive = if kind == "rar" {
+    let archive = if kind == "rar" || kind == "split" {
         normalized = crate::archive::first_volume(archive);
         &normalized
     } else {
@@ -3631,6 +3640,10 @@ fn unsafe_archive_link(
             });
         }
         // One entry at a time: its path with the link fields of its block.
+        // A split zip is read by 7z, but its entries are zip entries, with
+        // the same link marks and the same hidden targets.
+        let zip_like = kind == "zip"
+            || (kind == "split" && crate::archive::split_is_zip(&archive.to_string_lossy()));
         let mut path = String::new();
         let mut symbolic = String::new();
         let mut zip_link = false;
@@ -3678,11 +3691,11 @@ fn unsafe_archive_link(
                 // The mode of a zip entry stands after its DOS letters:
                 // "lrwxrwxrwx" is a symbolic link whose target the
                 // listing does not tell.
-                if kind == "zip" && attributes.trim_start().starts_with('l') {
+                if zip_like && attributes.trim_start().starts_with('l') {
                     zip_link = true;
                 }
             } else if let Some(mode) = line.strip_prefix("Mode = ") {
-                if kind == "zip" && mode.trim_start().starts_with('l') {
+                if zip_like && mode.trim_start().starts_with('l') {
                     zip_link = true;
                 }
             }
@@ -3783,7 +3796,7 @@ fn extract_entries(
     password: Option<&str>,
 ) -> Result<(), String> {
     let normalized;
-    let archive = if kind == "rar" {
+    let archive = if kind == "rar" || kind == "split" {
         normalized = crate::archive::first_volume(archive);
         &normalized
     } else {
@@ -3914,10 +3927,11 @@ fn extract_entries(
     Ok(())
 }
 
-/// The first volume of a split rar: part 2 alone cannot be opened, so
+/// The first volume of a split archive: part 2 alone cannot be opened, so
 /// every later part is turned into the part 1 beside it (when it is there).
-fn rar_first_volume(path: &Path) -> PathBuf {
-    if archive_kind(path) == "rar" {
+fn archive_first_volume(path: &Path) -> PathBuf {
+    let kind = archive_kind(path);
+    if kind == "rar" || kind == "split" {
         crate::archive::first_volume(path)
     } else {
         path.to_path_buf()
@@ -3931,7 +3945,7 @@ fn cmd_extract_to_inner(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
-    let archive = rar_first_volume(&archive);
+    let archive = archive_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
@@ -3978,7 +3992,7 @@ fn cmd_extract_here_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
-    let archive = rar_first_volume(&archive);
+    let archive = archive_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(format!("{} does not exist", path));
     }
@@ -4007,7 +4021,7 @@ fn cmd_archive_list_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
-    let archive = rar_first_volume(&archive);
+    let archive = archive_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -4035,7 +4049,7 @@ fn cmd_extract_to_folder_with_password(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
-    let archive = rar_first_volume(&archive);
+    let archive = archive_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -4066,7 +4080,7 @@ fn cmd_archive_extract(
     password: Option<&str>,
 ) -> Result<String, String> {
     let archive = PathBuf::from(path);
-    let archive = rar_first_volume(&archive);
+    let archive = archive_first_volume(&archive);
     if !entry_exists(&archive) {
         return Err(missing_message(&archive));
     }
@@ -7948,6 +7962,56 @@ mod tests {
         assert_eq!(archive_kind(Path::new("/tmp/a.7z")), "7z");
         assert_eq!(archive_kind(Path::new("/tmp/a.gz")), "gz");
         assert_eq!(archive_kind(Path::new("/tmp/a.txt")), "other");
+        // Every numbered piece of a split archive is the one archive.
+        assert_eq!(archive_kind(Path::new("/tmp/a.zip.001")), "split");
+        assert_eq!(archive_kind(Path::new("/tmp/a.zip.002")), "split");
+        assert_eq!(archive_kind(Path::new("/tmp/a.7z.003")), "split");
+        assert_eq!(archive_kind(Path::new("/tmp/a.tar.gz.001")), "split");
+        // A plain file that ends in digits is not an archive volume.
+        assert_eq!(archive_kind(Path::new("/tmp/data.001")), "other");
+        assert_eq!(categorize("a.zip.001", "001", false), "archive");
+    }
+
+    #[test]
+    fn a_split_zip_is_listed_and_unpacked_from_any_piece() {
+        if !tool_exists("7z") {
+            return;
+        }
+        let root = env::temp_dir().join(format!("batik-split-zip-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("pack");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join("sub/note.txt"), "split words").unwrap();
+        let archive = root.join("photos.zip");
+        let paths = vec![source.to_string_lossy().to_string()];
+        cmd_compress(&paths, "zip", &archive.to_string_lossy()).unwrap();
+        // Cut the zip in two pieces, the way a download split into
+        // numbered volumes is cut: no piece alone is a zip any more.
+        let bytes = fs::read(&archive).unwrap();
+        let half = bytes.len() / 2;
+        fs::write(root.join("photos.zip.001"), &bytes[..half]).unwrap();
+        fs::write(root.join("photos.zip.002"), &bytes[half..]).unwrap();
+        fs::remove_file(&archive).unwrap();
+        // The listing of the second piece reads the one archive.
+        let listed = cmd_archive_list_with_password(
+            &root.join("photos.zip.002").to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(listed.contains("pack/sub/note.txt"), "listed: {}", listed);
+        assert!(listed.contains("\"kind\":\"split\""), "listed: {}", listed);
+        // And unpacking it lands in the folder of the archive itself.
+        let result = cmd_extract_to_folder_with_password(
+            &root.join("photos.zip.002").to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(result.contains("\"folder\":\"photos\""), "result: {}", result);
+        assert_eq!(
+            fs::read_to_string(root.join("photos/pack/sub/note.txt")).unwrap(),
+            "split words"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

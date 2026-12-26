@@ -287,6 +287,12 @@ QtObject {
 
     function folderNameOf(path) {
         var name = splitPath(path).name;
+        // A numbered volume of a split archive packs under the name of
+        // the archive inside it: photos.zip.001 is "photos.zip".
+        var volume = name.match(/\.(zip|7z|rar|tar(\.(gz|bz2|xz))?|tgz|tbz2|txz)\.\d{1,3}$/i);
+        if (volume)
+            name = name.substring(0, name.length - volume[0].length
+                + volume[0].lastIndexOf("."));
         var lower = name.toLowerCase();
         var endings = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz"];
         for (var i = 0; i < endings.length; i++) {

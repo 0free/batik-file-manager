@@ -169,6 +169,10 @@ QtObject {
             || name.endsWith(".gz") || name.endsWith(".bz2")
             || name.endsWith(".xz") || name.endsWith(".7z")
             || name.endsWith(".rar")
+            // A numbered volume of a split archive, photos.zip.001 to
+            // photos.zip.999: the pieces are one archive, read from the
+            // first piece, whichever piece was picked.
+            || /\.(zip|7z|rar|tar(\.(gz|bz2|xz))?|tgz|tbz2|txz)\.\d{1,3}$/.test(name)
             // The later volumes of a split rar, movie.r00 to movie.r99.
             || name.length >= 5
                 && name.charAt(name.length - 4) === "."

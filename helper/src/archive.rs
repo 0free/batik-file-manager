@@ -46,7 +46,7 @@ pub(crate) fn entries_with_password(
     password: Option<&str>,
 ) -> Result<Vec<ArchiveEntry>, String> {
     let normalized;
-    let archive = if kind == "rar" {
+    let archive = if kind == "rar" || kind == "split" {
         normalized = first_volume(archive);
         &normalized
     } else {
@@ -71,6 +71,48 @@ pub(crate) fn is_old_rar_volume(name: &str) -> bool {
         && (bytes[n - 3] == b'r' || bytes[n - 3] == b'R')
         && bytes[n - 2].is_ascii_digit()
         && bytes[n - 1].is_ascii_digit()
+}
+
+/// The byte where a numbered split volume begins in a name like
+/// "photos.zip.001" or "backup.tar.gz.002": the dot before the digits at
+/// the end. Only a name whose stem is a known archive ending counts, so a
+/// plain data file that happens to end in ".001" is not mistaken for one.
+/// None when the name does not end that way.
+pub(crate) fn numbered_volume_start(name: &str) -> Option<usize> {
+    let bytes = name.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    let digits = &name[i..];
+    if digits.is_empty() || digits.len() > 3 || i == 0 || bytes[i - 1] != b'.' {
+        return None;
+    }
+    let stem = name[..i - 1].to_ascii_lowercase();
+    const INNER: [&str; 10] = [
+        ".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz",
+    ];
+    if INNER.iter().any(|ending| stem.ends_with(ending)) {
+        Some(i - 1)
+    } else {
+        None
+    }
+}
+
+/// Is the name a numbered volume of a split archive, like the ".001" of
+/// "photos.zip.001"? The volumes are one archive cut into pieces of bytes:
+/// 7z reads the first piece and chains the rest beside it by themselves.
+pub(crate) fn is_split_volume(name: &str) -> bool {
+    numbered_volume_start(name).is_some()
+}
+
+/// Is the name a numbered volume of a split zip, like "photos.zip.001"?
+/// The entries of the zip inside are told by 7z the way a plain zip's are.
+pub(crate) fn split_is_zip(name: &str) -> bool {
+    match numbered_volume_start(name) {
+        Some(start) => name[..start].to_ascii_lowercase().ends_with(".zip"),
+        None => false,
+    }
 }
 
 /// The place of ".part" and its digits in a name like "movie.part3",
@@ -135,6 +177,21 @@ pub(crate) fn first_volume(archive: &Path) -> PathBuf {
                 candidates.push(cand);
             }
         }
+    } else if let Some(start) = numbered_volume_start(&name) {
+        // A numbered volume of a split archive: "photos.zip.002" is
+        // opened through "photos.zip.001", which chains the rest.
+        let digits = &name[start + 1..];
+        if digits.parse::<u32>().unwrap_or(0) > 1 {
+            let mut widths = vec![digits.len(), 1, 2, 3];
+            widths.dedup();
+            for width in widths {
+                let mut cand = name[..start + 1].to_string();
+                cand.push_str(&format!("{:0width$}", 1, width = width));
+                if !candidates.contains(&cand) {
+                    candidates.push(cand);
+                }
+            }
+        }
     }
     for cand in &candidates {
         let path = parent.join(cand);
@@ -148,7 +205,12 @@ pub(crate) fn first_volume(archive: &Path) -> PathBuf {
 /// The name of the folder that is made for an archive: the name of the
 /// archive without the ending that tells what it is.
 pub(crate) fn folder_name(archive: &Path) -> String {
-    let name = crate::base_name(archive);
+    let mut name = crate::base_name(archive);
+    // A numbered volume of a split archive packs under the name of the
+    // archive inside it: "photos.zip.001" is the archive "photos.zip".
+    if let Some(start) = numbered_volume_start(&name) {
+        name.truncate(start);
+    }
     let lower = name.to_lowercase();
     for ending in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz"] {
         if lower.ends_with(ending) {
@@ -446,6 +508,10 @@ fn parse_seven(text: &str) -> Vec<ArchiveEntry> {
             date = rest.trim().to_string();
         } else if let Some(rest) = line.strip_prefix("Attributes = ") {
             dir = rest.trim_start().starts_with('D');
+        } else if let Some(rest) = line.strip_prefix("Folder = ") {
+            // A zip read through 7z tells its folders this way, with no
+            // "D" in its attributes.
+            dir = rest.trim() == "+";
         }
     }
     if have {
@@ -583,6 +649,12 @@ mod tests {
         assert_eq!(folder_name(Path::new("/tmp/movie.part12.rar")), "movie");
         assert_eq!(folder_name(Path::new("/tmp/movie.r00")), "movie");
         assert_eq!(folder_name(Path::new("/tmp/movie.rar")), "movie");
+        // Every numbered piece of a split archive packs into the one
+        // folder of the archive inside the pieces.
+        assert_eq!(folder_name(Path::new("/tmp/photos.zip.001")), "photos");
+        assert_eq!(folder_name(Path::new("/tmp/photos.zip.002")), "photos");
+        assert_eq!(folder_name(Path::new("/tmp/backup.tar.gz.003")), "backup");
+        assert_eq!(folder_name(Path::new("/tmp/data.001")), "data");
     }
 
     #[test]
