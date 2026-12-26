@@ -614,8 +614,13 @@ QtObject {
         var wanted = archive.extractRequest;
         Helper.exec(["archive-extract-conflicts", job.path, dest],
             function (res) {
-                if (wanted !== archive.extractRequest)
+                if (wanted !== archive.extractRequest) {
+                    // A newer request owns the flags now; only a
+                    // check no unpacking followed may let go of busy.
+                    if (!archive.extracting)
+                        archive.busy = false;
                     return;
+                }
                 archive.busy = false;
                 if (!res || !res.ok) {
                     var message = res && res.error ? res.error : "unknown error";
@@ -634,6 +639,10 @@ QtObject {
                 }
                 var conflicts = res.conflicts || [];
                 if (conflicts.length === 0) {
+                    // Nothing to replace: say so in the job, or
+                    // runExtract would ask the same question again
+                    // and again, never unpacking.
+                    job.replaceChosen = [];
                     archive.runExtract(job, password);
                     return;
                 }
