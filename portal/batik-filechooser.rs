@@ -719,6 +719,12 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         // started with it, and no inherited standard input.
         .process_group(0)
         .stdin(Stdio::null())
+        // The dialog presents the batik app id, so a taskbar looks it
+        // up as Batik instead of the generic Quickshell icon.
+        .env(
+            "QS_APP_ID",
+            std::env::var("QS_APP_ID").unwrap_or_else(|_| "batik".to_string()),
+        )
         .env("BATIK_CHOOSER_TOKEN", &token)
         .env("BATIK_CHOOSER_MODE", env_safe(mode))
         .env("BATIK_CHOOSER_TITLE", env_safe(title))

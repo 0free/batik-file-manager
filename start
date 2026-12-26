@@ -142,6 +142,25 @@ if test -n "$OPEN_PATHS"
     set -gx BATIK_OPEN_PATHS "$OPEN_PATHS"
 end
 
+# The name the windows present to the compositor. Taskbars and docks
+# look the icon and name up by it: without this every Quickshell
+# window is "org.quickshell", which has no desktop entry and so
+# shows as an unknown icon. Each standalone viewer presents the id
+# of its own desktop entry, so it groups with its launcher entry.
+# A QS_APP_ID already in the environment wins.
+if not set -q QS_APP_ID; or test -z "$QS_APP_ID"
+    set QS_APP_ID batik
+    switch $OPEN_MODE
+        case photo
+            set QS_APP_ID batik-photo-viewer
+        case video
+            set QS_APP_ID batik-video-player
+        case archive
+            set QS_APP_ID batik-archive
+    end
+    set -gx QS_APP_ID "$QS_APP_ID"
+end
+
 set QS ""
 if command -q qs
     set QS (command -s qs)
