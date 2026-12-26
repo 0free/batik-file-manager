@@ -4144,10 +4144,29 @@ fn cmd_archive_extract_conflicts(
             if rel.is_empty() {
                 continue;
             }
-            let target = dest_dir.join(rel);
-            if entry_exists(&target) && !(entry.dir && is_real_dir(&target)) {
-                note(target, &mut conflicts);
+            // Walk the folders the entry stands in: a file that stands
+            // where a folder of the entry should be blocks the whole
+            // entry below it, and the blocking file is the conflict.
+            let mut place = dest_dir.clone();
+            let mut blocked = false;
+            for part in rel.split('/') {
+                if part.is_empty() || part == "." {
+                    continue;
+                }
+                place.push(part);
+                if entry_exists(&place) && !is_real_dir(&place) {
+                    // Only the last step may be a file that the entry
+                    // itself replaces; higher up, anything that is not
+                    // a folder blocks every entry below it.
+                    let last = place == dest_dir.join(rel);
+                    if !last || !(entry.dir && is_real_dir(&place)) {
+                        note(place.clone(), &mut conflicts);
+                        blocked = true;
+                    }
+                    break;
+                }
             }
+            let _ = blocked;
         }
     }
     let mut listed = String::new();
