@@ -595,6 +595,16 @@ QtObject {
         var failed = Number(job.failed) || 0;
         var kind = String(job.kind || "");
         if (failed > 0) {
+            // Files that could not be trashed or deleted for want of
+            // permission are tried once more through the helper queue,
+            // where the administrator password is asked for (and the
+            // path is then removed with it).
+            if ((kind === "trash" || kind === "delete")
+                    && (job.failedPaths || []).length > 0
+                    && Helper.permissionDenied({ "ok": false, "error": job.error })) {
+                fs.retryProtectedWithSudo(kind, job.failedPaths);
+                return;
+            }
             var why = job.error ? String(job.error) : "";
             if (why === "") {
                 why = kind === "copy" ? I18n.t("op.cannotCopy")
@@ -614,6 +624,44 @@ QtObject {
         }
         fs.refresh();
         fs.treeChanged();
+    }
+
+    // The paths a background trashing or deleting could not reach for
+    // want of permission, tried again one by one through the helper
+    // command queue: the first path that is turned away asks for the
+    // administrator password there, and the password then covers the
+    // rest. The chain stops at the first path that still fails, so
+    // the question is asked at most once.
+    function retryProtectedWithSudo(kind, list) {
+        var paths = (list || []).slice();
+        var at = 0;
+        var failure = "";
+        var step = function () {
+            if (at >= paths.length || failure.length > 0) {
+                if (failure.length > 0) {
+                    fs.error(failure);
+                } else if (kind === "trash") {
+                    fs.notice(paths.length === 1
+                        ? I18n.t("op.trashed") : I18n.t("op.trashedMany", paths.length));
+                } else {
+                    fs.notice(paths.length === 1
+                        ? I18n.t("op.deleted") : I18n.t("op.deletedMany", paths.length));
+                }
+                fs.refresh();
+                fs.treeChanged();
+                return;
+            }
+            var path = paths[at];
+            at += 1;
+            Helper.exec([kind, path], function (res) {
+                if (!res || !res.ok) {
+                    failure = res && res.error ? String(res.error)
+                        : I18n.t(kind === "trash" ? "op.cannotTrash" : "op.cannotDelete");
+                }
+                step();
+            });
+        };
+        step();
     }
 
     property Timer directoryWatch: Timer {

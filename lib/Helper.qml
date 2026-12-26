@@ -74,6 +74,16 @@ QtObject {
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (data) => {
+                // A command that tells its progress ahead of its answer
+                // (delete, trash) is not to have those lines joined into
+                // the answer: the answer would no longer be JSON.
+                if (data.startsWith("PROGRESS ")) {
+                    try {
+                        helper.progressDetail(JSON.parse(data.substring(9)));
+                    } catch (e) {
+                    }
+                    return;
+                }
                 helper._out.push(data);
             }
         }

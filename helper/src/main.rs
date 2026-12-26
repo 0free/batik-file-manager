@@ -6515,6 +6515,7 @@ struct FinishedJob {
     id: String,
     kind: String,
     paths: Vec<String>,
+    failed_paths: Vec<String>,
     destination: String,
     failed: usize,
     error: String,
@@ -6591,11 +6592,14 @@ impl JobStatus {
             .iter()
             .map(|job| {
                 let paths: Vec<String> = job.paths.iter().map(|p| jstr(p)).collect();
+                let failed_paths: Vec<String> =
+                    job.failed_paths.iter().map(|p| jstr(p)).collect();
                 format!(
-                    "{{\"id\":{},\"kind\":{},\"paths\":[{}],\"destination\":{},\"failed\":{},\"error\":{}}}",
+                    "{{\"id\":{},\"kind\":{},\"paths\":[{}],\"failedPaths\":[{}],\"destination\":{},\"failed\":{},\"error\":{}}}",
                     jstr(&job.id),
                     jstr(&job.kind),
                     paths.join(","),
+                    failed_paths.join(","),
                     jstr(&job.destination),
                     job.failed,
                     jstr(&job.error)
@@ -6888,6 +6892,7 @@ struct RunningJob {
     job: QueueJob,
     done: usize,
     failed: usize,
+    failed_paths: Vec<String>,
     last_error: String,
     started: Vec<bool>,
     units: std::collections::HashMap<usize, UnitProgress>,
@@ -7301,6 +7306,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                 job,
                 done: 0,
                 failed: 0,
+                failed_paths: Vec::new(),
                 last_error: String::new(),
                 started: vec![false; count],
                 units: std::collections::HashMap::new(),
@@ -7425,6 +7431,9 @@ fn cmd_queue_runner() -> Result<String, String> {
                     }
                     if !ok {
                         running.failed += 1;
+                        if let Some(p) = running.job.paths.get(index) {
+                            running.failed_paths.push(p.clone());
+                        }
                         if !error.is_empty() {
                             running.last_error = error;
                         }
@@ -7444,6 +7453,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                     id: running.job.id.clone(),
                     kind: running.job.kind.clone(),
                     paths: running.job.paths.clone(),
+                    failed_paths: running.failed_paths.clone(),
                     destination: running.job.destination.clone(),
                     failed: running.failed,
                     error: running.last_error.clone(),
