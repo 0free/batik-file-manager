@@ -1669,8 +1669,12 @@ fn format_markdown(lines: &[&str], out: &mut Vec<String>) {
         // A title keeps one space after the signs.
         if let Some(rest) = text.strip_prefix('#') {
             let marks = rest.chars().take_while(|c| *c == '#').count();
-            let head = format!("{}{}", "#".repeat(marks + 1), rest[marks..].trim_start());
-            text = head;
+            let title = rest[marks..].trim_start();
+            text = if title.is_empty() {
+                "#".repeat(marks + 1)
+            } else {
+                format!("{} {}", "#".repeat(marks + 1), title)
+            };
         }
         // A list keeps one space after the sign.
         if text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ") {
@@ -1843,6 +1847,12 @@ mod tests {
         let text = "a:\n  b: 1\n";
         let out = format(lang, text);
         assert_eq!(out, "a:\n  b: 1\n");
+    }
+
+    #[test]
+    fn a_title_keeps_its_space() {
+        let out = format(&LANG_MD, "# The title\n\n## Sub\n");
+        assert_eq!(out, "# The title\n\n## Sub\n");
     }
 
     #[test]

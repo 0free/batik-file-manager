@@ -285,6 +285,7 @@ QtObject {
 
     // End the sound.
     function stop() {
+        audios.volumeTimer.stop();
         audios.pendingStart = -1;
         if (audios.audioProc.running)
             audios.audioProc.running = false;

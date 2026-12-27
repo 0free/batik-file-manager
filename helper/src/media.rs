@@ -289,6 +289,14 @@ fn svg_number(text: &str, name: &str) -> Option<u32> {
     let mut from = 0;
     while let Some(pos) = text[from..].find(name) {
         let at = from + pos;
+        // The name has to be an attribute of its own: "width" must not
+        // match the end of "stroke-width" or "data-width".
+        if let Some(before) = text[..at].chars().next_back() {
+            if !before.is_whitespace() && before != '<' {
+                from = at + name.len();
+                continue;
+            }
+        }
         let rest = &text[at + name.len()..];
         let rest = rest.trim_start();
         if !rest.starts_with('=') {
@@ -1002,8 +1010,9 @@ fn flac_info(b: &[u8], size: u64) -> Option<MediaInfo> {
     if !starts_with(b, b"fLaC") || b.len() < 42 {
         return None;
     }
-    // The stream information is the first block of the file.
-    let pos = 8;
+    // The stream information is the first metadata block of the file: its
+    // four byte block header follows the marker, the data follows that.
+    let pos = 4;
     let block = b[pos] & 0x7f;
     if block != 0 {
         return None;
@@ -1136,6 +1145,27 @@ pub fn probe(path: &Path, ext: &str, size: u64) -> Option<MediaInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_length_of_a_flac_file_is_read() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"fLaC");
+        bytes.extend_from_slice(&[0x00, 0x00, 0x00, 0x22]);
+        bytes.extend_from_slice(&[0u8; 10]);
+        let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 441_000u64;
+        bytes.extend_from_slice(&packed.to_be_bytes());
+        bytes.resize(4 + 4 + 34, 0);
+        let info = flac_info(&bytes, bytes.len() as u64).expect("a flac file");
+        assert_eq!(info.duration, 10);
+    }
+
+    #[test]
+    fn an_svg_size_is_not_taken_from_another_attribute() {
+        let b = br#"<svg stroke-width="2" width="24" height="12"></svg>"#;
+        assert_eq!(svg_size(b), Some((24, 12)));
+        let b = br#"<svg viewBox="0 0 32 16"></svg>"#;
+        assert_eq!(svg_size(b), Some((32, 16)));
+    }
 
     #[test]
     fn short_riff_headers_are_ignored_without_panicking() {

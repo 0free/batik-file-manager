@@ -1816,12 +1816,17 @@ FloatingWindow {
             toast.show(message, true);
         }
         function onSudoRequested(label) {
+            // The question is asked in the window the work comes from.
+            var host = (window.photoDialogs
+                && (window.photoDialogs.active
+                    || Config.photoViewerMode === "window"))
+                ? window.photoDialogs : dialogs;
             // Another dialog is already in the way: let the held work
             // go with its first refusal instead of asking over it.
-            if (dialogs.active)
+            if (host.active)
                 Helper.cancelSudo();
             else
-                dialogs.showSudo(label);
+                host.showSudo(label);
         }
     }
 

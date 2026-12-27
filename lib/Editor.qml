@@ -539,6 +539,7 @@ QtObject {
         var index = editor.activeLine;
         if (index < 0 || index >= editor.lines.count)
             return;
+        editor.commitLine();
         var text = String(editor.lines.get(index).text);
         var column = Math.max(0, Math.min(text.length, editor.caretColumn));
         var before = text.substring(0, column);
@@ -562,6 +563,7 @@ QtObject {
         var index = editor.activeLine;
         if (index <= 0 || index >= editor.lines.count)
             return;
+        editor.commitLine();
         var text = String(editor.lines.get(index).text);
         var above = String(editor.lines.get(index - 1).text);
         editor.pushUndo(index - 1, [above, text], [above + text]);
@@ -582,6 +584,7 @@ QtObject {
         var index = editor.activeLine;
         if (index < 0 || index >= editor.lines.count)
             return;
+        editor.commitLine();
         var text = String(editor.lines.get(index).text);
         var room = editor.indentUnit();
         var spaces = 0;

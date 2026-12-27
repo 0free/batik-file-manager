@@ -134,8 +134,17 @@ Rectangle {
     // Can the device be taken out? The root mount never: the system
     // lives on it.
     function canEject(device) {
-        return device.path !== "/"
-            && (device.kind === "usb" || device.removable === true);
+        if (device.path === "/")
+            return false;
+        if (device.kind === "usb" || device.removable === true)
+            return true;
+        // A mounted place comes from the list of mounts, which does not
+        // carry the removable flag: ask the list of devices for it.
+        for (var i = 0; i < Fs.devices.length; i++) {
+            if (Fs.devices[i].device === device.device)
+                return Fs.devices[i].removable === true;
+        }
+        return false;
     }
 
     function iconForPlace(place) {

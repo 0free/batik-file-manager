@@ -1044,11 +1044,11 @@ QtObject {
             return;
         }
         Helper.exec(["folders", "set", JSON.stringify(folderSettings)], function (res) {
-            var ok = res && res.ok;
-            if (ok)
+            var ok = !!(res && res.ok);
+            if (!ok)
                 console.log("Batik: the view settings of the folders could not be saved");
             if (done)
-                done(!ok);
+                done(ok);
         });
     }
 

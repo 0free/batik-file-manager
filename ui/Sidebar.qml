@@ -108,8 +108,17 @@ Rectangle {
     // cannot, the ones that are plugged in can.
     function canEject(device) {
         // The root mount is never taken out: the system lives on it.
-        return device.path !== "/"
-            && (device.kind === "usb" || device.removable === true);
+        if (device.path === "/")
+            return false;
+        if (device.kind === "usb" || device.removable === true)
+            return true;
+        // A mounted place comes from the list of mounts, which does not
+        // carry the removable flag: ask the list of devices for it.
+        for (var i = 0; i < Fs.devices.length; i++) {
+            if (Fs.devices[i].device === device.device)
+                return Fs.devices[i].removable === true;
+        }
+        return false;
     }
 
     // The menu of a device: it can be mounted, unmounted or taken out.

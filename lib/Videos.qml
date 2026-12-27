@@ -259,6 +259,9 @@ QtObject {
             return;
         videos.openToken = videos.openToken + 1;
         var token = videos.openToken;
+        // The video that was playing ends at once, not only after the
+        // question about the decoder is answered.
+        videos.stop();
         // The tool that reads the videos is asked for on every opening: the
         // private copy can be gone and the system's tool can be brought
         // back in order, and asking costs hardly anything. When it does not

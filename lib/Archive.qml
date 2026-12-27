@@ -615,10 +615,9 @@ QtObject {
         Helper.exec(["archive-extract-conflicts", job.path, dest],
             function (res) {
                 if (wanted !== archive.extractRequest) {
-                    // A newer request owns the flags now; only a
-                    // check no unpacking followed may let go of busy.
-                    if (!archive.extracting)
-                        archive.busy = false;
+                    // A newer request owns the flags now; touching them
+                    // here would hide its spinner or let a third request
+                    // begin beside it.
                     return;
                 }
                 archive.busy = false;
