@@ -10,6 +10,7 @@ Rectangle {
     id: panel
 
     property bool open: false
+    signal diskManagerRequested()
     width: Math.min(Config.settingsPanelWidth, parent ? parent.width : Config.settingsPanelWidth)
     height: parent ? parent.height : 0
     color: Theme.bgAlt
@@ -179,7 +180,7 @@ Rectangle {
         Text {
             anchors.left: I18n.rtl ? closeButton.right : parent.left
             anchors.leftMargin: I18n.rtl ? 8 : 14
-            anchors.right: I18n.rtl ? parent.right : refreshButton.left
+            anchors.right: I18n.rtl ? parent.right : diskButton.left
             anchors.rightMargin: I18n.rtl ? 8 : 8
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.t("devicesPanel.title")
@@ -187,6 +188,19 @@ Rectangle {
             font.pixelSize: Theme.fontSize + 2
             font.bold: true
             elide: I18n.rtl ? Text.ElideLeft : Text.ElideRight
+        }
+
+        AppButton {
+            id: diskButton
+            anchors.right: I18n.rtl ? undefined : refreshButton.left
+            anchors.left: I18n.rtl ? refreshButton.right : undefined
+            anchors.rightMargin: I18n.rtl ? 0 : 2
+            anchors.leftMargin: I18n.rtl ? 2 : 0
+            anchors.verticalCenter: parent.verticalCenter
+            buttonSize: 30
+            icon: "drive"
+            tooltip: "Disk Manager"
+            onClicked: panel.diskManagerRequested()
         }
 
         AppButton {

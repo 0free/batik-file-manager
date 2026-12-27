@@ -17,6 +17,17 @@ pkgbase = batik
 	optdepends = zip: create zip archives
 	optdepends = tar: tar archives
 	optdepends = xdg-desktop-portal: let other applications use the Batik file dialog
+	optdepends = gptfdisk: partition disks in the disk manager (GPT)
+	optdepends = e2fsprogs: ext4 formatting and filesystem tools
+	optdepends = btrfs-progs: Btrfs formatting and management
+	optdepends = xfsprogs: XFS formatting and management
+	optdepends = f2fs-tools: F2FS formatting and management
+	optdepends = ntfs-3g: NTFS formatting and mounting
+	optdepends = exfatprogs: exFAT formatting and repair
+	optdepends = dosfstools: FAT32 formatting
+	optdepends = udftools: UDF formatting
+	optdepends = zfs-utils: ZFS pools and formatting
+	optdepends = bcachefs-tools: bcacheFS formatting
 	source = batik-1.0.tar.gz::https://github.com/0free/batik-file-manager/archive/refs/tags/v1.0.tar.gz
 	sha256sums = 7e1cbaf3b1916818b9b89ecd93ac840b7e8dc5564dd49987c8788e416d55a3a8
 

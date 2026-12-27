@@ -667,7 +667,8 @@ QtObject {
             return false;
         var kinds = ["list", "list-recursive", "stat", "fingerprint", "stamp",
             "text-read", "text-write", "disk", "usage", "mkdir", "newfile", "rename",
-            "open", "edit", "delete", "trash"];
+            "open", "edit", "delete", "trash",
+            "disks", "disk-gpt", "disk-add", "disk-delete", "disk-format"];
         return kinds.indexOf(String(args[0])) >= 0;
     }
 

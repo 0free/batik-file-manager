@@ -32,6 +32,7 @@ mod video;
 mod ffmpeg;
 mod image;
 mod archive;
+mod disks;
 
 // Opening the private temporary file we just made without following a link
 // that may have been put in its place afterwards. (Linux O_NOFOLLOW.)
@@ -7840,6 +7841,11 @@ fn main() {
         "places" => cmd_places(),
         "mounts" => cmd_mounts(),
         "devices" => cmd_devices(),
+        "disks" => disks::cmd_disks(),
+        "disk-gpt" => disks::cmd_disk_gpt(rest),
+        "disk-add" => disks::cmd_disk_add(rest),
+        "disk-delete" => disks::cmd_disk_delete(rest),
+        "disk-format" => disks::cmd_disk_format(rest),
         "mount" => {
             if rest.is_empty() {
                 Err("mount requires a device".into())

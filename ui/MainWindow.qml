@@ -46,6 +46,7 @@ FloatingWindow {
     // goes through (the dialog answers it first itself).
     readonly property bool dialogOpen: dialogs.active
         || (photoDialogs !== null && photoDialogs.active)
+        || diskManager.open
 
     readonly property bool textEditing: {
         // The window of the shell is not the window of Qt, the item that has
@@ -460,6 +461,13 @@ FloatingWindow {
 
     function showDevicesPanel() {
         devicesPanel.show();
+    }
+
+    function showDiskManager() {
+        titleBar.closeMenus();
+        devicesPanel.close();
+        Config.showSettings = false;
+        diskManager.show();
     }
 
     function showPeriodsPanel() {
@@ -1639,6 +1647,13 @@ FloatingWindow {
             if (open)
                 Config.showSettings = false;
         }
+        onDiskManagerRequested: window.showDiskManager()
+    }
+
+    DiskManager {
+        id: diskManager
+        anchors.fill: parent
+        z: 790
     }
 
     ShortcutSettingsPanel {
@@ -1663,6 +1678,7 @@ FloatingWindow {
             viewArea.forceActiveFocus();
         }
         else if (addressBar.locationMenuOpen) addressBar.closeLocationMenu();
+        else if (diskManager.open) diskManager.handleEscape();
         else if (categoryEditor.active) categoryEditor.close();
         else if (detailColumnsEditor.open) detailColumnsEditor.close();
         else if (devicesPanel.open) devicesPanel.close();
@@ -1817,7 +1833,10 @@ FloatingWindow {
         }
         function onSudoRequested(label) {
             // The question is asked in the window the work comes from.
+            // The disk manager always belongs to this window, even while
+            // the photo viewer chooses a window of its own.
             var host = (window.photoDialogs
+                && !diskManager.open
                 && (window.photoDialogs.active
                     || Config.photoViewerMode === "window"))
                 ? window.photoDialogs : dialogs;

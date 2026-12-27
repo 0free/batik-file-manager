@@ -327,6 +327,17 @@ binary.
   offers to mount it, to unmount it or to take it out of the machine. The
   disk manager of the desktop does the work, so that the rules of the system
   are kept.
+* **Disk manager** – the drive button in the devices panel opens the disk
+  manager. It lists every NVMe, NGFF/M.2, SATA, SSD and USB drive with its
+  partitions, size, filesystem, label and mount point. Unmounted disks can be
+  given a GPT partition table, new partitions can be added with a size such
+  as `512M`, `4G` or `25%` (or empty for the rest of the disk), partitions
+  can be deleted, and a partition or an empty whole disk can be formatted.
+  The filesystems are ext4, Btrfs, XFS, F2FS, NTFS, exFAT, FAT32, UDF, ZFS
+  and bcacheFS. Every change asks for confirmation, needs the administrator
+  password through the normal prompt, and is refused for the disk the system
+  runs from or for mounted/swap partitions. Formatting uses the tools
+  installed on the system; the dialog says which tool is missing.
 * **File dialog for other apps** – with the optional portal backend in
   `portal/`, Batik can serve the `xdg-desktop-portal` file chooser of the
   whole desktop, so the save and open dialogs of browsers and other apps
@@ -358,6 +369,12 @@ be activated.
 * [QuickShell](https://quickshell.org) (0.3 or newer) – `sudo pacman -S quickshell`
 * Qt 6 with `qt6-declarative`, `qt6-controls` and `qt6-svg`
 * Rust (to rebuild the helper and the portal backend): `sudo pacman -S rust`
+
+The disk manager uses `lsblk` and `sgdisk` (from `util-linux` and `gptfdisk`).
+Formatting uses `e2fsprogs`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`,
+`ntfs-3g`, `exfatprogs`, `dosfstools`, `udftools`, `zfs-utils` (ZFS) and
+`bcachefs-tools` (bcacheFS) as needed; the disk manager reports when a tool
+is not installed.
 
 If quickshell is not installed system-wide, a copy is vendored in
 `.vendor/` and `start` picks it up automatically.
@@ -489,6 +506,11 @@ batik-helper devices             # the drives that are plugged in
 batik-helper mount <device>      # mount a drive
 batik-helper unmount <device>    # unmount a drive
 batik-helper eject <device>      # take a drive out, it is powered off
+batik-helper disks               # physical disks, partitions and format tools
+batik-helper disk-gpt <disk>     # write a GPT partition table
+batik-helper disk-add <disk> <size> [filesystem] [label]
+batik-helper disk-delete <partition>
+batik-helper disk-format <device> <filesystem> [label]
 batik-helper system              # colour scheme, accent colour and icon theme
 batik-helper icons <name>...     # the icons of the icon theme of the desktop
 batik-helper icon-themes         # the icon themes that are installed

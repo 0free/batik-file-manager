@@ -16,6 +16,17 @@ optdepends=(
     'zip: create zip archives'
     'tar: tar archives'
     'xdg-desktop-portal: let other applications use the Batik file dialog'
+    'gptfdisk: partition disks in the disk manager (GPT)'
+    'e2fsprogs: ext4 formatting and filesystem tools'
+    'btrfs-progs: Btrfs formatting and management'
+    'xfsprogs: XFS formatting and management'
+    'f2fs-tools: F2FS formatting and management'
+    'ntfs-3g: NTFS formatting and mounting'
+    'exfatprogs: exFAT formatting and repair'
+    'dosfstools: FAT32 formatting'
+    'udftools: UDF formatting'
+    'zfs-utils: ZFS pools and formatting'
+    'bcachefs-tools: bcacheFS formatting'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/0free/batik-file-manager/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('7e1cbaf3b1916818b9b89ecd93ac840b7e8dc5564dd49987c8788e416d55a3a8')
