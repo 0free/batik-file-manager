@@ -203,6 +203,14 @@ Rectangle {
             }
 
             AppButton {
+                icon: "save"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: "Save selected to…"
+                enabled: Archive.opened && Archive.selected.length > 0 && !Archive.busy
+                onClicked: Archive.saveSelectedToPortal("archive")
+            }
+
+            AppButton {
                 icon: "close"
                 buttonSize: Theme.toolbarIconSize
                 tooltip: I18n.t("common.close")

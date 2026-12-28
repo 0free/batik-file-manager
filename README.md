@@ -258,7 +258,12 @@ binary.
   lets them all go, Space chooses the file under the keys, and Return unpacks
   the chosen files into a folder of their own. The same can be done with the
   buttons above the list, and the archive as a whole can be unpacked into a
-  folder of its own as well.
+  folder of its own as well. *Save selected to…* asks the XDG desktop portal
+  where to save: one chosen file opens the save dialog and lands under the
+  exact name that is typed there, while a chosen folder or several chosen
+  entries open a folder chooser and keep their places in the archive.
+  Passwords, replacing files that are already there, safe names and links
+  work the same way as for the other ways of unpacking.
 * **Sorting** by name, size, modification time, type or extension, ascending
   or descending, with folders optionally kept on top. Sorting by type is the
   default. Under *Other* stand the sorts by the frame height, the frame width,
@@ -498,6 +503,12 @@ batik-helper extract-here <path>
 batik-helper extract-to <path> <dest>
 batik-helper extract-to-folder <path>   # a folder of its own beside it
 batik-helper archive-list <path>        # the files an archive holds
+batik-helper archive-save-conflicts <path> <dest> [names...]
+batik-helper archive-save <path> <dest> [names...]
+batik-helper archive-save-file-conflicts <path> <entry> <dest>
+batik-helper archive-save-file <path> <entry> <dest>
+batik-helper portal-save-file <title> <current-name> [current-folder]
+batik-helper portal-save-folder <title> [current-folder]
 batik-helper thumbnail <path> <out> [size]
 batik-helper open <path>         # xdg-open
 batik-helper places              # standard directories that exist

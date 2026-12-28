@@ -33,6 +33,7 @@ mod ffmpeg;
 mod image;
 mod archive;
 mod disks;
+mod portal;
 
 // Opening the private temporary file we just made without following a link
 // that may have been put in its place afterwards. (Linux O_NOFOLLOW.)
@@ -4092,6 +4093,334 @@ fn cmd_extract_to_with_password(
     cmd_extract_to_inner(path, dest, password, replace)
 }
 
+/// The entries of an archive that belong to the chosen names. A chosen
+/// folder stands for everything inside it, the same way it does when the
+/// chosen files are unpacked into a folder of their own.
+fn chosen_archive_entries<'a>(
+    entries: &'a [crate::archive::ArchiveEntry],
+    names: &[String],
+) -> Result<Vec<&'a crate::archive::ArchiveEntry>, String> {
+    if names.is_empty() {
+        return Err("no files were chosen".into());
+    }
+    let mut chosen: Vec<&crate::archive::ArchiveEntry> = Vec::new();
+    for entry in entries {
+        let path = entry.name.trim_end_matches('/');
+        let asked = names.iter().any(|name| {
+            let name = name.trim_end_matches('/');
+            if name.is_empty() {
+                return false;
+            }
+            path == name || path.starts_with(&format!("{}/", name))
+        });
+        if asked && !chosen.iter().any(|other| other.name == entry.name) {
+            chosen.push(entry);
+        }
+    }
+    if chosen.is_empty() {
+        return Err("none of the chosen files are in the archive".into());
+    }
+    Ok(chosen)
+}
+
+/// The single file of an archive with this name. A folder is refused: a
+/// file is saved to one place, not a tree of files.
+fn find_archive_file<'a>(
+    entries: &'a [crate::archive::ArchiveEntry],
+    entry: &str,
+) -> Result<&'a crate::archive::ArchiveEntry, String> {
+    let wanted = entry.trim_end_matches('/');
+    entries
+        .iter()
+        .find(|item| !item.dir && item.name.trim_end_matches('/') == wanted)
+        .ok_or_else(|| format!("{} is not a file in the archive", entry))
+}
+
+/// The names that are given to the unpacking tool. A folder entry that
+/// has chosen files below it is left out: tar and unzip copy those files
+/// anyway, and naming both makes tar look for them a second time. A
+/// folder that holds nothing stays named, so that it is made as well.
+fn names_for_extraction(entries: &[&crate::archive::ArchiveEntry]) -> Vec<String> {
+    let all: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+    all.iter()
+        .filter(|entry| {
+            if !entry.ends_with('/') {
+                return true;
+            }
+            !all.iter()
+                .any(|other| other != *entry && other.starts_with(entry.as_str()))
+        })
+        .cloned()
+        .collect()
+}
+
+fn validate_archive_entries(entries: &[crate::archive::ArchiveEntry]) -> Result<(), String> {
+    for entry in entries {
+        if entry_leaves_place(&entry.name) {
+            return Err(format!(
+                "the archive holds a name that leaves the place: {}",
+                entry.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Note the places in `dest_dir` that the chosen entries would replace.
+fn note_archive_conflicts(
+    dest_dir: &Path,
+    entries: &[&crate::archive::ArchiveEntry],
+    conflicts: &mut Vec<PathBuf>,
+) {
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut note = |target: PathBuf| {
+        if seen.insert(target.clone()) {
+            conflicts.push(target);
+        }
+    };
+    for entry in entries {
+        let rel = entry.name.trim_end_matches('/');
+        if rel.is_empty() {
+            continue;
+        }
+        let mut place = dest_dir.to_path_buf();
+        for part in rel.split('/') {
+            if part.is_empty() || part == "." {
+                continue;
+            }
+            place.push(part);
+            if entry_exists(&place) && !is_real_dir(&place) {
+                note(place);
+                break;
+            }
+        }
+    }
+}
+
+/// The places an unpacking of the chosen files into a chosen folder would
+/// have to replace. Nothing is written.
+fn cmd_archive_save_conflicts(
+    path: &str,
+    dest: &str,
+    names: &[String],
+    password: Option<&str>,
+) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let archive = archive_first_volume(&archive);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    if names.is_empty() {
+        return Err("archive-save-conflicts requires chosen files".into());
+    }
+    let kind = archive_kind(&archive);
+    let entries = crate::archive::entries_with_password(&archive, kind, password)?;
+    validate_archive_entries(&entries)?;
+    let chosen = chosen_archive_entries(&entries, names)?;
+    let dest_dir = PathBuf::from(dest);
+    let mut conflicts: Vec<PathBuf> = Vec::new();
+    note_archive_conflicts(&dest_dir, &chosen, &mut conflicts);
+    let mut listed = String::new();
+    for (index, place) in conflicts.iter().enumerate() {
+        if index > 0 {
+            listed.push(',');
+        }
+        listed.push_str(&jstr(&place.to_string_lossy()));
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"dest\":{},\"conflicts\":[{}]}}",
+        jstr(path),
+        jstr(dest),
+        listed
+    ))
+}
+
+fn archive_file_target(
+    dest_file: &str,
+) -> Result<(PathBuf, PathBuf), String> {
+    let target = PathBuf::from(dest_file);
+    if !target.is_absolute() {
+        return Err("the place to save the file must be a whole path".into());
+    }
+    if target.file_name().is_none() {
+        return Err("the place to save the file has no name".into());
+    }
+    let parent = parent_dir(&target);
+    if !is_real_dir(&parent) {
+        return Err(format!("{} is not an existing folder", parent.display()));
+    }
+    Ok((target, parent))
+}
+
+/// The chosen single file written under an exact name. Nothing is written.
+fn cmd_archive_save_file_conflicts(
+    path: &str,
+    entry: &str,
+    dest_file: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let archive = archive_first_volume(&archive);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    let (target, _parent) = archive_file_target(dest_file)?;
+    let kind = archive_kind(&archive);
+    let entries = crate::archive::entries_with_password(&archive, kind, password)?;
+    validate_archive_entries(&entries)?;
+    let file = find_archive_file(&entries, entry)?;
+    let mut listed = String::new();
+    if entry_exists(&target) {
+        listed = jstr(&target.to_string_lossy());
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"entry\":{},\"dest\":{},\"conflicts\":[{}]}}",
+        jstr(path),
+        jstr(&file.name),
+        jstr(&target.to_string_lossy()),
+        listed
+    ))
+}
+
+/// Save chosen files of an archive into a chosen folder.
+fn cmd_archive_save(
+    path: &str,
+    dest: &str,
+    names: &[String],
+    password: Option<&str>,
+    replace: &[String],
+) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let archive = archive_first_volume(&archive);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    if names.is_empty() {
+        return Err("archive-save requires chosen files".into());
+    }
+    let kind = archive_kind(&archive);
+    let entries = crate::archive::entries_with_password(&archive, kind, password)?;
+    validate_archive_entries(&entries)?;
+    let chosen = chosen_archive_entries(&entries, names)?;
+    let dest_dir = PathBuf::from(dest);
+    let replace = replace_set(&dest_dir, replace);
+    let created = !entry_exists(&dest_dir);
+    if let Err(message) = fs::create_dir_all(&dest_dir) {
+        return Err(format!("{}: {}", dest_dir.display(), message));
+    }
+    let result = (|| -> Result<String, String> {
+        let files = if matches!(kind, "gz" | "bz2" | "xz") {
+            let target = dest_dir.join(&chosen[0].name);
+            if entry_exists(&target) && !replace.contains(&target) {
+                return Ok(format!(
+                    "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":0,\"skipped\":true}}",
+                    jstr(path),
+                    jstr(&dest_dir.to_string_lossy())
+                ));
+            }
+            extract_one_file(&archive, kind, &dest_dir, &replace)?;
+            1
+        } else {
+            let extract_names = names_for_extraction(&chosen);
+            extract_safely(
+                &archive,
+                kind,
+                &dest_dir,
+                &extract_names,
+                password,
+                &replace,
+            )?;
+            let files = chosen.iter().filter(|entry| !entry.dir).count();
+            if files == 0 { chosen.len() } else { files }
+        };
+        Ok(format!(
+            "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":{}}}",
+            jstr(path),
+            jstr(&dest_dir.to_string_lossy()),
+            files
+        ))
+    })();
+    if result.is_err() && created {
+        let _ = fs::remove_dir_all(&dest_dir);
+    }
+    result
+}
+
+/// Save one chosen file of an archive under the exact name the user chose.
+fn cmd_archive_save_file(
+    path: &str,
+    entry: &str,
+    dest_file: &str,
+    password: Option<&str>,
+    replace: &[String],
+) -> Result<String, String> {
+    let archive = PathBuf::from(path);
+    let archive = archive_first_volume(&archive);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    let (target, parent) = archive_file_target(dest_file)?;
+    let kind = archive_kind(&archive);
+    let entries = crate::archive::entries_with_password(&archive, kind, password)?;
+    validate_archive_entries(&entries)?;
+    let file = find_archive_file(&entries, entry)?;
+    let replace = replace_set(&parent, replace);
+    if entry_exists(&target) && !replace.contains(&target) {
+        return Ok(format!(
+            "{{\"ok\":true,\"path\":{},\"entry\":{},\"dest\":{},\"files\":0,\"skipped\":true}}",
+            jstr(path),
+            jstr(&file.name),
+            jstr(&target.to_string_lossy())
+        ));
+    }
+    let staging = sibling_temp_dir(&target, "save")?;
+    let result = (|| -> Result<(), String> {
+        let staged = if matches!(kind, "gz" | "bz2" | "xz") {
+            extract_one_file(&archive, kind, &staging, &HashSet::new())?;
+            let mut found: Option<PathBuf> = None;
+            for item in fs::read_dir(&staging)
+                .map_err(|e| format!("{}: {}", staging.display(), e))?
+            {
+                let item = item.map_err(|e| format!("{}: {}", staging.display(), e))?;
+                found = Some(item.path());
+                break;
+            }
+            found.ok_or_else(|| "the unpacked file was not found".to_string())?
+        } else {
+            extract_safely(
+                &archive,
+                kind,
+                &staging,
+                &[file.name.clone()],
+                password,
+                &HashSet::new(),
+            )?;
+            staging.join(&file.name)
+        };
+        if !entry_exists(&staged) {
+            return Err(format!("{} could not be unpacked", file.name));
+        }
+        if entry_exists(&target) {
+            if is_real_dir(&target) {
+                fs::remove_dir_all(&target)
+                    .map_err(|e| format!("{}: {}", target.display(), e))?;
+            } else {
+                fs::remove_file(&target)
+                    .map_err(|e| format!("{}: {}", target.display(), e))?;
+            }
+        }
+        fs::rename(&staged, &target).map_err(|e| format!("{}: {}", target.display(), e))
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result?;
+    Ok(format!(
+        "{{\"ok\":true,\"path\":{},\"entry\":{},\"dest\":{},\"files\":1}}",
+        jstr(path),
+        jstr(&file.name),
+        jstr(&target.to_string_lossy())
+    ))
+}
+
 /// The places an unpacking into a folder would have to replace: a file
 /// that is there, or a folder where a file stands (or the other way
 /// round). A folder standing where the archive has a folder is merged
@@ -5782,7 +6111,7 @@ fn file_uri(path: &Path) -> String {
 
 /// The path that a URI of the clipboard names, when it names a file of this
 /// computer. A URI of another kind names nothing here.
-fn uri_path(uri: &str) -> Option<PathBuf> {
+pub(crate) fn uri_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     // The name of the computer is not a part of the way. Only a computer
     // that is not named, or the one of this computer, is of account.
@@ -8022,6 +8351,81 @@ fn main() {
                 cmd_archive_list_with_password(&rest[0], password.as_deref())
             }
         }
+        "archive-save-conflicts" => {
+            if rest.len() < 2 {
+                Err("archive-save-conflicts requires <path> <dest> [names...]".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_save_conflicts(
+                    &rest[0],
+                    &rest[1],
+                    &rest[2..],
+                    password.as_deref(),
+                )
+            }
+        }
+        "archive-save" => {
+            if rest.len() < 2 {
+                Err("archive-save requires <path> <dest> [names...]".into())
+            } else {
+                let (password, replace) = password_and_replace_from_stdin();
+                cmd_archive_save(
+                    &rest[0],
+                    &rest[1],
+                    &rest[2..],
+                    password.as_deref(),
+                    &replace,
+                )
+            }
+        }
+        "archive-save-file-conflicts" => {
+            if rest.len() < 3 {
+                Err("archive-save-file-conflicts requires <path> <entry> <dest>".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_save_file_conflicts(
+                    &rest[0],
+                    &rest[1],
+                    &rest[2],
+                    password.as_deref(),
+                )
+            }
+        }
+        "archive-save-file" => {
+            if rest.len() < 3 {
+                Err("archive-save-file requires <path> <entry> <dest>".into())
+            } else {
+                let (password, replace) = password_and_replace_from_stdin();
+                cmd_archive_save_file(
+                    &rest[0],
+                    &rest[1],
+                    &rest[2],
+                    password.as_deref(),
+                    &replace,
+                )
+            }
+        }
+        "portal-save-file" => {
+            if rest.len() < 2 {
+                Err("portal-save-file requires <title> <current-name> [current-folder]".into())
+            } else {
+                portal_result(crate::portal::save_file(
+                    &rest[0],
+                    &rest[1],
+                    rest.get(2).map(|s| s.as_str()),
+                ))
+            }
+        }
+        "portal-save-folder" => {
+            if rest.is_empty() {
+                Err("portal-save-folder requires <title> [current-folder]".into())
+            } else {
+                portal_result(crate::portal::save_folder(
+                    &rest[0],
+                    rest.get(1).map(|s| s.as_str()),
+                ))
+            }
+        }
         "image-hash" | "find-similar" => {
             Err("image similarity search is no longer supported".into())
         }
@@ -8036,6 +8440,17 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+fn portal_result(answer: Result<Option<PathBuf>, String>) -> Result<String, String> {
+    let chosen = answer?;
+    Ok(match chosen {
+        Some(path) => format!(
+            "{{\"ok\":true,\"path\":{}}}",
+            jstr(&path.to_string_lossy())
+        ),
+        None => "{\"ok\":true,\"canceled\":true}".to_string(),
+    })
 }
 
 /// Write a line to the output. An output that is closed is no reason to
@@ -8613,6 +9028,302 @@ mod tests {
         let replace: HashSet<PathBuf> = [target.clone()].into_iter().collect();
         extract_one_file(&archive, "gz", &dest, &replace).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "from archive");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn chosen_files_save_into_the_folder_the_portal_chose() {
+        let root = env::temp_dir().join(format!("batik-save-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("source/sub")).unwrap();
+        fs::write(root.join("source/a.txt"), "hello").unwrap();
+        fs::write(root.join("source/sub/b.txt"), "world").unwrap();
+        fs::write(root.join("source/sub/c.txt"), "third").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[root.join("source").to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(root.join("source")).unwrap();
+
+        let dest = root.join("picked");
+        fs::create_dir_all(&dest).unwrap();
+        let conflicts = cmd_archive_save_conflicts(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+        )
+        .unwrap();
+        assert!(conflicts.contains("\"conflicts\":[]"), "{}", conflicts);
+        let saved = cmd_archive_save(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(saved.contains("\"files\":3"), "{}", saved);
+        assert_eq!(
+            fs::read_to_string(dest.join("source/a.txt")).unwrap(),
+            "hello"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("source/sub/b.txt")).unwrap(),
+            "world"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("source/sub/c.txt")).unwrap(),
+            "third"
+        );
+
+        // A single chosen file keeps its way too, and leaves the rest out.
+        let one = root.join("one");
+        fs::create_dir_all(&one).unwrap();
+        let saved = cmd_archive_save(
+            &archive.to_string_lossy(),
+            &one.to_string_lossy(),
+            &["source/sub/b.txt".to_string()],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(saved.contains("\"files\":1"), "{}", saved);
+        assert_eq!(
+            fs::read_to_string(one.join("source/sub/b.txt")).unwrap(),
+            "world"
+        );
+        assert!(!one.join("source/a.txt").exists());
+        assert!(!one.join("source/sub/c.txt").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn saved_files_that_are_there_wait_for_the_answer() {
+        let root = env::temp_dir().join(format!("batik-save-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("a.txt"), "from archive").unwrap();
+        fs::write(source.join("b.txt"), "new b").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[source.to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        let dest = root.join("dest");
+        fs::create_dir_all(dest.join("source")).unwrap();
+        let existing = dest.join("source/a.txt");
+        fs::write(&existing, "old").unwrap();
+
+        let conflicts = cmd_archive_save_conflicts(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+        )
+        .unwrap();
+        assert!(
+            conflicts.contains(&format!("\"{}\"", existing.to_string_lossy())),
+            "conflicts: {}",
+            conflicts
+        );
+        assert!(!conflicts.contains("b.txt"), "conflicts: {}", conflicts);
+
+        // Without being named for replacing, the file that is there stays.
+        cmd_archive_save(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "old");
+        assert_eq!(
+            fs::read_to_string(dest.join("source/b.txt")).unwrap(),
+            "new b"
+        );
+        // Named for replacing, it takes the file of the archive.
+        cmd_archive_save(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/".to_string()],
+            None,
+            &[existing.to_string_lossy().to_string()],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "from archive");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_single_chosen_file_lands_under_the_exact_name_the_portal_gave() {
+        let root = env::temp_dir().join(format!("batik-save-exact-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("source/sub")).unwrap();
+        fs::write(root.join("source/sub/b.txt"), "portable").unwrap();
+        let archive = root.join("out.tar.gz");
+        cmd_compress(
+            &[root.join("source").to_string_lossy().to_string()],
+            "tar.gz",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        fs::remove_dir_all(root.join("source")).unwrap();
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let target = dest.join("renamed.txt");
+        let conflicts = cmd_archive_save_file_conflicts(
+            &archive.to_string_lossy(),
+            "source/sub/b.txt",
+            &target.to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(conflicts.contains("\"conflicts\":[]"), "{}", conflicts);
+        let saved = cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            "source/sub/b.txt",
+            &target.to_string_lossy(),
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(saved.contains("\"files\":1"), "{}", saved);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "portable");
+        assert!(!dest.join("source").exists());
+
+        // The file that is there is a conflict, kept unless named for
+        // replacing.
+        fs::write(&target, "old").unwrap();
+        let conflicts = cmd_archive_save_file_conflicts(
+            &archive.to_string_lossy(),
+            "source/sub/b.txt",
+            &target.to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            conflicts.contains(&format!("\"{}\"", target.to_string_lossy())),
+            "conflicts: {}",
+            conflicts
+        );
+        let skipped = cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            "source/sub/b.txt",
+            &target.to_string_lossy(),
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(skipped.contains("\"skipped\":true"), "{}", skipped);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+        cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            "source/sub/b.txt",
+            &target.to_string_lossy(),
+            None,
+            &[target.to_string_lossy().to_string()],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "portable");
+
+        // A folder is not a single file.
+        assert!(cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            "source/",
+            &target.to_string_lossy(),
+            None,
+            &[],
+        )
+        .is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_compressed_single_file_can_be_saved_under_another_name() {
+        let root = env::temp_dir().join(format!("batik-save-gz-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let plain = root.join("note.txt");
+        fs::write(&plain, "words").unwrap();
+        let status = Command::new("gzip")
+            .arg("-kf")
+            .arg(&plain)
+            .stdin(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let archive = root.join("note.txt.gz");
+        fs::remove_file(&plain).unwrap();
+        let entries = archive::entries_with_password(&archive, "gz", None).unwrap();
+        let entry = entries[0].name.clone();
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let target = dest.join("other.txt");
+        cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            &entry,
+            &target.to_string_lossy(),
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "words");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn locked_archive_files_save_with_the_password() {
+        if !tool_exists("7z") {
+            return;
+        }
+        let root = env::temp_dir().join(format!("batik-save-locked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("secret.txt"), "hidden words").unwrap();
+        let archive = root.join("locked.7z");
+        cmd_compress_with_password(
+            &[source.to_string_lossy().to_string()],
+            "7z",
+            &archive.to_string_lossy(),
+            Some("open sesame"),
+        )
+        .unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        let dest = root.join("dest");
+        cmd_archive_save(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &["source/secret.txt".to_string()],
+            Some("open sesame"),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join("source/secret.txt")).unwrap(),
+            "hidden words"
+        );
+        let dest2 = root.join("dest2");
+        fs::create_dir_all(&dest2).unwrap();
+        let target = dest2.join("renamed.txt");
+        cmd_archive_save_file(
+            &archive.to_string_lossy(),
+            "source/secret.txt",
+            &target.to_string_lossy(),
+            Some("open sesame"),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "hidden words");
         let _ = fs::remove_dir_all(root);
     }
 

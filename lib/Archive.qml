@@ -296,6 +296,9 @@ QtObject {
         if (!entry || entry.dir)
             return;
         archive.request += 1;
+        // A save dialog or unpacking that was waiting for the archive that
+        // was open before no longer belongs to the one that is opened now.
+        archive.extractRequest += 1;
         var wanted = archive.request;
         // A fresh reading drops the viewer-side question; a "main"
         // extract that waits keeps its own slot.
@@ -500,6 +503,83 @@ QtObject {
         });
     }
 
+    // The entry of the open archive with this name.
+    function entryNamed(name) {
+        for (var i = 0; i < archive.entries.length; i++) {
+            if (archive.entries[i].name === name)
+                return archive.entries[i];
+        }
+        return null;
+    }
+
+    // Save the chosen files or folders where the user picks with the XDG
+    // desktop portal. One chosen file opens the save dialog and lands under
+    // the exact name that is given there; a folder or several chosen entries
+    // open a folder dialog and keep their places in the archive.
+    function saveSelectedToPortal(origin) {
+        if (archive.busy || archive.extracting || archive.selected.length === 0)
+            return;
+        if (!archive.path || archive.path.length === 0)
+            return;
+        var chosen = [];
+        for (var i = 0; i < archive.selected.length; i++) {
+            var entry = archive.entryNamed(archive.selected[i]);
+            if (entry)
+                chosen.push(entry);
+        }
+        if (chosen.length === 0)
+            return;
+        var singleFile = chosen.length === 1 && !chosen[0].dir;
+        var source = archive.path;
+        var sourceFolder = Fs.parentDirOf(source);
+        var originName = origin || "archive";
+        archive.busy = true;
+        archive.extractRequest += 1;
+        var wanted = archive.extractRequest;
+        var args = singleFile
+            ? ["portal-save-file", "Save file", archive.baseName(chosen[0].name), sourceFolder]
+            : ["portal-save-folder", "Choose destination folder", sourceFolder];
+        Helper.execPortal(args, function (res) {
+            if (wanted !== archive.extractRequest || archive.path !== source)
+                return;
+            archive.busy = false;
+            if (!res || !res.ok) {
+                if (res && res.canceled)
+                    return;
+                var message = res && res.error ? res.error : "unknown error";
+                Fs.error("Could not save the chosen files: " + message);
+                return;
+            }
+            if (res.canceled)
+                return;
+            var dest = res.path || "";
+            if (dest.length === 0)
+                return;
+            if (singleFile) {
+                archive.runExtract({
+                    "mode": "save-file",
+                    "path": source,
+                    "entry": chosen[0].name,
+                    "dest": dest,
+                    "origin": originName,
+                    "passwordFailed": false
+                });
+            } else {
+                var names = [];
+                for (var j = 0; j < chosen.length; j++)
+                    names.push(chosen[j].name);
+                archive.runExtract({
+                    "mode": "save-selected",
+                    "path": source,
+                    "dest": dest,
+                    "names": names,
+                    "origin": originName,
+                    "passwordFailed": false
+                });
+            }
+        });
+    }
+
     // The work of unpacking, with a password when one was given. A locked
     // archive puts the work aside and asks for the password instead of
     // telling that the work failed.
@@ -514,7 +594,8 @@ QtObject {
         // are to be replaced, instead of failing on the first one. The
         // unpacking into a fresh folder of its own never meets a file
         // that is there, so it needs no question.
-        if ((job.mode === "here" || job.mode === "to")
+        if ((job.mode === "here" || job.mode === "to"
+                || job.mode === "save-file" || job.mode === "save-selected")
                 && job.replaceChosen === undefined) {
             archive.checkExtractConflicts(job, password);
             return;
@@ -529,6 +610,11 @@ QtObject {
         } else if (job.mode === "selected") {
             var names = job.names || [];
             args = ["archive-extract", job.path].concat(names);
+        } else if (job.mode === "save-file") {
+            args = ["archive-save-file", job.path, job.entry, job.dest];
+        } else if (job.mode === "save-selected") {
+            var chosenNames = job.names || [];
+            args = ["archive-save", job.path, job.dest].concat(chosenNames);
         } else {
             return;
         }
@@ -545,7 +631,8 @@ QtObject {
         // Where the archive stands, and where the unpacked files land, so
         // that this picture's words say as much as any other's.
         Fs.progressSourceDir = Fs.parentDirOf(job.path);
-        if (job.mode === "to") {
+        if (job.mode === "to" || job.mode === "save-file"
+                || job.mode === "save-selected") {
             Fs.progressDestination = job.dest || "";
         } else if (job.mode === "folder" || job.mode === "selected") {
             var folder = Fs.folderNameOf(job.path);
@@ -577,12 +664,15 @@ QtObject {
             if (res && res.ok) {
                 archive.takePasswordJob(job.origin || "main");
                 archive.passwordErrorText = "";
-                if (job.mode === "folder" || job.mode === "selected")
+                if (job.mode === "save-file" || job.mode === "save-selected")
+                    Fs.notice("Saved to " + (res.dest ? res.dest : job.dest || ""));
+                else if (job.mode === "folder" || job.mode === "selected")
                     Fs.notice(I18n.t("archive.extractedToFolder",
                         res.folder ? res.folder : res.dest ? res.dest : ""));
                 else
                     Fs.notice(I18n.t("menu.extracted"));
-                if (job.mode === "selected")
+                if (job.mode === "selected" || job.mode === "save-file"
+                        || job.mode === "save-selected")
                     archive.clearSelection();
                 Fs.refresh();
                 return;
@@ -606,13 +696,22 @@ QtObject {
     // is written. A folder that is there is no obstacle: the files of
     // the archive simply land among its own.
     function checkExtractConflicts(job, password) {
-        var dest = job.mode === "to" && job.dest && job.dest.length > 0
-            ? job.dest : Fs.parentDirOf(job.path);
-        job.dest = dest;
+        var args = [];
+        if (job.mode === "save-file") {
+            args = ["archive-save-file-conflicts", job.path, job.entry, job.dest];
+        } else if (job.mode === "save-selected") {
+            args = ["archive-save-conflicts", job.path, job.dest]
+                .concat(job.names || []);
+        } else {
+            var dest = job.mode === "to" && job.dest && job.dest.length > 0
+                ? job.dest : Fs.parentDirOf(job.path);
+            job.dest = dest;
+            args = ["archive-extract-conflicts", job.path, dest];
+        }
         archive.busy = true;
         archive.extractRequest += 1;
         var wanted = archive.extractRequest;
-        Helper.exec(["archive-extract-conflicts", job.path, dest],
+        Helper.exec(args,
             function (res) {
                 if (wanted !== archive.extractRequest) {
                     // A newer request owns the flags now; touching them

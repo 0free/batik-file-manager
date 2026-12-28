@@ -160,6 +160,57 @@ QtObject {
         }
     }
 
+    // The save dialogs of the XDG desktop portal. A dialog may stay open
+    // for as long as the user needs, so it waits in a queue and a process
+    // of its own, apart from copying, moving and unpacking.
+    property var portalQueue: []
+    property bool portalBusy: false
+    property var portalCallback: null
+    property var _portalOut: []
+    property var _portalErr: []
+
+    property Process portalProc: Process {
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._portalOut.push(data);
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: (data) => {
+                helper._portalErr.push(data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => helper.finishPortal(exitCode)
+    }
+
+    // The portal backend gives a dialog ten minutes; this waits a little
+    // longer before it takes a stuck helper down.
+    property Timer portalWatchdog: Timer {
+        interval: 660000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (!helper.portalProc.running) {
+                helper.finishPortal(-1);
+                return;
+            }
+            helper.portalProc.running = false;
+            helper.portalKillWatchdog.restart();
+        }
+    }
+
+    property Timer portalKillWatchdog: Timer {
+        interval: 2000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (helper.portalProc.running)
+                helper.portalProc.signal(9);
+        }
+    }
+
     // Copying, moving, deleting and trashing are not done by this window but
     // by a helper that works through a queue of its own. The window only
     // looks at how far that work has come, now and then, so that closing
@@ -565,6 +616,17 @@ QtObject {
             pumpTransfer();
     }
 
+    // A save dialog of the XDG desktop portal, in a queue of its own so
+    // that a dialog waiting for the user does not hold up the file manager.
+    function execPortal(args, callback) {
+        portalQueue.push({
+            "args": args,
+            "cb": callback ? callback : null
+        });
+        if (!portalBusy)
+            pumpPortal();
+    }
+
     // A command that takes its time, it does not wait for the other commands.
     function execPicture(args, callback) {
         pictureQueue.push({ "args": args, "cb": callback ? callback : null });
@@ -804,6 +866,29 @@ QtObject {
         });
     }
 
+    function pumpPortal() {
+        if (portalQueue.length === 0) {
+            portalBusy = false;
+            portalCallback = null;
+            portalWatchdog.stop();
+            portalKillWatchdog.stop();
+            return;
+        }
+        portalBusy = true;
+        var job = portalQueue.shift();
+        portalCallback = job.cb;
+        _portalOut = [];
+        _portalErr = [];
+        portalProc.command = [binary].concat(job.args);
+        portalProc.running = true;
+        portalWatchdog.restart();
+        Qt.callLater(function () {
+            // The program did not begin, there is nothing to wait for.
+            if (portalBusy && !portalProc.running)
+                finishPortal(-1);
+        });
+    }
+
     function pumpIcons() {
         if (iconQueue.length === 0) {
             iconBusy = false;
@@ -1025,6 +1110,40 @@ QtObject {
             console.warn("helper transfer callback threw:", e);
         } finally {
             pumpTransfer();
+        }
+    }
+
+    // The portal dialog is done. The answer is handed to the caller, which
+    // says what went wrong when it was not a cancel.
+    function finishPortal(exitCode) {
+        portalWatchdog.stop();
+        portalKillWatchdog.stop();
+        if (!portalBusy)
+            return;
+        var text = _portalOut.join("").trim();
+        var parsed = null;
+        if (text.length > 0) {
+            try {
+                parsed = answerObject(text);
+            } catch (e) {
+                parsed = { "ok": false, "error": "malformed helper output: " + text.slice(0, 200) };
+            }
+        } else {
+            parsed = {
+                "ok": false,
+                "error": failureText(exitCode, _portalErr.join(""))
+            };
+        }
+        var cb = portalCallback;
+        portalCallback = null;
+        try {
+            if (cb)
+                cb(parsed);
+        } catch (e) {
+            console.warn("helper portal callback threw:", e);
+        } finally {
+            portalBusy = false;
+            pumpPortal();
         }
     }
 
