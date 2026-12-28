@@ -1678,11 +1678,11 @@ FloatingWindow {
             viewArea.forceActiveFocus();
         }
         else if (addressBar.locationMenuOpen) addressBar.closeLocationMenu();
+        else if (dialogs.active) dialogs.close();
         else if (diskManager.open) diskManager.handleEscape();
         else if (categoryEditor.active) categoryEditor.close();
         else if (detailColumnsEditor.open) detailColumnsEditor.close();
         else if (devicesPanel.open) devicesPanel.close();
-        else if (dialogs.active) dialogs.close();
         else if (contextMenu.visible) window.closeContextMenus();
         else if (titleBar.menuOpen || aboveLocationBarToolbar.menuOpen
                 || sideToolbar.menuOpen || rightViewToolbar.menuOpen

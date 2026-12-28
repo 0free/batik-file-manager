@@ -587,6 +587,21 @@ fn run_tool_path(path: &Path, args: &[String], what: &str) -> Result<String, Str
     run_tool(&program, args, what)
 }
 
+extern "C" {
+    fn geteuid() -> u32;
+}
+
+/// Changing partitions or filesystems needs the administrator. The check
+/// is made before any tool runs, so the file manager can ask for the
+/// password instead of showing a tool's own refusal.
+fn require_admin() -> Result<(), String> {
+    if unsafe { geteuid() } == 0 {
+        Ok(())
+    } else {
+        Err("permission denied: administrator rights are required to change disks".into())
+    }
+}
+
 fn notify_kernel(disk: &Path) -> Result<(), String> {
     if let Some(partprobe) = find_tool("partprobe") {
         let args = vec![change_args(disk)];
@@ -933,6 +948,7 @@ pub(crate) fn cmd_disk_gpt(rest: &[String]) -> Result<String, String> {
     }
     let sgdisk = require_tool("sgdisk")
         .map_err(|_| "sgdisk is not installed (install gptfdisk)".to_string())?;
+    require_admin()?;
     wipe_device(&target)?;
     let args = vec!["--zap-all".to_string(), change_args(&target)];
     run_tool_path(&sgdisk, &args, "sgdisk")?;
@@ -985,6 +1001,7 @@ pub(crate) fn cmd_disk_add(rest: &[String]) -> Result<String, String> {
         };
         require_tool(&tool).map_err(|_| format!("{} is not installed", tool))?;
     }
+    require_admin()?;
     let before_numbers: HashSet<u32> = disk.partitions.iter().map(|p| p.number).collect();
     let end = if size == "0" {
         "0".to_string()
@@ -1057,6 +1074,7 @@ pub(crate) fn cmd_disk_delete(rest: &[String]) -> Result<String, String> {
     }
     let sgdisk = require_tool("sgdisk")
         .map_err(|_| "sgdisk is not installed (install gptfdisk)".to_string())?;
+    require_admin()?;
     let args = vec![
         "-d".to_string(),
         part.number.to_string(),
@@ -1092,6 +1110,7 @@ pub(crate) fn cmd_disk_format(rest: &[String]) -> Result<String, String> {
             return Err("the disk has partitions; format a partition instead".into());
         }
     }
+    require_admin()?;
     format_device(&target, &fs, label)
 }
 
@@ -1211,6 +1230,16 @@ mod tests {
         let p = format_plan("bcachefs", "Data", Path::new("/dev/sdb1")).unwrap();
         assert_eq!(p.tool, "bcachefs");
         assert_eq!(p.args, vec!["format", "--force", "--fslabel=Data", "/dev/sdb1"]);
+    }
+
+    #[test]
+    fn a_disk_change_without_root_asks_for_the_administrator() {
+        if unsafe { geteuid() } == 0 {
+            return;
+        }
+        let err = require_admin().unwrap_err();
+        assert!(err.contains("permission denied"), "{}", err);
+        assert!(err.contains("administrator"), "{}", err);
     }
 
     #[test]

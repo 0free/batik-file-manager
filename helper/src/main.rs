@@ -3417,6 +3417,19 @@ fn is_real_dir(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// The name a single compressed file gets when it is unpacked: the
+/// archive name without its ending, or "extracted" when nothing is left.
+pub(crate) fn single_file_name(archive: &Path) -> String {
+    let mut name = base_name(archive);
+    if let Some((head, _)) = name.rsplit_once('.') {
+        name = head.to_string();
+    }
+    if name.is_empty() {
+        name = "extracted".to_string();
+    }
+    name
+}
+
 /// Unpack a file that is only compressed, and not an archive of many files.
 /// `replace` holds the places the user said may be replaced; a file that
 /// is there and is not in it is never written over.
@@ -3432,13 +3445,7 @@ fn extract_one_file(
         _ => "xz",
     };
     // The name of the file is the name of the archive without its ending.
-    let mut name = base_name(archive);
-    if let Some((head, _)) = name.rsplit_once('.') {
-        name = head.to_string();
-    }
-    if name.is_empty() {
-        name = "extracted".to_string();
-    }
+    let name = single_file_name(archive);
     let target = dest.join(&name);
     // An unpacked file does not take the place of a file that is already
     // there, unless the user said this file may be replaced.
@@ -4466,15 +4473,12 @@ fn cmd_archive_save_file(
     let result = (|| -> Result<(), String> {
         let staged = if matches!(kind, "gz" | "bz2" | "xz") {
             extract_one_file(&archive, kind, &staging, &HashSet::new())?;
-            let mut found: Option<PathBuf> = None;
-            for item in fs::read_dir(&staging)
+            let item = fs::read_dir(&staging)
                 .map_err(|e| format!("{}: {}", staging.display(), e))?
-            {
-                let item = item.map_err(|e| format!("{}: {}", staging.display(), e))?;
-                found = Some(item.path());
-                break;
-            }
-            found.ok_or_else(|| "the unpacked file was not found".to_string())?
+                .next()
+                .ok_or_else(|| "the unpacked file was not found".to_string())?
+                .map_err(|e| format!("{}: {}", staging.display(), e))?;
+            item.path()
         } else {
             extract_safely(
                 &archive,
@@ -4489,15 +4493,12 @@ fn cmd_archive_save_file(
         if !entry_exists(&staged) {
             return Err(format!("{} could not be unpacked", file.name));
         }
-        if entry_exists(&target) {
-            if is_real_dir(&target) {
-                fs::remove_dir_all(&target)
-                    .map_err(|e| format!("{}: {}", target.display(), e))?;
-            } else {
-                fs::remove_file(&target)
-                    .map_err(|e| format!("{}: {}", target.display(), e))?;
-            }
+        if entry_exists(&target) && is_real_dir(&target) {
+            fs::remove_dir_all(&target)
+                .map_err(|e| format!("{}: {}", target.display(), e))?;
         }
+        // A file or symlink at the target is replaced by rename itself,
+        // so it stays in place if the rename fails.
         fs::rename(&staged, &target).map_err(|e| format!("{}: {}", target.display(), e))
     })();
     let _ = fs::remove_dir_all(&staging);

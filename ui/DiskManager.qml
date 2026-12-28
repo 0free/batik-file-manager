@@ -760,6 +760,7 @@ Item {
                                         enabled: !Disks.busy
                                             && manager.selectedDisk
                                             && manager.selectedDisk.system !== true
+                                            && modelData.system !== true
                                             && modelData.inUse !== true
                                             && modelData.swap !== true
                                         tooltip: "Format partition"
@@ -777,6 +778,7 @@ Item {
                                             && manager.selectedDisk
                                             && manager.selectedDisk.system !== true
                                             && manager.selectedDisk.inUse !== true
+                                            && modelData.system !== true
                                             && modelData.inUse !== true
                                             && modelData.swap !== true
                                         tooltip: "Delete partition"

@@ -572,7 +572,7 @@ fn short_date(text: &str) -> String {
 /// file, the name of it is the name of the archive without its ending.
 fn single_entries(archive: &Path) -> Result<Vec<ArchiveEntry>, String> {
     let meta = fs::metadata(archive).map_err(|e| format!("{}: {}", archive.display(), e))?;
-    let name = folder_name(archive);
+    let name = crate::single_file_name(archive);
     Ok(vec![ArchiveEntry {
         name,
         size: meta.len(),
@@ -646,6 +646,13 @@ mod tests {
         assert!(folders.contains(&"other/"), "{:?}", folders);
         assert_eq!(all.iter().filter(|e| e.dir).count(), 3);
         assert_eq!(all.iter().filter(|e| !e.dir).count(), 2);
+    }
+
+    #[test]
+    fn a_single_compressed_file_uses_the_name_it_is_unpacked_under() {
+        assert_eq!(crate::single_file_name(Path::new("/tmp/notes.txt.gz")), "notes.txt");
+        assert_eq!(crate::single_file_name(Path::new("/tmp/photo.jpg")), "photo");
+        assert_eq!(crate::single_file_name(Path::new("/tmp/.gz")), "extracted");
     }
 
     #[test]

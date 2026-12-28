@@ -298,6 +298,11 @@ QtObject {
         archive.request += 1;
         // A save dialog or unpacking that was waiting for the archive that
         // was open before no longer belongs to the one that is opened now.
+        if (archive.extracting) {
+            archive.extracting = false;
+            Fs.progressActive = false;
+            Fs.resetProgressItem();
+        }
         archive.extractRequest += 1;
         var wanted = archive.request;
         // A fresh reading drops the viewer-side question; a "main"

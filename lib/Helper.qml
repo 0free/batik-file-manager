@@ -740,7 +740,15 @@ QtObject {
         var err = String(res.error || "").toLowerCase();
         return err.indexOf("permission denied") !== -1
             || err.indexOf("operation not permitted") !== -1
-            || err.indexOf("not permitted") !== -1;
+            || err.indexOf("not permitted") !== -1
+            || err.indexOf("run this program as root") !== -1
+            || err.indexOf("run as root") !== -1
+            || err.indexOf("root privileges") !== -1
+            || err.indexOf("requires root") !== -1
+            || err.indexOf("need to be root") !== -1
+            || err.indexOf("only root") !== -1
+            || err.indexOf("error is 13") !== -1
+            || err.indexOf("access denied") !== -1;
     }
 
     // The password was typed (or let go with an empty field, for a sudo
