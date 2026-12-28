@@ -314,9 +314,12 @@ Item {
         color: "#000000"
         opacity: 0.45
 
+        // A click beside the card must not close the disk manager; it is
+        // closed with its close button or with Escape. The mouse area still
+        // keeps the click from reaching the window underneath.
         MouseArea {
             anchors.fill: parent
-            onClicked: manager.close()
+            acceptedButtons: Qt.AllButtons
         }
     }
 

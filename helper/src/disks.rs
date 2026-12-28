@@ -877,6 +877,23 @@ fn format_plan(fs: &str, label: &str, device: &Path) -> Result<FormatPlan, Strin
     })
 }
 
+/// Tell udev and udisks that the contents of a device changed, so a newly
+/// made filesystem is seen by the devices list without waiting for a poll.
+/// This is only a refresh: a missing tool or a failed trigger must not turn
+/// a finished format into an error.
+fn refresh_device(device: &Path) {
+    if let Some(udevadm) = find_tool("udevadm") {
+        let name = change_args(device);
+        let args = vec![
+            "--action=change".to_string(),
+            format!("--name-match={}", name),
+        ];
+        let _ = run_tool_path(&udevadm, &args, "udevadm");
+        let args = vec!["settle".to_string()];
+        let _ = run_tool_path(&udevadm, &args, "udevadm");
+    }
+}
+
 fn format_device(device: &Path, fs: &str, label: &str) -> Result<String, String> {
     let plan = format_plan(fs, label, device)?;
     let path = require_tool(&plan.tool)
@@ -886,6 +903,7 @@ fn format_device(device: &Path, fs: &str, label: &str) -> Result<String, String>
     // safety checks have passed.
     wipe_device(device)?;
     run_tool_path(&path, &plan.args, &plan.tool)?;
+    refresh_device(device);
     if fs == "zfs" {
         Ok(format!(
             "{{\"ok\":true,\"device\":{},\"filesystem\":{},\"label\":{},\"pool\":{}}}",

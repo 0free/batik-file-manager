@@ -5659,11 +5659,51 @@ fn mount_point_of(device: &str) -> Option<String> {
 }
 
 // What the disk manager of the desktop tells about a device: the name it
-// has, the place it is mounted, and whether it keeps the device to itself.
+// has, the place it is mounted, the filesystem on it, and whether it keeps
+// the device to itself.
 struct DeviceInfo {
     label: String,
     mount: String,
+    fstype: String,
+    usage: String,
     ignore: bool,
+}
+
+impl DeviceInfo {
+    /// Does the device carry a filesystem that can be shown and mounted?
+    fn has_filesystem(&self) -> bool {
+        if !self.usage.is_empty() {
+            return self.usage == "filesystem";
+        }
+        !self.fstype.is_empty() && self.fstype != "swap"
+    }
+}
+
+fn parse_udisks_info(text: &str) -> DeviceInfo {
+    let mut info = DeviceInfo {
+        label: String::new(),
+        mount: String::new(),
+        fstype: String::new(),
+        usage: String::new(),
+        ignore: false,
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("HintIgnore:") {
+            info.ignore = rest.trim() == "true";
+        } else if let Some(rest) = line.strip_prefix("IdLabel:") {
+            info.label = rest.trim().to_string();
+        } else if let Some(rest) = line.strip_prefix("IdType:") {
+            info.fstype = rest.trim().to_string();
+        } else if let Some(rest) = line.strip_prefix("IdUsage:") {
+            info.usage = rest.trim().to_string();
+        } else if let Some(rest) = line.strip_prefix("MountPoints:") {
+            // A device that is mounted in more than one place is told with
+            // all its places, the first one is enough here.
+            info.mount = rest.trim().split_whitespace().next().unwrap_or("").to_string();
+        }
+    }
+    info
 }
 
 // Ask the disk manager of the desktop about a device.
@@ -5677,32 +5717,30 @@ fn udisks_info(device: &str) -> Option<DeviceInfo> {
     if !output.status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&output.stdout).to_string();
-    let mut info = DeviceInfo {
-        label: String::new(),
-        mount: String::new(),
-        ignore: false,
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("HintIgnore:") {
-            info.ignore = rest.trim() == "true";
-        } else if let Some(rest) = line.strip_prefix("IdLabel:") {
-            info.label = rest.trim().to_string();
-        } else if let Some(rest) = line.strip_prefix("MountPoints:") {
-            // A device that is mounted in more than one place is told with
-            // all its places, the first one is enough here.
-            info.mount = rest.trim().split_whitespace().next().unwrap_or("").to_string();
-        }
-    }
-    Some(info)
+    let text = String::from_utf8_lossy(&output.stdout);
+    Some(parse_udisks_info(&text))
 }
 
-// The devices that can be plugged in and out: the sticks and the drives
-// that hang on the usb bus. Every volume of them is named: the partitions
-// of a disk, or the disk itself when it has no partitions. A device that
-// is mounted says where it is mounted, a device that is not mounted can
-// be mounted.
+// Without the disk manager of the desktop, the filesystem type is asked
+// from lsblk. A swap signature or an empty device carries no filesystem
+// that the device list should show.
+fn volume_has_filesystem(device: &str) -> bool {
+    let output = match Command::new("lsblk")
+        .args(["-dn", "-o", "FSTYPE", "--", device])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        _ => return fs_label(device).is_some(),
+    };
+    let fstype = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    !fstype.is_empty() && fstype != "swap"
+}
+
+// The devices that can be plugged in and out, and the internal disks and
+// partitions that carry a filesystem. Every volume of them is named: the
+// partitions of a disk, or the disk itself when it has no partitions. A
+// device that is mounted says where it is mounted, a device that is not
+// mounted can be mounted.
 fn cmd_devices() -> Result<String, String> {
     let mut disks: Vec<String> = Vec::new();
     if let Ok(entries) = fs::read_dir("/sys/class/block") {
@@ -5722,11 +5760,6 @@ fn cmd_devices() -> Result<String, String> {
             {
                 continue;
             }
-            // A device that can be taken out is told by the flag of the
-            // kernel or by the bus it hangs on.
-            if !removable_flag(&name) && !is_usb_device(&name) {
-                continue;
-            }
             disks.push(name);
         }
     }
@@ -5739,6 +5772,8 @@ fn cmd_devices() -> Result<String, String> {
         } else {
             parts
         };
+        let removable = removable_flag(disk);
+        let usb = is_usb_device(disk);
         for volume in volumes {
             let device = format!("/dev/{}", volume);
             let size = block_size(&volume);
@@ -5747,13 +5782,25 @@ fn cmd_devices() -> Result<String, String> {
                 continue;
             }
             // The disk manager of the desktop knows the device best: it
-            // says where the device is mounted and which partitions it
-            // keeps for itself.
+            // says where the device is mounted, which filesystem it holds
+            // and which partitions it keeps for itself.
             let info = udisks_info(&device);
             if let Some(ref i) = info {
                 if i.ignore {
                     continue;
                 }
+            }
+            let has_fs = match &info {
+                Some(i) if i.has_filesystem() => true,
+                Some(i) if !i.fstype.is_empty() || !i.usage.is_empty() => false,
+                _ => volume_has_filesystem(&device),
+            };
+            // A stick or a drive on the USB bus is shown even when it is
+            // not formatted yet. An internal disk or partition is shown
+            // when it carries a filesystem, so a newly formatted volume
+            // appears in the devices panel and the sidebar.
+            if !removable && !usb && !has_fs {
+                continue;
             }
             let path = match info {
                 Some(ref i) if !i.mount.is_empty() => Some(i.mount.clone()),
@@ -5763,7 +5810,11 @@ fn cmd_devices() -> Result<String, String> {
                 Some(ref i) if !i.label.is_empty() => i.label.clone(),
                 _ => fs_label(&device).unwrap_or_default(),
             };
-            let kind = device_kind(&device, "");
+            let fstype = info
+                .as_ref()
+                .map(|i| i.fstype.as_str())
+                .unwrap_or("");
+            let kind = device_kind(&device, fstype);
             // The room of the device is only known when it is mounted.
             let (total, free) = match path {
                 Some(ref mount) => disk_info(Path::new(mount)).unwrap_or((0, 0)),
@@ -5778,7 +5829,7 @@ fn cmd_devices() -> Result<String, String> {
                 jbool(path.is_some()),
                 jstr(path.as_deref().unwrap_or("")),
                 jstr(kind),
-                jbool(removable_flag(disk)),
+                jbool(removable),
                 total,
                 free
             ));
@@ -9891,6 +9942,25 @@ mod tests {
         );
         assert_eq!(translation_key("    }"), None);
         assert_eq!(translation_key("QtObject {"), None);
+    }
+
+    #[test]
+    fn filesystem_devices_are_read_from_udisks() {
+        let data = parse_udisks_info(
+            "HintIgnore: false\nIdLabel: Data\nIdType: ntfs\nIdUsage: filesystem\nMountPoints:\n",
+        );
+        assert_eq!(data.label, "Data");
+        assert_eq!(data.fstype, "ntfs");
+        assert_eq!(data.usage, "filesystem");
+        assert!(!data.ignore);
+        assert!(data.has_filesystem());
+        let swap = parse_udisks_info("IdType: swap\nIdUsage: other\n");
+        assert!(!swap.has_filesystem());
+        let old = parse_udisks_info("IdType: ext4\n");
+        assert!(old.has_filesystem());
+        let ignored = parse_udisks_info("HintIgnore: true\n");
+        assert!(ignored.ignore);
+        assert!(!ignored.has_filesystem());
     }
 
     #[test]

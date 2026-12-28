@@ -95,12 +95,15 @@ QtObject {
             var ok = !!(res && res.ok);
             if (ok) {
                 disks.noticeText = successMessage;
-                disks.load();
-                Fs.loadPlaces();
             } else {
                 disks.errorText = res && res.error
                     ? String(res.error) : "The disk operation failed.";
             }
+            // An operation can fail after it already changed the disk, as
+            // when a partition was made but its format failed. Refresh in
+            // both cases so that what is there now is shown.
+            disks.load();
+            Fs.loadPlaces();
             if (callback)
                 callback(ok, res);
         }, true, null, 600000);
