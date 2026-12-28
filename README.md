@@ -94,8 +94,9 @@ binary.
   stand alone. Shortcuts are captured by clicking a row and pressing the key.
 * **Editable location bar** – double-click the address bar, also on the empty
   space beside the path, to type a custom path. A single click on a part of
-  the path walks to that folder. Auto-complete suggests directories and common
-  paths as you type.
+  the path walks to that folder. Auto-complete suggests folders as you type,
+  from any typed path or relative to the folder shown; `~` stands for the home
+  folder and dot folders appear after a dot is typed.
   A right click on the bar opens a menu: the path can be copied to the
   clipboard, a path from the clipboard can be pasted into it, and the bar can
   be made editable. While the path is written, the menu of the text holds
@@ -489,6 +490,7 @@ JSON per invocation:
 
 ```sh
 batik-helper list ~/Pictures
+batik-helper complete <text> <cwd> [limit]  # matching folders for the location bar
 batik-helper stat ~/Pictures/a.png
 batik-helper mkdir ~/Pictures/new
 batik-helper newfile ~/Pictures/notes.txt

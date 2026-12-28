@@ -722,6 +722,95 @@ fn marked_entries(path: &Path) -> Result<(Vec<Entry>, u64), String> {
     Ok((entries, mark))
 }
 
+/// Complete the folder path that is written at a location bar. Only
+/// folders that can be entered are offered: hidden folders appear after a
+/// dot is typed, the comparison ignores case, and the text after the last
+/// slash is the beginning of the folder name. A relative text is read from
+/// the folder that is shown, and `~` stands for the home folder.
+fn cmd_complete_path(text: &str, cwd: &str, limit: usize) -> Result<String, String> {
+    if text.is_empty() {
+        return Ok("{\"ok\":true,\"suggestions\":[]}".into());
+    }
+    let displayed = text;
+    let expanded = if displayed == "~" {
+        home_dir().to_string_lossy().into_owned()
+    } else if let Some(rest) = displayed.strip_prefix("~/") {
+        format!("{}/{}", home_dir().to_string_lossy(), rest)
+    } else {
+        displayed.to_string()
+    };
+
+    let (directory, prefix) = match expanded.rfind('/') {
+        Some(cut) => {
+            let dir = if cut == 0 { "/" } else { &expanded[..cut] };
+            (dir.to_string(), &expanded[cut + 1..])
+        }
+        None => (cwd.to_string(), expanded.as_str()),
+    };
+    if directory.is_empty() {
+        return Ok("{\"ok\":true,\"suggestions\":[]}".into());
+    }
+    let looked_up = if Path::new(&directory).is_absolute() {
+        directory.clone()
+    } else {
+        let base = if cwd.is_empty() {
+            match env::current_dir() {
+                Ok(dir) => dir.to_string_lossy().into_owned(),
+                Err(_) => return Ok("{\"ok\":true,\"suggestions\":[]}".into()),
+            }
+        } else {
+            cwd.to_string()
+        };
+        format!("{}/{}", base.trim_end_matches('/'), directory)
+    };
+    let dir_path = match clean_path(&looked_up) {
+        Some(path) => path,
+        None => return Ok("{\"ok\":true,\"suggestions\":[]}".into()),
+    };
+    let lower_prefix = prefix.to_lowercase();
+    let show_hidden = prefix.starts_with('.');
+    let mut found: Vec<String> = Vec::new();
+    let entries = match fs::read_dir(&dir_path) {
+        Ok(entries) => entries,
+        Err(_) => return Ok("{\"ok\":true,\"suggestions\":[]}".into()),
+    };
+    for item in entries.flatten() {
+        let name = match item.file_name().into_string() {
+            Ok(name) => name,
+            Err(_) => continue,
+        };
+        if name.starts_with('.') && !show_hidden {
+            continue;
+        }
+        if !name.to_lowercase().starts_with(&lower_prefix) {
+            continue;
+        }
+        let child = dir_path.join(&name);
+        if !fs::metadata(&child).map(|m| m.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let shown = clean_path(&child.to_string_lossy())
+            .unwrap_or(child)
+            .to_string_lossy()
+            .into_owned();
+        if !found.contains(&shown) {
+            found.push(shown);
+        }
+    }
+    found.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    let limit = limit.clamp(1, 100);
+    found.truncate(limit);
+    let suggestions: Vec<String> = found.iter().map(|p| jstr(p)).collect();
+    Ok(format!(
+        "{{\"ok\":true,\"suggestions\":[{}]}}",
+        suggestions.join(",")
+    ))
+}
+
 fn cmd_list(dir: &str) -> Result<String, String> {
     let path = PathBuf::from(dir);
     let md = fs::metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
@@ -4525,7 +4614,11 @@ fn cmd_archive_list_with_password(
         return Err(missing_message(&archive));
     }
     let kind = archive_kind(&archive);
-    let entries = archive::entries_with_password(&archive, &kind, password)?;
+    let entries = archive::with_parent_folders(archive::entries_with_password(
+        &archive,
+        &kind,
+        password,
+    )?);
     let files = entries.iter().filter(|e| !e.dir).count();
     let size: u64 = entries.iter().filter(|e| !e.dir).map(|e| e.size).sum();
     let body: Vec<String> = entries.iter().map(|e| e.to_json()).collect();
@@ -7924,6 +8017,14 @@ fn main() {
                 cmd_list(&rest[0])
             }
         }
+        "complete" => {
+            if rest.len() < 2 {
+                Err("complete requires <text> <cwd> [limit]".into())
+            } else {
+                let limit = rest.get(2).and_then(|s| s.parse::<usize>().ok()).unwrap_or(12);
+                cmd_complete_path(&rest[0], &rest[1], limit)
+            }
+        }
         "ffmpeg-status" => Ok(ffmpeg::status_json()),
         "ffmpeg-download" => {
             if rest.is_empty() {
@@ -8464,6 +8565,33 @@ fn say(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_completion_lists_the_matching_folders() {
+        let root = std::env::temp_dir().join(format!("batik-complete-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Alpha")).unwrap();
+        fs::create_dir_all(root.join("alpine")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::create_dir_all(root.join("other")).unwrap();
+        fs::write(root.join("alphabet.txt"), "not a folder").unwrap();
+        let base = root.to_string_lossy().into_owned();
+
+        let out = cmd_complete_path(&format!("{}/alp", base), "/", 8).unwrap();
+        assert!(out.contains(&jstr(&root.join("Alpha").to_string_lossy())), "{}", out);
+        assert!(out.contains(&jstr(&root.join("alpine").to_string_lossy())), "{}", out);
+        assert!(!out.contains("alphabet.txt"), "{}", out);
+        assert!(!out.contains(".hidden"), "{}", out);
+
+        let out = cmd_complete_path("alp", &base, 8).unwrap();
+        assert!(out.contains(&jstr(&root.join("Alpha").to_string_lossy())), "{}", out);
+        let out = cmd_complete_path("../.hi", &root.join("other").to_string_lossy(), 8).unwrap();
+        assert!(out.contains(&jstr(&root.join(".hidden").to_string_lossy())), "{}", out);
+        let out = cmd_complete_path(&format!("{}/missing/x", base), "/", 8).unwrap();
+        assert_eq!(out, "{\"ok\":true,\"suggestions\":[]}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_place_that_must_not_be_taken_away_is_told() {

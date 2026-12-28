@@ -5,6 +5,7 @@
 // 7z for the rest. The tools are told to list the archive and not to
 // unpack it, so that nothing is written while an archive is read.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,6 +37,39 @@ impl ArchiveEntry {
             jstr(&self.date)
         )
     }
+}
+
+/// Add the folders that are only known through the paths of the files in
+/// them. Many zip writers leave out the rows of the folders themselves; the
+/// viewer still needs them to show the folder icon and the name of the folder
+/// above what it holds. Explicit folder rows are kept as they are.
+pub(crate) fn with_parent_folders(entries: Vec<ArchiveEntry>) -> Vec<ArchiveEntry> {
+    let mut known: HashSet<String> = entries
+        .iter()
+        .map(|e| e.name.trim_end_matches('/').to_string())
+        .collect();
+    let mut added: Vec<ArchiveEntry> = Vec::new();
+    for entry in &entries {
+        let name = entry.name.trim_end_matches('/');
+        for (at, ch) in name.char_indices() {
+            if ch != '/' || at == 0 {
+                continue;
+            }
+            let parent = &name[..at];
+            if known.insert(parent.to_string()) {
+                added.push(ArchiveEntry {
+                    name: format!("{}/", parent),
+                    size: 0,
+                    dir: true,
+                    date: entry.date.clone(),
+                });
+            }
+        }
+    }
+    let mut all = entries;
+    all.extend(added);
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
 }
 
 /// The files that are in an archive. A password is needed when the names
@@ -578,6 +612,41 @@ fn read_error(stderr: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_that_are_only_in_names_are_listed() {
+        let entries = vec![
+            ArchiveEntry {
+                name: "top/sub/".into(),
+                size: 0,
+                dir: true,
+                date: "2026-11-20 15:34".into(),
+            },
+            ArchiveEntry {
+                name: "top/sub/a.txt".into(),
+                size: 6,
+                dir: false,
+                date: "2026-11-20 15:34".into(),
+            },
+            ArchiveEntry {
+                name: "other/b.txt".into(),
+                size: 3,
+                dir: false,
+                date: "2026-11-20 15:34".into(),
+            },
+        ];
+        let all = with_parent_folders(entries);
+        let folders: Vec<&str> = all
+            .iter()
+            .filter(|e| e.dir)
+            .map(|e| e.name.as_str())
+            .collect();
+        assert!(folders.contains(&"top/"), "{:?}", folders);
+        assert!(folders.contains(&"top/sub/"), "{:?}", folders);
+        assert!(folders.contains(&"other/"), "{:?}", folders);
+        assert_eq!(all.iter().filter(|e| e.dir).count(), 3);
+        assert_eq!(all.iter().filter(|e| !e.dir).count(), 2);
+    }
 
     #[test]
     fn a_row_of_unzip_is_read() {

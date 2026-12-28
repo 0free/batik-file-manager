@@ -14,6 +14,11 @@ import "../lib"
 
         // Auto-complete suggestions for typed paths.
         property var locationSuggestions: []
+        property string locationCompletionQuery: ""
+        property int locationCompletionGeneration: 0
+        // Filling the field at the start of an edit is not typing by hand:
+        // it must not open the suggestions for the path that is there.
+        property bool suppressLocationCompletion: false
 
         // The menu of the right click on the bar. It stands open until a
         // row is taken or the mouse clicks somewhere else.
@@ -66,15 +71,23 @@ import "../lib"
             closeSearchOptions();
             editText = Fs.path;
             locationSuggestions = [];
+            locationCompletionQuery = "";
+            locationCompletionGeneration++;
+            locationCompleteTimer.stop();
             locationEditing = true;
             // The field shows the path that is shown now.
+            suppressLocationCompletion = true;
             locationInput.setValue(editText);
+            suppressLocationCompletion = false;
             Qt.callLater(function () { locationInput.focusInput(); });
         }
 
         function cancelLocationEdit() {
             locationEditing = false;
+            locationCompleteTimer.stop();
+            locationCompletionGeneration++;
             locationSuggestions = [];
+            locationCompletionQuery = "";
             editText = "";
             closeLocationMenu();
         }
@@ -155,33 +168,44 @@ import "../lib"
             var picked = locationSuggestionsList.currentIndex;
             if (picked >= 0 && picked < bar.locationSuggestions.length)
                 path = bar.locationSuggestions[picked];
+            else if (path === "~")
+                path = Fs.homeDir();
+            else if (path.indexOf("~/") === 0)
+                path = Fs.homeDir() + path.substring(1);
             if (path.length > 0)
                 Fs.navigate(path);
             cancelLocationEdit();
         }
 
-        // Populate auto-complete suggestions from the visible entries that
-        // match the typed text.
+        // Ask the helper for the folders that continue what has been typed.
+        // The answer is only kept when the text and the edit are still the
+        // same, so an older listing never replaces a newer one.
         function updateLocationSuggestions(text) {
-            if (!text || text.length === 0) {
-                locationSuggestions = [];
+            if (suppressLocationCompletion)
                 return;
-            }
-            var matches = [];
-            var lower = text.toLowerCase();
-            for (var i = 0; i < Fs.visible.length; i++) {
-                var entry = Fs.visible[i];
-                if (entry.dir && (entry.name.toLowerCase().indexOf(lower) === 0
-                    || entry.path.toLowerCase().indexOf(lower) === 0))
-                    matches.push(entry.path);
-            }
-            // Add common absolute paths.
-            ["/home", "/", "/tmp", "/root", "/etc", "/var", "/usr"].forEach(function (p) {
-                if (p.toLowerCase().indexOf(lower) === 0 && matches.indexOf(p) === -1)
-                    matches.push(p);
-            });
-            locationSuggestions = matches.slice(0, 8);
+            locationCompletionGeneration++;
+            locationCompleteTimer.stop();
+            locationCompletionQuery = text || "";
+            locationSuggestions = [];
             locationSuggestionsList.currentIndex = -1;
+            if (locationCompletionQuery.length === 0)
+                return;
+            locationCompleteTimer.restart();
+        }
+
+        function loadLocationSuggestions() {
+            var query = locationCompletionQuery;
+            var generation = locationCompletionGeneration;
+            if (!locationEditing || query.length === 0)
+                return;
+            Helper.exec(["complete", query, Fs.path, "12"], function (res) {
+                if (!bar.locationEditing || query !== bar.editText
+                        || generation !== bar.locationCompletionGeneration)
+                    return;
+                bar.locationSuggestions = res && res.ok && res.suggestions
+                    ? res.suggestions : [];
+                locationSuggestionsList.currentIndex = -1;
+            }, true);
         }
 
         // The layer the panel and the catcher float in.
@@ -506,6 +530,13 @@ import "../lib"
     }
 
     // Editable location bar --------------------------------------------------
+    Timer {
+        id: locationCompleteTimer
+        interval: 100
+        repeat: false
+        onTriggered: bar.loadLocationSuggestions()
+    }
+
     AppInput {
         id: locationInput
         x: I18n.rtl ? 68 : 6
