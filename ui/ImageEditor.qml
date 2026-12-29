@@ -158,14 +158,6 @@ Item {
             spacing: 2
             LayoutMirroring.enabled: I18n.rtl
 
-            AppButton {
-                icon: "close"
-                closeButton: true
-                tooltip: I18n.t("imageEdit.close")
-                enabled: !blocked
-                onClicked: editor.requestClose()
-            }
-
             Text {
                 Layout.fillWidth: true
                 text: (PhotoEditor.dirty ? "• " : "") + PhotoEditor.name
@@ -251,6 +243,14 @@ Item {
                 tooltip: I18n.t("imageEdit.save")
                 enabled: PhotoEditor.dirty && !blocked
                 onClicked: editor.requestSave()
+            }
+
+            AppButton {
+                icon: "close"
+                closeButton: true
+                tooltip: I18n.t("imageEdit.close")
+                enabled: !blocked
+                onClicked: editor.requestClose()
             }
         }
     }

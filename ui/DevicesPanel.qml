@@ -178,10 +178,10 @@ Rectangle {
         height: 46
 
         Text {
-            anchors.left: I18n.rtl ? diskButton.right : closeButton.right
-            anchors.leftMargin: 8
-            anchors.right: I18n.rtl ? closeButton.left : diskButton.left
-            anchors.rightMargin: 8
+            anchors.left: I18n.rtl ? closeButton.right : parent.left
+            anchors.leftMargin: I18n.rtl ? 8 : 14
+            anchors.right: I18n.rtl ? parent.right : diskButton.left
+            anchors.rightMargin: I18n.rtl ? 8 : 8
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.t("devicesPanel.title")
             color: Theme.text
@@ -205,10 +205,10 @@ Rectangle {
 
         AppButton {
             id: refreshButton
-            anchors.right: I18n.rtl ? undefined : parent.right
-            anchors.left: I18n.rtl ? parent.left : undefined
-            anchors.rightMargin: I18n.rtl ? 0 : 8
-            anchors.leftMargin: I18n.rtl ? 8 : 0
+            anchors.right: I18n.rtl ? undefined : closeButton.left
+            anchors.left: I18n.rtl ? closeButton.right : undefined
+            anchors.rightMargin: I18n.rtl ? 0 : 2
+            anchors.leftMargin: I18n.rtl ? 2 : 0
             anchors.verticalCenter: parent.verticalCenter
             buttonSize: 30
             icon: "refresh"
@@ -218,10 +218,10 @@ Rectangle {
 
         AppButton {
             id: closeButton
-            anchors.left: I18n.rtl ? undefined : parent.left
-            anchors.right: I18n.rtl ? parent.right : undefined
-            anchors.leftMargin: I18n.rtl ? 0 : 8
-            anchors.rightMargin: I18n.rtl ? 8 : 0
+            anchors.left: I18n.rtl ? parent.left : undefined
+            anchors.right: I18n.rtl ? undefined : parent.right
+            anchors.leftMargin: I18n.rtl ? 8 : 0
+            anchors.rightMargin: I18n.rtl ? 0 : 8
             anchors.verticalCenter: parent.verticalCenter
             buttonSize: 30
             icon: "close"

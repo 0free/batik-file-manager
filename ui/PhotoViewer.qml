@@ -349,14 +349,6 @@ Rectangle {
             spacing: 2
             LayoutMirroring.enabled: I18n.rtl
 
-            AppButton {
-                icon: "close"
-                closeButton: true
-                buttonSize: Config.photoIconSize
-                tooltip: I18n.t("photos.close")
-                onClicked: Photos.close()
-            }
-
             Text {
                 id: titleText
                 Layout.fillWidth: true
@@ -442,6 +434,19 @@ Rectangle {
                 buttonSize: Config.photoIconSize
                 tooltip: I18n.t("imageEdit.open")
                 onClicked: PhotoEditor.open(Photos.entry)
+            }
+
+            Item {
+                Layout.preferredWidth: Theme.spacingSmall
+                Layout.fillHeight: true
+            }
+
+            AppButton {
+                icon: "close"
+                closeButton: true
+                buttonSize: Config.photoIconSize
+                tooltip: I18n.t("photos.close")
+                onClicked: Photos.close()
             }
         }
     }

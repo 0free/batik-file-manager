@@ -344,15 +344,6 @@ Item {
                 Layout.fillWidth: true
                 spacing: 4
 
-                AppButton {
-                    buttonSize: 30
-                    icon: "close"
-                    closeButton: true
-                    enabled: !Disks.busy
-                    tooltip: I18n.t("common.close")
-                    onClicked: manager.close()
-                }
-
                 Text {
                     text: "Disk Manager"
                     color: Theme.text
@@ -375,6 +366,15 @@ Item {
                     enabled: !Disks.busy
                     tooltip: "Refresh disks"
                     onClicked: Disks.load()
+                }
+
+                AppButton {
+                    buttonSize: 30
+                    icon: "close"
+                    closeButton: true
+                    enabled: !Disks.busy
+                    tooltip: I18n.t("common.close")
+                    onClicked: manager.close()
                 }
             }
 

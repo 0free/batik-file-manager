@@ -386,13 +386,6 @@ Item {
             spacing: Theme.spacingSmall
             LayoutMirroring.enabled: I18n.rtl
 
-            AppButton {
-                icon: "close"
-                closeButton: true
-                tooltip: I18n.t("editor.close")
-                onClicked: window.requestClose()
-            }
-
             Text {
                 Layout.fillWidth: true
                 text: Editor.name
@@ -452,6 +445,13 @@ Item {
                 icon: "save"
                 tooltip: I18n.t("editor.save")
                 onClicked: Editor.save()
+            }
+
+            AppButton {
+                icon: "close"
+                closeButton: true
+                tooltip: I18n.t("editor.close")
+                onClicked: window.requestClose()
             }
         }
     }

@@ -115,14 +115,6 @@ Rectangle {
             spacing: 2
             LayoutMirroring.enabled: I18n.rtl
 
-            AppButton {
-                icon: "close"
-                closeButton: true
-                buttonSize: Config.videoIconSize
-                tooltip: I18n.t("videos.close")
-                onClicked: Videos.close()
-            }
-
             Text {
                 Layout.fillWidth: true
                 text: Videos.title
@@ -130,6 +122,19 @@ Rectangle {
                 font.pixelSize: Theme.fontSize
                 elide: Text.ElideMiddle
                 horizontalAlignment: I18n.alignment
+            }
+
+            Item {
+                Layout.preferredWidth: Theme.spacingSmall
+                Layout.fillHeight: true
+            }
+
+            AppButton {
+                icon: "close"
+                closeButton: true
+                buttonSize: Config.videoIconSize
+                tooltip: I18n.t("videos.close")
+                onClicked: Videos.close()
             }
         }
     }

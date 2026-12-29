@@ -318,9 +318,8 @@ Item {
                 height: 24
 
                 Text {
-                    anchors.left: I18n.rtl ? parent.left : closeButton.right
-                    anchors.leftMargin: I18n.rtl ? 0 : 8
-                    anchors.right: I18n.rtl ? closeButton.left : parent.right
+                    anchors.left: I18n.rtl ? closeButton.right : parent.left
+                    anchors.right: I18n.rtl ? parent.right : closeButton.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: I18n.t("periods.title")
@@ -333,8 +332,8 @@ Item {
 
                 AppButton {
                     id: closeButton
-                    anchors.left: I18n.rtl ? undefined : parent.left
-                    anchors.right: I18n.rtl ? parent.right : undefined
+                    anchors.left: I18n.rtl ? parent.left : undefined
+                    anchors.right: I18n.rtl ? undefined : parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     buttonSize: 24
                     icon: "close"
