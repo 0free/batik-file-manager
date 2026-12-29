@@ -244,10 +244,10 @@ Rectangle {
         height: 46
 
         Text {
-            anchors.left: I18n.rtl ? undefined : parent.left
-            anchors.right: I18n.rtl ? parent.right : undefined
-            anchors.leftMargin: panel.padding
-            anchors.rightMargin: panel.padding
+            anchors.left: I18n.rtl ? parent.left : closeButton.right
+            anchors.leftMargin: I18n.rtl ? panel.padding : 8
+            anchors.right: I18n.rtl ? closeButton.left : parent.right
+            anchors.rightMargin: I18n.rtl ? 8 : panel.padding
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.t("settings.title")
             color: Theme.text
@@ -257,12 +257,14 @@ Rectangle {
         }
 
         AppButton {
-            anchors.right: I18n.rtl ? undefined : parent.right
-            anchors.left: I18n.rtl ? parent.left : undefined
-            anchors.leftMargin: I18n.rtl ? panel.padding - 6 : 0
-            anchors.rightMargin: I18n.rtl ? 0 : panel.padding - 6
+            id: closeButton
+            anchors.left: I18n.rtl ? undefined : parent.left
+            anchors.right: I18n.rtl ? parent.right : undefined
+            anchors.leftMargin: I18n.rtl ? 0 : panel.padding - 6
+            anchors.rightMargin: I18n.rtl ? panel.padding - 6 : 0
             anchors.verticalCenter: parent.verticalCenter
             icon: "close"
+            closeButton: true
             tooltip: I18n.t("settings.close")
             buttonSize: 30
             onClicked: Config.showSettings = false
@@ -546,6 +548,7 @@ Rectangle {
                             height: 30
                             buttonSize: 22
                             icon: "close"
+                            closeButton: true
                             tooltip: I18n.t("tabs.removeStartupPath")
                             onClicked: Config.removeStartupTab(index)
                         }

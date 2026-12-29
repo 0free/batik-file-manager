@@ -40,19 +40,37 @@ Item {
         onPressed: window.startSystemMove()
     }
 
+    // Window close button: the top-left corner in left-to-right languages,
+    // mirrored to the top-right in right-to-left ones.
+    AppButton {
+        id: windowClose
+        anchors.left: I18n.rtl ? undefined : parent.left
+        anchors.right: I18n.rtl ? parent.right : undefined
+        anchors.leftMargin: I18n.rtl ? 0 : Theme.spacingSmall
+        anchors.rightMargin: I18n.rtl ? Theme.spacingSmall : 0
+        anchors.verticalCenter: parent.verticalCenter
+        icon: "close"
+        closeButton: true
+        mirrorIcon: false
+        tooltip: I18n.t("window.close")
+        buttonSize: 28
+        onClicked: bar.closeRequested()
+    }
+
     // TabsBar ---------------------------------------------------------------
     TabsBar {
         id: tabs
-        anchors.left: I18n.rtl ? undefined : parent.left
-        anchors.right: I18n.rtl ? parent.right : undefined
-        anchors.leftMargin: Theme.spacing + 4
-        anchors.rightMargin: Theme.spacing + 4
+        anchors.left: I18n.rtl ? undefined : windowClose.right
+        anchors.right: I18n.rtl ? windowClose.left : undefined
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
         anchors.verticalCenter: parent.verticalCenter
         height: implicitHeight
         width: I18n.rtl
-            ? Math.max(0, parent.width - Theme.spacing - 4
+            ? Math.max(0, parent.width - Theme.spacingSmall - windowClose.width - 4
                 - (strip.visible ? strip.x + strip.width + 8 : controls.x + controls.width + 8))
-            : Math.max(0, (strip.visible ? strip.x : controls.x) - 8 - Theme.spacing - 4)
+            : Math.max(0, (strip.visible ? strip.x : controls.x) - 8
+                - windowClose.width - Theme.spacingSmall - 4)
         onTabSelected: (index) => window.activateTab(index)
         onTabCloseRequested: (index) => window.closeTab(index)
         onAddRequested: window.addTab()
@@ -104,14 +122,6 @@ Item {
             tooltip: I18n.t("window.maximise")
             buttonSize: 28
             onClicked: window.maximized = !window.maximized
-        }
-
-        AppButton {
-            icon: "close"
-            mirrorIcon: false
-            tooltip: I18n.t("window.close")
-            buttonSize: 28
-            onClicked: bar.closeRequested()
         }
     }
 }

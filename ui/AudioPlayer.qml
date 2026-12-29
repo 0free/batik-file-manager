@@ -87,6 +87,14 @@ Rectangle {
             spacing: Theme.spacingSmall
             LayoutMirroring.enabled: I18n.rtl
 
+            AppButton {
+                icon: "close"
+                closeButton: true
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("audio.close")
+                onClicked: Audios.close()
+            }
+
             Text {
                 Layout.fillWidth: true
                 text: Audios.title
@@ -94,13 +102,6 @@ Rectangle {
                 font.pixelSize: Theme.fontSize
                 elide: Text.ElideMiddle
                 horizontalAlignment: I18n.alignment
-            }
-
-            AppButton {
-                icon: "close"
-                buttonSize: Theme.toolbarIconSize
-                tooltip: I18n.t("audio.close")
-                onClicked: Audios.close()
             }
         }
     }

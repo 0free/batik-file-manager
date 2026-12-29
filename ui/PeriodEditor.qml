@@ -318,8 +318,9 @@ Item {
                 height: 24
 
                 Text {
-                    anchors.left: I18n.rtl ? closeButton.right : parent.left
-                    anchors.right: I18n.rtl ? parent.right : closeButton.left
+                    anchors.left: I18n.rtl ? parent.left : closeButton.right
+                    anchors.leftMargin: I18n.rtl ? 0 : 8
+                    anchors.right: I18n.rtl ? closeButton.left : parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: I18n.t("periods.title")
@@ -330,21 +331,16 @@ Item {
                     horizontalAlignment: I18n.alignment
                 }
 
-                Icon {
+                AppButton {
                     id: closeButton
-                    anchors.left: I18n.rtl ? parent.left : undefined
-                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.left: I18n.rtl ? undefined : parent.left
+                    anchors.right: I18n.rtl ? parent.right : undefined
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 22
-                    height: 22
-                    iconSize: 14
-                    source: Icons.file("close")
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: editor.close()
-                    }
+                    buttonSize: 24
+                    icon: "close"
+                    closeButton: true
+                    tooltip: I18n.t("common.close")
+                    onClicked: editor.close()
                 }
             }
 

@@ -1676,6 +1676,7 @@ Item {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 1;
         Fs.resetProgressItem();
+        Fs.progressKind = "compress";
         // Where the first thing packed stands, and the folder the archive
         // is made in: the same words every other picture carries.
         Fs.progressSourceDir = Fs.parentDirOf(sources[0]);

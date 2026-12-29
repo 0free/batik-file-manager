@@ -90,9 +90,9 @@ Item {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
+                    anchors.leftMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
                     anchors.right: parent.right
-                    anchors.rightMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
+                    anchors.rightMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: Config.tabLabel(tab.modelData)
                     color: tab.active ? Theme.text : Theme.textDim
@@ -105,8 +105,8 @@ Item {
                 MouseArea {
                     id: tabMouse
                     anchors.fill: parent
-                    anchors.leftMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
-                    anchors.rightMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
+                    anchors.leftMargin: !I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
+                    anchors.rightMargin: I18n.rtl && tab.endShown ? closeButton.width + 6 : 0
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     z: 1
@@ -146,8 +146,8 @@ Item {
 
                 AppButton {
                     id: closeButton
-                    anchors.left: I18n.rtl ? parent.left : undefined
-                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.left: I18n.rtl ? undefined : parent.left
+                    anchors.right: I18n.rtl ? parent.right : undefined
                     anchors.leftMargin: 4
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
@@ -155,6 +155,7 @@ Item {
                     height: tab.height * 0.75
                     buttonSize: tab.height * 0.65
                     icon: "close"
+                    closeButton: true
                     tooltip: I18n.t("tabs.close")
                     visible: Config.openTabs.length > 1 && !tab.showNumber
                     z: 3
@@ -166,8 +167,8 @@ Item {
                 // number key does the switching, and so does clicking it.
                 Rectangle {
                     id: numberBubble
-                    anchors.left: I18n.rtl ? parent.left : undefined
-                    anchors.right: I18n.rtl ? undefined : parent.right
+                    anchors.left: I18n.rtl ? undefined : parent.left
+                    anchors.right: I18n.rtl ? parent.right : undefined
                     anchors.leftMargin: 4
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter

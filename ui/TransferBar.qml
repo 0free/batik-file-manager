@@ -25,6 +25,14 @@ Item {
     readonly property real opItemDone: localWork ? Fs.progressItemDone : Fs.backgroundItemDone
     readonly property real opItemTotal: localWork ? Fs.progressItemTotal : Fs.backgroundItemTotal
     readonly property real opSpeed: localWork ? Fs.progressSpeed : Fs.backgroundSpeed
+    readonly property string workKind: localWork ? Fs.progressKind : Fs.backgroundKind
+    readonly property string stopText: workKind === "copy" ? "Stop copying"
+        : workKind === "move" ? "Stop moving"
+        : workKind === "delete" ? "Stop deleting"
+        : workKind === "trash" ? "Stop trashing"
+        : workKind === "compress" ? "Stop compressing"
+        : workKind === "extract" ? "Stop extracting"
+        : "Stop"
     visible: opActive
     implicitWidth: bubbleSize
     implicitHeight: bubbleSize
@@ -207,6 +215,12 @@ Item {
         function onBackgroundFractionChanged() { ring.requestPaint() }
         function onBackgroundItemDoneChanged() { ring.requestPaint() }
         function onBackgroundItemTotalChanged() { ring.requestPaint() }
+        function onBackgroundFinishedChanged() {
+            if (!bar.localWork && Fs.backgroundFinished) {
+                hideTimer.stop();
+                bar.popupShown = true;
+            }
+        }
     }
 
     Component.onCompleted: ring.requestPaint()
@@ -229,7 +243,7 @@ Item {
         id: popup
         visible: bar.popupShown
         width: 340
-        height: words.implicitHeight + Theme.spacing * 2
+        height: popupLayout.implicitHeight + Theme.spacing * 2
         anchors.right: parent.right
         anchors.bottom: parent.top
         radius: Theme.radiusSmall
@@ -242,8 +256,8 @@ Item {
             id: popupHover
         }
 
-        RowLayout {
-            id: words
+        ColumnLayout {
+            id: popupLayout
             anchors.fill: parent
             anchors.margins: Theme.spacing
             spacing: Theme.spacing
@@ -260,6 +274,15 @@ Item {
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                     elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: !bar.localWork && Fs.backgroundFinished
+                    text: "Finished"
+                    color: Theme.success
+                    font.pixelSize: Theme.fontSizeSmall
+                    horizontalAlignment: I18n.alignment
                 }
 
                 Text {
@@ -374,31 +397,120 @@ Item {
                 }
             }
 
-            Rectangle {
-                id: cancelButton
-                Layout.alignment: Qt.AlignVCenter
-                implicitWidth: Math.max(24, cancelText.implicitWidth + Theme.spacing)
-                implicitHeight: Math.max(24, cancelText.implicitHeight + Theme.spacingSmall)
-                radius: Theme.radiusSmall
-                color: cancelMouse.containsMouse ? Theme.surfaceHover : "transparent"
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.t("common.cancel")
-                Accessible.onPressAction: bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
+            // Every action stands on one lower row so that the words above
+            // keep their full width and the buttons stay easy to reach.
+            RowLayout {
+                id: actionRow
+                Layout.fillWidth: true
+                spacing: Theme.spacingSmall
+                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-                Text {
-                    id: cancelText
-                    anchors.centerIn: parent
-                    text: "×"
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall
+                Item {
+                    Layout.fillWidth: true
                 }
 
-                MouseArea {
-                    id: cancelMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
+                Rectangle {
+                    id: stopButton
+                    visible: bar.localWork || !Fs.backgroundFinished
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Math.ceil(stopText.implicitWidth + 6)
+                    implicitHeight: Math.ceil(stopText.implicitHeight + 6)
+                    radius: Theme.radiusSmall
+                    color: stopMouse.containsMouse && (bar.localWork || !Fs.backgroundActionBusy)
+                        ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
+                    opacity: bar.localWork || !Fs.backgroundActionBusy ? 1 : 0.45
+                    Accessible.role: Accessible.Button
+                    Accessible.name: bar.stopText
+                    Accessible.onPressAction: if (bar.localWork || !Fs.backgroundActionBusy)
+                        bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
+
+                    Text {
+                        id: stopText
+                        anchors.centerIn: parent
+                        text: bar.stopText
+                        color: Theme.readableTextOn(Theme.danger)
+                        font.pixelSize: Theme.fontSizeSmall
+                    }
+
+                    MouseArea {
+                        id: stopMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!bar.localWork && Fs.backgroundActionBusy)
+                                return;
+                            bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: undoButton
+                    visible: !bar.localWork && Fs.backgroundFinished && Fs.backgroundUndoAvailable
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Math.ceil(undoText.implicitWidth + 6)
+                    implicitHeight: Math.ceil(undoText.implicitHeight + 6)
+                    radius: Theme.radiusSmall
+                    color: undoMouse.containsMouse && !Fs.backgroundActionBusy
+                        ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
+                    opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Undo"
+                    Accessible.onPressAction: if (!Fs.backgroundActionBusy) Fs.undoBackgroundOperation()
+
+                    Text {
+                        id: undoText
+                        anchors.centerIn: parent
+                        text: "Undo"
+                        color: Theme.accentText
+                        font.pixelSize: Theme.fontSizeSmall
+                    }
+
+                    MouseArea {
+                        id: undoMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!Fs.backgroundActionBusy)
+                                Fs.undoBackgroundOperation();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: finishButton
+                    visible: !bar.localWork && Fs.backgroundFinished
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Math.ceil(finishText.implicitWidth + 6)
+                    implicitHeight: Math.ceil(finishText.implicitHeight + 6)
+                    radius: Theme.radiusSmall
+                    color: finishMouse.containsMouse && !Fs.backgroundActionBusy
+                        ? Qt.lighter(Theme.success, 1.12) : Theme.success
+                    opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Finish"
+                    Accessible.onPressAction: if (!Fs.backgroundActionBusy) Fs.finishBackgroundOperation()
+
+                    Text {
+                        id: finishText
+                        anchors.centerIn: parent
+                        text: "Finish"
+                        color: Theme.readableTextOn(Theme.success)
+                        font.pixelSize: Theme.fontSizeSmall
+                    }
+
+                    MouseArea {
+                        id: finishMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!Fs.backgroundActionBusy)
+                                Fs.finishBackgroundOperation();
+                        }
+                    }
                 }
             }
         }

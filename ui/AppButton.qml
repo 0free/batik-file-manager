@@ -13,6 +13,7 @@ Item {
     property bool checked: false
     property string tooltip: ""
     property bool mirrorIcon: true
+    property bool closeButton: false
     property bool draggable: false
     property int buttonSize: Theme.toolbarIconSize
     property bool tipVisible: false
@@ -41,10 +42,13 @@ Item {
 
     Rectangle {
         id: background
-        anchors.fill: parent
-        anchors.margins: 2
-        radius: Theme.radiusSmall
-        color: control.checked ? Theme.accent : (hover.containsMouse && control.enabled ? Theme.surfaceHover : "transparent")
+        anchors.centerIn: control
+        width: control.closeButton ? Math.min(control.width, control.height) - 4 : control.width - 4
+        height: control.closeButton ? width : control.height - 4
+        radius: control.closeButton ? width / 2 : Theme.radiusSmall
+        color: control.closeButton
+            ? (hover.containsMouse && control.enabled ? Qt.lighter(Theme.crimson, 1.15) : Theme.crimson)
+            : (control.checked ? Theme.accent : (hover.containsMouse && control.enabled ? Theme.surfaceHover : "transparent"))
         Behavior on color {
             ColorAnimation {
                 duration: 110
@@ -63,7 +67,8 @@ Item {
         // not looked for.
         source: control.icon.length === 0
             ? ""
-            : (control.checked ? Icons.white(control.icon) : Icons.file(control.icon))
+            : ((control.checked || control.closeButton)
+                ? Icons.white(control.icon) : Icons.file(control.icon))
         mirrored: control.mirrorIcon && I18n.rtl
         opacity: control.enabled ? 1 : 0.4
         Behavior on opacity {

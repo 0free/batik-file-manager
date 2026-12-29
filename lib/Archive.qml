@@ -457,6 +457,7 @@ QtObject {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 0;
         Fs.resetProgressItem();
+        Fs.progressKind = "compress";
         Fs.progressSourceDir = Fs.parentDirOf(source);
         Fs.progressDestination = Fs.progressSourceDir;
         Fs.progressActive = true;
@@ -809,6 +810,7 @@ QtObject {
         Fs.progressCurrent = 0;
         Fs.progressTotal = 0;
         Fs.resetProgressItem();
+        Fs.progressKind = "extract";
         // Where the archive stands, and where the unpacked files land, so
         // that this picture's words say as much as any other's.
         Fs.progressSourceDir = Fs.parentDirOf(job.path);

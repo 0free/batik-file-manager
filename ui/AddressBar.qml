@@ -608,6 +608,7 @@ import "../lib"
         height: 28
         buttonSize: 24
         icon: "close"
+        closeButton: true
         tooltip: I18n.t("common.cancel")
         visible: bar.locationEditing
         onClicked: bar.cancelLocationEdit()

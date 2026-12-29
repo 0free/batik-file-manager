@@ -158,6 +158,7 @@ ShellRoot {
     readonly property color textDim: dark ? "#97a3b6" : "#57606c"
     readonly property color border: dark ? "#2a313d" : "#d5dbe5"
     readonly property color danger: dark ? "#f4685f" : "#cf222e"
+    readonly property color crimson: "#dc143c"
 
     // The accent of the user. A name that is not one of the accents
     // (the name comes from a file) falls back to blue; "system" takes
@@ -1377,15 +1378,18 @@ ShellRoot {
         property string icon: ""
         property bool primary: false
         property bool enabledButton: true
+        readonly property bool isClose: icon === "close"
         signal clicked
         implicitWidth: 36
         implicitHeight: 36
-        radius: root.uiRadius
+        radius: isClose ? width / 2 : root.uiRadius
         color: !enabledButton ? root.surface
+            : isClose ? (buttonMouse.containsMouse
+                ? Qt.lighter(root.crimson, 1.15) : root.crimson)
             : primary ? root.accent
             : buttonMouse.containsMouse ? root.surfaceHover : root.surface
         border.width: 1
-        border.color: primary ? root.accent : root.border
+        border.color: primary || isClose ? (isClose ? root.crimson : root.accent) : root.border
         opacity: enabledButton ? 1 : 0.45
 
         Image {
@@ -1394,7 +1398,7 @@ ShellRoot {
             height: 20
             // The white marks stay batik's own on the accent button;
             // the others follow the icon theme of the user.
-            source: (buttonRoot.primary && buttonRoot.enabledButton)
+            source: ((buttonRoot.primary || buttonRoot.isClose) && buttonRoot.enabledButton)
                 ? root.uriFor(root.repoPath + "/icons/uiw/"
                     + buttonRoot.icon + ".svg")
                 : root.uiIcon(buttonRoot.icon)

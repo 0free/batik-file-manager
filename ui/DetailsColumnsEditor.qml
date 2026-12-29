@@ -50,10 +50,10 @@ Rectangle {
         height: 46
 
         Text {
-            anchors.left: I18n.rtl ? closeButton.right : parent.left
-            anchors.leftMargin: I18n.rtl ? 8 : 14
-            anchors.right: I18n.rtl ? parent.right : closeButton.left
-            anchors.rightMargin: I18n.rtl ? 14 : 8
+            anchors.left: I18n.rtl ? parent.left : closeButton.right
+            anchors.leftMargin: I18n.rtl ? 14 : 8
+            anchors.right: I18n.rtl ? closeButton.left : parent.right
+            anchors.rightMargin: I18n.rtl ? 8 : 14
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.t("settings.detailColumns")
             color: Theme.text
@@ -64,13 +64,14 @@ Rectangle {
 
         AppButton {
             id: closeButton
-            anchors.left: I18n.rtl ? parent.left : undefined
-            anchors.right: I18n.rtl ? undefined : parent.right
-            anchors.leftMargin: I18n.rtl ? 8 : 0
-            anchors.rightMargin: I18n.rtl ? 0 : 8
+            anchors.left: I18n.rtl ? undefined : parent.left
+            anchors.right: I18n.rtl ? parent.right : undefined
+            anchors.leftMargin: I18n.rtl ? 0 : 8
+            anchors.rightMargin: I18n.rtl ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
             buttonSize: 30
             icon: "close"
+            closeButton: true
             tooltip: I18n.t("settings.close")
             onClicked: editor.close()
         }

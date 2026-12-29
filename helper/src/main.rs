@@ -2152,6 +2152,163 @@ impl Drop for TemporaryArchive {
     }
 }
 
+/// One change made by a queued transfer, kept so that the work can be
+/// taken back until the user presses Finish.
+#[derive(Clone)]
+enum UndoOp {
+    Remove(PathBuf),
+    Restore(PathBuf, PathBuf),
+}
+
+fn undo_manifest_path(root: &Path, job_id: &str, index: usize) -> PathBuf {
+    root.join("undo").join(job_id).join(format!("{}.json", index))
+}
+
+fn render_undo_ops(ops: &[UndoOp]) -> String {
+    let items: Vec<String> = ops
+        .iter()
+        .map(|op| match op {
+            UndoOp::Remove(path) => format!(
+                "{{\"op\":\"remove\",\"path\":{}}}",
+                jstr(&path.to_string_lossy())
+            ),
+            UndoOp::Restore(path, backup) => format!(
+                "{{\"op\":\"restore\",\"path\":{},\"backup\":{}}}",
+                jstr(&path.to_string_lossy()),
+                jstr(&backup.to_string_lossy())
+            ),
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+fn write_undo_manifest(path: &Path, ops: &[UndoOp]) -> Result<(), String> {
+    write_private_file(path, &render_undo_ops(ops))
+}
+
+fn read_undo_manifest(path: &Path) -> Result<Vec<UndoOp>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let value = json_parse(&text).ok_or_else(|| format!("{}: bad undo record", path.display()))?;
+    let J::Arr(items) = value else {
+        return Err(format!("{}: bad undo record", path.display()));
+    };
+    let mut ops = Vec::new();
+    for item in items {
+        let op = jget_text(&item, "op");
+        let path = PathBuf::from(jget_text(&item, "path"));
+        if path.as_os_str().is_empty() {
+            return Err(format!("{}: bad undo record", path.display()));
+        }
+        match op.as_str() {
+            "remove" => ops.push(UndoOp::Remove(path)),
+            "restore" => {
+                let backup = PathBuf::from(jget_text(&item, "backup"));
+                if backup.as_os_str().is_empty() {
+                    return Err(format!("{}: bad undo record", path.display()));
+                }
+                ops.push(UndoOp::Restore(path, backup));
+            }
+            _ => return Err(format!("{}: bad undo record", path.display())),
+        }
+    }
+    Ok(ops)
+}
+
+fn remove_undo_entry(path: &Path) -> Result<(), String> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {}", path.display(), e)),
+    };
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        if meta.permissions().mode() & 0o700 != 0o700 {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+        }
+        let entries = fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        for item in entries {
+            let item = item.map_err(|e| format!("{}: {}", path.display(), e))?;
+            remove_undo_entry(&item.path())?;
+        }
+        fs::remove_dir(path).map_err(|e| format!("{}: {}", path.display(), e))
+    } else {
+        fs::remove_file(path).map_err(|e| format!("{}: {}", path.display(), e))
+    }
+}
+
+/// Put the places back the way they were before the transfers of one job.
+fn apply_undo_ops(ops: &[UndoOp]) -> Result<(), String> {
+    for op in ops.iter().rev() {
+        match op {
+            UndoOp::Remove(path) => remove_undo_entry(path)?,
+            UndoOp::Restore(path, backup) => {
+                if entry_exists(backup) {
+                    if entry_exists(path) {
+                        remove_undo_entry(path)?;
+                    }
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|e| format!("{}: {}", parent.display(), e))?;
+                    }
+                    fs::rename(backup, path)
+                        .map_err(|e| format!("{}: {}", path.display(), e))?;
+                } else if !entry_exists(path) {
+                    return Err(format!(
+                        "{} cannot be restored: its saved copy is gone",
+                        path.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn undo_job(root: &Path, job_id: &str) -> Result<(), String> {
+    let dir = root.join("undo").join(job_id);
+    if !entry_exists(&dir) {
+        return Ok(());
+    }
+    let mut manifests: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {}", dir.display(), e))?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().map(|e| e == "json").unwrap_or(false))
+        .collect();
+    manifests.sort();
+    let mut all = Vec::new();
+    for manifest in manifests {
+        all.extend(read_undo_manifest(&manifest)?);
+    }
+    apply_undo_ops(&all)?;
+    fs::remove_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    let _ = fs::remove_dir(root.join("undo"));
+    Ok(())
+}
+
+fn finish_job_undo(root: &Path, job_id: &str) -> Result<(), String> {
+    let dir = root.join("undo").join(job_id);
+    if !entry_exists(&dir) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {}", dir.display(), e))?
+        .flatten()
+    {
+        let manifest = entry.path();
+        if manifest.extension().map(|e| e == "json").unwrap_or(false) {
+            for op in read_undo_manifest(&manifest)? {
+                if let UndoOp::Restore(_, backup) = op {
+                    remove_undo_entry(&backup)?;
+                }
+            }
+            let _ = fs::remove_file(&manifest);
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir(root.join("undo"));
+    Ok(())
+}
+
 fn install_staged(
     staged: &Path,
     target: &Path,
@@ -2181,7 +2338,12 @@ fn install_staged(
 /// Put the contents of a folder into a folder that is already there. Files
 /// with the same name are replaced one by one; the files that only the
 /// destination holds stay.
-fn merge_directory(from: &Path, target: &Path, reporter: &mut ProgressReporter) -> Result<(), String> {
+fn merge_directory(
+    from: &Path,
+    target: &Path,
+    reporter: &mut ProgressReporter,
+    mut undo: Option<&mut Vec<UndoOp>>,
+) -> Result<(), String> {
     let entries = fs::read_dir(from).map_err(|e| format!("{}: {}", from.display(), e))?;
     for item in entries {
         let item = item.map_err(|e| format!("{}: {}", from.display(), e))?;
@@ -2194,20 +2356,29 @@ fn merge_directory(from: &Path, target: &Path, reporter: &mut ProgressReporter) 
             .map(|m| m.is_dir())
             .unwrap_or(false);
         if src_is_dir && dst_is_dir {
-            merge_directory(&src, &dst, reporter)?;
+            merge_directory(&src, &dst, reporter, undo.as_deref_mut())?;
             continue;
         }
-        let backup = copy_to_target(&src, &dst, true, reporter)?;
+        let keep = undo.is_some();
+        let backup = copy_to_target(&src, &dst, true, reporter, undo.as_deref_mut())?;
         if let Some(backup) = backup {
-            // The file is in its place. A backup that cannot be removed is
-            // a leftover only, it must not stop the merge.
-            let _ = remove_entry(&backup);
+            if !keep {
+                // The file is in its place. A backup that cannot be removed is
+                // a leftover only, it must not stop the merge.
+                let _ = remove_entry(&backup);
+            }
         }
     }
     Ok(())
 }
 
-fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut ProgressReporter) -> Result<Option<PathBuf>, String> {
+fn copy_to_target(
+    from: &Path,
+    target: &Path,
+    overwrite: bool,
+    reporter: &mut ProgressReporter,
+    mut undo: Option<&mut Vec<UndoOp>>,
+) -> Result<Option<PathBuf>, String> {
     ensure_not_inside_source(from, target)?;
     if entry_exists(target) && !overwrite {
         return Err(format!("{} already exists", target.display()));
@@ -2222,7 +2393,7 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut Pr
         .map(|m| m.is_dir())
         .unwrap_or(false);
     if entry_exists(target) && overwrite && from_is_dir && target_is_dir {
-        merge_directory(from, target, reporter)?;
+        merge_directory(from, target, reporter, undo.as_deref_mut())?;
         return Ok(None);
     }
     if let Some(parent) = target.parent() {
@@ -2236,7 +2407,12 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut Pr
     // be put back when the replacing copy fails.
     if !entry_exists(target) {
         return match copy_recursive(from, target, reporter) {
-            Ok(()) => Ok(None),
+            Ok(()) => {
+                if let Some(ops) = undo.as_deref_mut() {
+                    ops.push(UndoOp::Remove(target.to_path_buf()));
+                }
+                Ok(None)
+            }
             Err(error) => {
                 if entry_exists(target) {
                     let _ = remove_entry(target);
@@ -2256,7 +2432,12 @@ fn copy_to_target(from: &Path, target: &Path, overwrite: bool, reporter: &mut Pr
         return Err(error);
     }
     match install_staged(&staged, target, overwrite) {
-        Ok(backup) => Ok(backup),
+        Ok(backup) => {
+            if let (Some(ops), Some(saved)) = (undo.as_deref_mut(), backup.as_ref()) {
+                ops.push(UndoOp::Restore(target.to_path_buf(), saved.clone()));
+            }
+            Ok(backup)
+        }
         Err(error) => {
             if entry_exists(&staged) {
                 let _ = remove_entry(&staged);
@@ -2314,7 +2495,12 @@ fn cmd_transfer_check(sources: &[String], dst: &str) -> Result<String, String> {
     ))
 }
 
-fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+fn cmd_copy_impl(
+    src: &str,
+    dst: &str,
+    overwrite: bool,
+    undo_manifest: Option<&Path>,
+) -> Result<String, String> {
     let (from, target) = transfer_target(src, dst)?;
     if from == target {
         return Err(format!("cannot copy {} onto itself", from.display()));
@@ -2324,9 +2510,16 @@ fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
         return Err(format!("{} already exists", target.display()));
     }
     let mut reporter = ProgressReporter::new(tree_bytes(&from), "copy", &from);
-    let backup = copy_to_target(&from, &target, overwrite, &mut reporter)?;
+    let mut undo = Vec::new();
+    let undo_arg = if undo_manifest.is_some() { Some(&mut undo) } else { None };
+    let backup = copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg)?;
     reporter.finish();
-    if let Some(backup) = backup {
+    if let Some(manifest) = undo_manifest {
+        if let Err(error) = write_undo_manifest(manifest, &undo) {
+            let _ = apply_undo_ops(&undo);
+            return Err(error);
+        }
+    } else if let Some(backup) = backup {
         // The copy is done. A backup that cannot be removed is a leftover
         // only, it must not turn a good copy into a failure.
         let _ = remove_entry(&backup);
@@ -2338,9 +2531,21 @@ fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     ))
 }
 
-fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+fn cmd_copy(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+    cmd_copy_impl(src, dst, overwrite, None)
+}
+
+fn cmd_move_impl(
+    src: &str,
+    dst: &str,
+    overwrite: bool,
+    undo_manifest: Option<&Path>,
+) -> Result<String, String> {
     let (from, target) = transfer_target(src, dst)?;
     if from == target {
+        if let Some(manifest) = undo_manifest {
+            write_undo_manifest(manifest, &[])?;
+        }
         return Ok(format!(
             "{{\"ok\":true,\"from\":{},\"to\":{}}}",
             jstr(&from.to_string_lossy()),
@@ -2360,35 +2565,73 @@ fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
     // right to remove it.
     let total = tree_bytes(&from);
     let mut reporter = ProgressReporter::new(total, "copy", &from);
-    let backup = copy_to_target(&from, &target, overwrite, &mut reporter)?;
+    let mut undo = Vec::new();
+    let undo_arg = if undo_manifest.is_some() { Some(&mut undo) } else { None };
+    let backup = copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg)?;
     reporter.finish();
-    reporter.set_phase("remove", total, &from);
-    if let Err(remove_error) = remove_recursive(&from, &mut reporter) {
-        // Only a destination that was replaced as a whole can be put back.
-        // A folder that was merged kept the files that were only there, so
-        // it stays as it is when the source cannot be taken away; the
-        // source is then simply still there.
-        if let Some(backup) = backup.as_ref() {
-            let _ = remove_entry(&target);
-            let _ = fs::rename(backup, &target);
+    if undo_manifest.is_none() {
+        reporter.set_phase("remove", total, &from);
+        if let Err(remove_error) = remove_recursive(&from, &mut reporter) {
+            // Only a destination that was replaced as a whole can be put back.
+            // A folder that was merged kept the files that were only there, so
+            // it stays as it is when the source cannot be taken away; the
+            // source is then simply still there.
+            if let Some(backup) = backup.as_ref() {
+                let _ = remove_entry(&target);
+                let _ = fs::rename(backup, &target);
+            }
+            return Err(format!(
+                "could not remove moved source {}: {}",
+                from.display(),
+                remove_error
+            ));
         }
-        return Err(format!(
-            "could not remove moved source {}: {}",
-            from.display(),
-            remove_error
+        reporter.finish();
+        if let Some(backup) = backup {
+            // The move is done. A backup that cannot be removed is a leftover
+            // only, it must not turn a good move into a failure.
+            let _ = remove_entry(&backup);
+        }
+        return Ok(format!(
+            "{{\"ok\":true,\"from\":{},\"to\":{}}}",
+            jstr(&from.to_string_lossy()),
+            jstr(&target.to_string_lossy())
         ));
     }
-    reporter.finish();
-    if let Some(backup) = backup {
-        // The move is done. A backup that cannot be removed is a leftover
-        // only, it must not turn a good move into a failure.
-        let _ = remove_entry(&backup);
+    // With an undo record the source is kept beside itself under a hidden
+    // name instead of being destroyed. A second move puts it back at once;
+    // Finish lets the hidden copy go.
+    let holding = match sibling_temp(&from, "undo") {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = apply_undo_ops(&undo);
+            return Err(error);
+        }
+    };
+    if let Err(error) = fs::remove_file(&holding) {
+        let _ = apply_undo_ops(&undo);
+        return Err(format!("{}: {}", holding.display(), error));
+    }
+    if let Err(error) = fs::rename(&from, &holding) {
+        let _ = apply_undo_ops(&undo);
+        return Err(format!("{}: {}", from.display(), error));
+    }
+    undo.push(UndoOp::Restore(from.clone(), holding));
+    if let Some(manifest) = undo_manifest {
+        if let Err(error) = write_undo_manifest(manifest, &undo) {
+            let _ = apply_undo_ops(&undo);
+            return Err(error);
+        }
     }
     Ok(format!(
         "{{\"ok\":true,\"from\":{},\"to\":{}}}",
         jstr(&from.to_string_lossy()),
         jstr(&target.to_string_lossy())
     ))
+}
+
+fn cmd_move(src: &str, dst: &str, overwrite: bool) -> Result<String, String> {
+    cmd_move_impl(src, dst, overwrite, None)
 }
 
 /// The place as the system sees it: a relative place is put under the
@@ -2508,12 +2751,26 @@ fn special_reason(target: &str) -> Option<&'static str> {
     None
 }
 
-fn cmd_delete(target: &str) -> Result<String, String> {
+fn cmd_delete_impl(target: &str, undo_manifest: Option<&Path>) -> Result<String, String> {
     if let Some(why) = special_reason(target) {
         return Err(format!("{} cannot be deleted: {}", target, why));
     }
     let path = PathBuf::from(target);
     let _meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if let Some(manifest) = undo_manifest {
+        let holding = sibling_temp(&path, "undo")?;
+        fs::remove_file(&holding).map_err(|e| format!("{}: {}", holding.display(), e))?;
+        fs::rename(&path, &holding).map_err(|e| format!("{}: {}", path.display(), e))?;
+        let ops = vec![UndoOp::Restore(path.clone(), holding.clone())];
+        if let Err(error) = write_undo_manifest(manifest, &ops) {
+            let _ = fs::rename(&holding, &path);
+            return Err(error);
+        }
+        return Ok(format!(
+            "{{\"ok\":true,\"path\":{}}}",
+            jstr(&path.to_string_lossy())
+        ));
+    }
     let mut reporter = ProgressReporter::new(tree_bytes(&path), "remove", &path);
     remove_recursive(&path, &mut reporter)?;
     reporter.finish();
@@ -7587,6 +7844,22 @@ fn cmd_queue_status() -> Result<String, String> {
     Ok(status.render())
 }
 
+/// Take back the completed changes of one finished job. The hidden copies
+/// stand beside the files they belong to; both are moved back here.
+fn cmd_queue_undo(job_id: &str) -> Result<String, String> {
+    let root = jobs_root();
+    undo_job(&root, job_id)?;
+    Ok("{\"ok\":true}".into())
+}
+
+/// Keep the result of a job and let go of the hidden copies that made the
+/// undo possible.
+fn cmd_queue_finish(job_id: &str) -> Result<String, String> {
+    let root = jobs_root();
+    finish_job_undo(&root, job_id)?;
+    Ok("{\"ok\":true}".into())
+}
+
 /// Stop the whole work: the runner and the files it is working on are one
 /// session of their own, so the signal reaches them all.
 fn cmd_queue_cancel() -> Result<String, String> {
@@ -7635,7 +7908,17 @@ fn cmd_queue_cancel() -> Result<String, String> {
         }
     }
     if let Ok(read) = fs::read_dir(&root) {
-        for entry in read.flatten() {
+        let current: Vec<_> = read.flatten().collect();
+        // The files of a job that was running are put back before its
+        // records disappear, so that stopping a move or a delete does not
+        // leave the source under a hidden name.
+        for entry in &current {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(id) = name.strip_prefix("current-") {
+                let _ = undo_job(&root, id);
+            }
+        }
+        for entry in current {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("current-") {
                 let _ = fs::remove_dir_all(entry.path());
@@ -7830,6 +8113,7 @@ fn unit_can_run(
 /// manager already knows.
 fn spawn_unit(
     exe: &Path,
+    root: &Path,
     job_id: &str,
     kind: &str,
     destination: &str,
@@ -7838,6 +8122,7 @@ fn spawn_unit(
     sender: &mpsc::Sender<UnitEvent>,
 ) {
     let exe = exe.to_path_buf();
+    let manifest = undo_manifest_path(root, job_id, index);
     let job_id = job_id.to_string();
     let kind = kind.to_string();
     let destination = destination.to_string();
@@ -7848,6 +8133,9 @@ fn spawn_unit(
         command.arg(&kind).arg(&path);
         if kind == "copy" || kind == "move" {
             command.arg(&destination).arg("--overwrite");
+            command.arg("--undo").arg(&manifest);
+        } else if kind == "delete" {
+            command.arg("--undo").arg(&manifest);
         }
         command
             .stdin(Stdio::null())
@@ -8129,6 +8417,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                 running.started[index] = true;
                 spawn_unit(
                     &exe,
+                    &root,
                     &running.job.id.clone(),
                     &running.job.kind.clone(),
                     &running.job.destination.clone(),
@@ -8483,26 +8772,30 @@ fn main() {
                 }
             }
         }
-        "copy" => {
+        "copy" | "move" => {
             if rest.len() < 2 {
-                Err("copy requires <src> <dst>".into())
+                Err(format!("{} requires <src> <dst>", cmd))
             } else {
-                cmd_copy(
-                    &rest[0],
-                    &rest[1],
-                    rest.get(2).map(|s| s == "--overwrite").unwrap_or(false),
-                )
-            }
-        }
-        "move" => {
-            if rest.len() < 2 {
-                Err("move requires <src> <dst>".into())
-            } else {
-                cmd_move(
-                    &rest[0],
-                    &rest[1],
-                    rest.get(2).map(|s| s == "--overwrite").unwrap_or(false),
-                )
+                let mut overwrite = false;
+                let mut undo: Option<&str> = None;
+                let mut at = 2;
+                while at < rest.len() {
+                    if rest[at] == "--overwrite" {
+                        overwrite = true;
+                        at += 1;
+                    } else if rest[at] == "--undo" && at + 1 < rest.len() {
+                        undo = Some(&rest[at + 1]);
+                        at += 2;
+                    } else {
+                        at += 1;
+                    }
+                }
+                let manifest = undo.map(Path::new);
+                if cmd == "copy" {
+                    cmd_copy_impl(&rest[0], &rest[1], overwrite, manifest)
+                } else {
+                    cmd_move_impl(&rest[0], &rest[1], overwrite, manifest)
+                }
             }
         }
         "lang-save" => {
@@ -8527,13 +8820,32 @@ fn main() {
         "queue-resume" => cmd_queue_resume(),
         "queue-status" => cmd_queue_status(),
         "queue-cancel" => cmd_queue_cancel(),
+        "queue-undo" => {
+            if rest.is_empty() {
+                Err("queue-undo requires a job id".into())
+            } else {
+                cmd_queue_undo(&rest[0])
+            }
+        }
+        "queue-finish" => {
+            if rest.is_empty() {
+                Err("queue-finish requires a job id".into())
+            } else {
+                cmd_queue_finish(&rest[0])
+            }
+        }
         "queue-runner" => cmd_queue_runner(),
         "sudo-run" => cmd_sudo_run(rest),
         "delete" => {
             if rest.is_empty() {
                 Err("delete requires a path".into())
             } else {
-                cmd_delete(&rest[0])
+                let manifest = if rest.len() >= 3 && rest[1] == "--undo" {
+                    Some(Path::new(&rest[2]))
+                } else {
+                    None
+                };
+                cmd_delete_impl(&rest[0], manifest)
             }
         }
         "trash" => {
@@ -10454,6 +10766,137 @@ mod tests {
         .unwrap();
         let empty = cmd_archive_list_with_password(&archive.to_string_lossy(), None).unwrap();
         assert!(empty.contains("\"count\":0"), "{}", empty);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_copy_can_be_undone_and_finished() {
+        let root = env::temp_dir().join(format!("batik-undo-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let work = root.join("work");
+        fs::create_dir_all(work.join("dest")).unwrap();
+        let src = work.join("src.txt");
+        let dest = work.join("dest/src.txt");
+        fs::write(&src, "new").unwrap();
+        fs::write(&dest, "old").unwrap();
+        let manifest = undo_manifest_path(&root, "copy1", 0);
+        cmd_copy_impl(
+            &src.to_string_lossy(),
+            &work.join("dest").to_string_lossy(),
+            true,
+            Some(&manifest),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+        undo_job(&root, "copy1").unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&src).unwrap(), "new");
+
+        let manifest = undo_manifest_path(&root, "copy2", 0);
+        cmd_copy_impl(
+            &src.to_string_lossy(),
+            &work.join("dest").to_string_lossy(),
+            true,
+            Some(&manifest),
+        )
+        .unwrap();
+        finish_job_undo(&root, "copy2").unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+        let names: Vec<String> = fs::read_dir(work.join("dest"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["src.txt"]);
+        assert!(!root.join("undo").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_merged_copy_and_move_can_be_undone() {
+        let root = env::temp_dir().join(format!("batik-undo-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let work = root.join("work");
+        let src = work.join("source");
+        let dest = work.join("dest/source");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(src.join("same.txt"), "new same").unwrap();
+        fs::write(src.join("added.txt"), "added").unwrap();
+        fs::write(dest.join("same.txt"), "old same").unwrap();
+        fs::write(dest.join("kept.txt"), "kept").unwrap();
+
+        let manifest = undo_manifest_path(&root, "merge-copy", 0);
+        cmd_copy_impl(
+            &src.to_string_lossy(),
+            &work.join("dest").to_string_lossy(),
+            true,
+            Some(&manifest),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(dest.join("same.txt")).unwrap(), "new same");
+        assert_eq!(fs::read_to_string(dest.join("added.txt")).unwrap(), "added");
+        undo_job(&root, "merge-copy").unwrap();
+        assert_eq!(fs::read_to_string(dest.join("same.txt")).unwrap(), "old same");
+        assert_eq!(fs::read_to_string(dest.join("kept.txt")).unwrap(), "kept");
+        assert!(!dest.join("added.txt").exists());
+        assert!(src.exists());
+
+        let manifest = undo_manifest_path(&root, "merge-move", 0);
+        cmd_move_impl(
+            &src.to_string_lossy(),
+            &work.join("dest").to_string_lossy(),
+            true,
+            Some(&manifest),
+        )
+        .unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read_to_string(dest.join("same.txt")).unwrap(), "new same");
+        undo_job(&root, "merge-move").unwrap();
+        assert_eq!(fs::read_to_string(dest.join("same.txt")).unwrap(), "old same");
+        assert!(!dest.join("added.txt").exists());
+        assert_eq!(fs::read_to_string(src.join("same.txt")).unwrap(), "new same");
+        assert_eq!(fs::read_to_string(src.join("added.txt")).unwrap(), "added");
+
+        let manifest = undo_manifest_path(&root, "move-finish", 0);
+        cmd_move_impl(
+            &src.to_string_lossy(),
+            &work.join("dest").to_string_lossy(),
+            true,
+            Some(&manifest),
+        )
+        .unwrap();
+        finish_job_undo(&root, "move-finish").unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read_to_string(dest.join("same.txt")).unwrap(), "new same");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_delete_is_held_for_undo_or_finished() {
+        let root = env::temp_dir().join(format!("batik-undo-delete-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let work = root.join("work");
+        fs::create_dir_all(work.join("folder/sub")).unwrap();
+        fs::write(work.join("folder/sub/a.txt"), "a").unwrap();
+        let target = work.join("folder");
+
+        let manifest = undo_manifest_path(&root, "del1", 0);
+        cmd_delete_impl(&target.to_string_lossy(), Some(&manifest)).unwrap();
+        assert!(!target.exists());
+        undo_job(&root, "del1").unwrap();
+        assert_eq!(fs::read_to_string(target.join("sub/a.txt")).unwrap(), "a");
+
+        let manifest = undo_manifest_path(&root, "del2", 0);
+        cmd_delete_impl(&target.to_string_lossy(), Some(&manifest)).unwrap();
+        assert!(!target.exists());
+        finish_job_undo(&root, "del2").unwrap();
+        assert!(!target.exists());
+        let names: Vec<String> = fs::read_dir(&work)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(names.is_empty(), "{:?}", names);
+        assert!(!root.join("undo").exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

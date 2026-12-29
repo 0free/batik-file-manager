@@ -29,6 +29,7 @@ QtObject {
     readonly property color selectionText: dark ? "#f2f8ff" : "#0d2a4d"
 
     readonly property color danger: dark ? "#f4685f" : "#cf222e"
+    readonly property color crimson: "#dc143c"
     readonly property color success: dark ? "#4cc45f" : "#1a7f37"
     readonly property color warning: dark ? "#e3b341" : "#9a6700"
 

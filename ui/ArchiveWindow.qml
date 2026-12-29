@@ -224,6 +224,14 @@ Rectangle {
             spacing: Theme.spacingSmall
             LayoutMirroring.enabled: I18n.rtl
 
+            AppButton {
+                icon: "close"
+                closeButton: true
+                buttonSize: Theme.toolbarIconSize
+                tooltip: I18n.t("common.close")
+                onClicked: window.closeRequested()
+            }
+
             Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -300,13 +308,6 @@ Rectangle {
                 enabled: Archive.opened && !Archive.busy && !Archive.extracting
                          && Archive.selected.length > 0
                 onClicked: window.beginDelete()
-            }
-
-            AppButton {
-                icon: "close"
-                buttonSize: Theme.toolbarIconSize
-                tooltip: I18n.t("common.close")
-                onClicked: window.closeRequested()
             }
         }
     }

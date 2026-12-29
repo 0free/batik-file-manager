@@ -140,6 +140,7 @@ QtObject {
     property int progressCurrent: 0
     property int progressTotal: 0
     property string progressOperation: ""
+    property string progressKind: ""
     // The item that is being worked on right now, in bytes: the words of
     // the helper's progress lines. progressCurrent counts the items that
     // are done; these say how far the one in hand has come.
@@ -173,6 +174,14 @@ QtObject {
     property int backgroundCurrent: 0
     property int backgroundTotal: 0
     property string backgroundOperation: ""
+    property string backgroundKind: ""
+    // The last finished copy, move or delete waits for Undo or Finish.
+    property bool backgroundFinished: false
+    property string backgroundFinishedId: ""
+    property string backgroundFinishedKind: ""
+    property int backgroundFinishedCount: 0
+    property bool backgroundUndoAvailable: false
+    property bool backgroundActionBusy: false
     property string backgroundName: ""
     property string backgroundSourceDir: ""
     property string backgroundDestination: ""
@@ -243,6 +252,60 @@ QtObject {
             fs.resetBackgroundItem();
             fs.startQueueWatch();
         });
+    }
+
+    function clearFinishedBackground() {
+        backgroundFinished = false;
+        backgroundFinishedId = "";
+        backgroundFinishedKind = "";
+        backgroundFinishedCount = 0;
+        backgroundUndoAvailable = false;
+    }
+
+    // The finished copy, move or delete is kept a little longer so that
+    // its old files are still there for Undo. Finish lets them go and
+    // clears the bar.
+    function finishBackgroundOperation() {
+        if (backgroundActionBusy)
+            return;
+        if (!backgroundFinished || backgroundFinishedId.length === 0) {
+            backgroundActive = false;
+            resetBackgroundItem();
+            return;
+        }
+        backgroundActionBusy = true;
+        var id = backgroundFinishedId;
+        Helper.exec(["queue-finish", id], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not finish the operation");
+                return;
+            }
+            fs.backgroundActive = false;
+            fs.resetBackgroundItem();
+        }, false);
+    }
+
+    function undoBackgroundOperation() {
+        if (backgroundActionBusy || !backgroundFinished
+                || !backgroundUndoAvailable || backgroundFinishedId.length === 0)
+            return;
+        backgroundActionBusy = true;
+        var id = backgroundFinishedId;
+        var kind = backgroundFinishedKind;
+        Helper.exec(["queue-undo", id], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not undo the operation");
+                return;
+            }
+            fs.backgroundActive = false;
+            fs.resetBackgroundItem();
+            fs.notice(kind === "copy" ? "Copy undone"
+                : kind === "move" ? "Move undone" : "Delete undone");
+            fs.refresh();
+            fs.treeChanged();
+        }, false);
     }
 
     function cancelOperations() {
@@ -337,6 +400,7 @@ QtObject {
     }
 
     function resetProgressItem() {
+        progressKind = "";
         progressName = "";
         progressSourceDir = "";
         progressDestination = "";
@@ -362,6 +426,9 @@ QtObject {
         backgroundSpeed = 0;
         backgroundCurrent = 0;
         backgroundTotal = 0;
+        backgroundKind = "";
+        clearFinishedBackground();
+        backgroundActionBusy = false;
         _backgroundBase = 0;
         _backgroundLastAt = 0;
         _backgroundLastCum = 0;
@@ -496,6 +563,15 @@ QtObject {
                 fs.treeChanged();
             }
         }
+        var hasActiveWork = status.running || waiting.length > 0;
+        if (hasActiveWork && backgroundFinished) {
+            // A new operation takes the place of the finished one. Its
+            // leftovers are no longer needed for Undo.
+            var previousFinished = backgroundFinishedId;
+            clearFinishedBackground();
+            if (previousFinished.length > 0)
+                Helper.exec(["queue-finish", previousFinished], null, true);
+        }
         if (status.running) {
             _idlePolls = 0;
             backgroundActive = true;
@@ -512,11 +588,13 @@ QtObject {
             }
             if (act.length > 1 || kindsDiffer) {
                 backgroundOperation = I18n.t("progress.parallel");
+                backgroundKind = "";
             } else {
                 backgroundOperation = kind === "move" ? I18n.t("progress.moving")
                     : kind === "copy" ? I18n.t("progress.copying")
                     : kind === "trash" ? I18n.t("progress.trashing")
                     : I18n.t("progress.deleting");
+                backgroundKind = kind;
             }
             var filesDone = Number(status.filesDone) || 0;
             backgroundCurrent = filesDone;
@@ -572,13 +650,16 @@ QtObject {
                         kindsDiffer = true;
                     waitingTotal += Number(waiting[w].count) || 0;
                 }
-                if (kindsDiffer)
+                if (kindsDiffer) {
                     backgroundOperation = I18n.t("progress.parallel");
-                else
+                    backgroundKind = "";
+                } else {
                     backgroundOperation = firstKind === "move" ? I18n.t("progress.moving")
                         : firstKind === "copy" ? I18n.t("progress.copying")
                         : firstKind === "trash" ? I18n.t("progress.trashing")
                         : I18n.t("progress.deleting");
+                    backgroundKind = firstKind;
+                }
                 backgroundCurrent = 0;
                 backgroundTotal = waitingTotal;
                 backgroundName = "";
@@ -592,6 +673,30 @@ QtObject {
                 _backgroundBase = 0;
                 _backgroundLastAt = 0;
                 _backgroundLastCum = 0;
+            } else if (backgroundFinished) {
+                // The done job stands in the bar until Undo or Finish.
+                _idlePolls = 0;
+                backgroundActive = true;
+                backgroundKind = backgroundFinishedKind;
+                backgroundOperation = backgroundFinishedKind === "move"
+                    ? I18n.t("progress.moving")
+                    : backgroundFinishedKind === "copy" ? I18n.t("progress.copying")
+                    : I18n.t("progress.deleting");
+                backgroundCurrent = backgroundFinishedCount;
+                backgroundTotal = backgroundFinishedCount;
+                backgroundName = "";
+                backgroundSourceDir = "";
+                backgroundDestination = "";
+                backgroundItemName = "";
+                backgroundPhase = "";
+                backgroundItemDone = 0;
+                backgroundItemTotal = 0;
+                backgroundSpeed = 0;
+                _backgroundBase = 0;
+                _backgroundLastAt = 0;
+                _backgroundLastCum = 0;
+                _backgroundKey = "";
+                Helper.stopQueueWatch();
             } else if (backgroundActive) {
                 _idlePolls = 0;
                 backgroundActive = false;
@@ -629,6 +734,22 @@ QtObject {
         }
         var failed = Number(job.failed) || 0;
         var kind = String(job.kind || "");
+        var finishedId = String(job.id || "");
+        if (failed === 0 && (kind === "copy" || kind === "move" || kind === "delete")) {
+            if (backgroundFinished && backgroundFinishedId.length > 0
+                    && backgroundFinishedId !== finishedId)
+                Helper.exec(["queue-finish", backgroundFinishedId], null, true);
+            clearFinishedBackground();
+            backgroundFinished = true;
+            backgroundFinishedId = finishedId;
+            backgroundFinishedKind = kind;
+            backgroundFinishedCount = count;
+            backgroundUndoAvailable = finishedId.length > 0;
+        } else if (kind === "copy" || kind === "move" || kind === "delete") {
+            // A partly failed job keeps no Undo; let go of its backups.
+            if (finishedId.length > 0)
+                Helper.exec(["queue-finish", finishedId], null, true);
+        }
         if (failed > 0) {
             // Files that could not be trashed or deleted for want of
             // permission are tried once more through the helper queue,
