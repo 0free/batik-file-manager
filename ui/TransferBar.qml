@@ -241,11 +241,14 @@ Item {
     // mouse asks for them.
     Rectangle {
         id: popup
+        readonly property int padding: Math.max(16, Theme.spacing * 2)
+        readonly property int sectionSpacing: Math.max(8, Theme.spacing)
         visible: bar.popupShown
-        width: 340
-        height: popupLayout.implicitHeight + Theme.spacing * 2
+        width: 360
+        height: popupLayout.implicitHeight + padding * 2
         anchors.right: parent.right
         anchors.bottom: parent.top
+        anchors.bottomMargin: Math.max(6, Theme.spacingSmall)
         radius: Theme.radiusSmall
         color: Theme.bgAlt
         border.width: 1
@@ -259,19 +262,20 @@ Item {
         ColumnLayout {
             id: popupLayout
             anchors.fill: parent
-            anchors.margins: Theme.spacing
-            spacing: Theme.spacing
+            anchors.margins: popup.padding
+            spacing: popup.sectionSpacing
             layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 1
+                spacing: Math.max(3, Theme.spacingSmall)
 
                 Text {
                     Layout.fillWidth: true
                     text: bar.operation
                     color: Theme.text
                     font.pixelSize: Theme.fontSizeSmall
+                    font.bold: true
                     horizontalAlignment: I18n.alignment
                     elide: Text.ElideRight
                 }
@@ -282,6 +286,7 @@ Item {
                     text: "Finished"
                     color: Theme.success
                     font.pixelSize: Theme.fontSizeSmall
+                    font.bold: true
                     horizontalAlignment: I18n.alignment
                 }
 
@@ -289,7 +294,7 @@ Item {
                     Layout.fillWidth: true
                     visible: bar.opTotal > 0
                     text: I18n.t("progress.current", bar.opCurrent, bar.opTotal)
-                    color: Theme.textDim
+                    color: Theme.text
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
@@ -332,7 +337,7 @@ Item {
                     visible: bar.opItemTotal > 0
                     text: I18n.t("progress.current",
                         Format.size(bar.opItemDone), Format.size(bar.opItemTotal))
-                    color: Theme.textDim
+                    color: Theme.success
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
@@ -344,7 +349,7 @@ Item {
                         : bar.opPhase === "compress" ? I18n.t("progress.phaseCompress")
                         : bar.opPhase === "extract" ? I18n.t("progress.phaseExtract")
                         : I18n.t("progress.phaseRemove")
-                    color: Theme.textDim
+                    color: Theme.success
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
@@ -355,7 +360,7 @@ Item {
                     text: (bar.opSpeed >= 1
                         ? I18n.t("progress.rate", Format.size(bar.opSpeed)) + "  " : "")
                         + I18n.t("progress.percent", bar.percent)
-                    color: Theme.textDim
+                    color: Theme.warning
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
@@ -395,6 +400,12 @@ Item {
                     font.pixelSize: Theme.fontSizeSmall
                     horizontalAlignment: I18n.alignment
                 }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.borderSoft
             }
 
             // Every action stands on one lower row so that the words above
