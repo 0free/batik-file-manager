@@ -254,6 +254,45 @@ QtObject {
         });
     }
 
+    function cancelQueuedOperation(id) {
+        if (backgroundActionBusy || !id)
+            return;
+        var wanted = String(id);
+        backgroundActionBusy = true;
+        var kept = [];
+        for (var i = 0; i < fs.operationQueue.length; i++) {
+            if (String(fs.operationQueue[i].id) !== wanted)
+                kept.push(fs.operationQueue[i]);
+        }
+        fs.operationQueue = kept;
+        Helper.exec(["queue-cancel-job", wanted], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not cancel the waiting operation");
+            }
+            fs.startQueueWatch();
+        }, false);
+    }
+
+    function moveQueuedOperation(from, to) {
+        var list = fs.operationQueue.slice();
+        if (from < 0 || from >= list.length || to < 0 || to >= list.length
+                || from === to)
+            return;
+        var moved = list.splice(from, 1)[0];
+        list.splice(to, 0, moved);
+        fs.operationQueue = list;
+        var ids = [];
+        for (var i = 0; i < list.length; i++)
+            ids.push(String(list[i].id));
+        Helper.exec(["queue-reorder"].concat(ids), function (res) {
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not reorder the waiting operations");
+            }
+            fs.startQueueWatch();
+        }, false);
+    }
+
     function clearFinishedBackground() {
         backgroundFinished = false;
         backgroundFinishedId = "";

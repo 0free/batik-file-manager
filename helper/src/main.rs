@@ -7414,6 +7414,75 @@ fn jobs_queue(root: &Path) -> PathBuf {
     root.join("queue")
 }
 
+fn queue_order_path(root: &Path) -> PathBuf {
+    root.join("queue-order")
+}
+
+fn cancel_marker_path(root: &Path, job_id: &str) -> PathBuf {
+    root.join(format!("cancel-{}", job_id))
+}
+
+fn valid_job_id(job_id: &str) -> bool {
+    !job_id.is_empty()
+        && job_id.len() <= 128
+        && job_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn read_queue_order(root: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(queue_order_path(root)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|line| valid_job_id(line))
+        .map(str::to_string)
+        .collect()
+}
+
+fn write_queue_order(root: &Path, ids: &[String]) -> Result<(), String> {
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let kept: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| valid_job_id(id) && seen.insert(*id))
+        .collect();
+    let text = if kept.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", kept.join("\n"))
+    };
+    write_private_file(&queue_order_path(root), &text)
+}
+
+fn append_queue_order(root: &Path, id: &str) -> Result<(), String> {
+    let path = queue_order_path(root);
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut ids = read_queue_order(root);
+    if !ids.iter().any(|existing| existing == id) {
+        ids.push(id.to_string());
+        write_queue_order(root, &ids)?;
+    }
+    Ok(())
+}
+
+/// A job the user moved ahead of the others comes before the jobs that
+/// were not in the order at all. Jobs the runner has already taken are
+/// not named there; they stay ahead of the waiting ones.
+fn queue_order_cmp(order: &[String], a: &str, b: &str) -> std::cmp::Ordering {
+    let a_pos = order.iter().position(|id| id == a);
+    let b_pos = order.iter().position(|id| id == b);
+    match (a_pos, b_pos) {
+        (None, None) => a.cmp(b),
+        (None, Some(_)) => std::cmp::Ordering::Less,
+        (Some(_), None) => std::cmp::Ordering::Greater,
+        (Some(pa), Some(pb)) => pa.cmp(&pb).then_with(|| a.cmp(b)),
+    }
+}
+
 fn pid_is_alive(pid: u32) -> bool {
     pid > 0 && Path::new("/proc").join(pid.to_string()).exists()
 }
@@ -7550,7 +7619,8 @@ fn queued_jobs(root: &Path) -> Vec<QueueJob> {
             }
         }
     }
-    jobs.sort_by(|a, b| a.id.cmp(&b.id));
+    let order = read_queue_order(root);
+    jobs.sort_by(|a, b| queue_order_cmp(&order, &a.id, &b.id));
     jobs
 }
 
@@ -7810,6 +7880,7 @@ fn cmd_queue_add(kind: &str, destination: &str, paths: &[String]) -> Result<Stri
     }
     write_job_file("paths", &list)?;
     fs::rename(&temp, &place).map_err(|e| format!("{}: {}", place.display(), e))?;
+    let _ = append_queue_order(&root, &id);
     ensure_runner(&root)?;
     let count = queued_jobs(&root).len();
     Ok(format!(
@@ -7824,6 +7895,38 @@ fn cmd_queue_resume() -> Result<String, String> {
     if !queued_jobs(&root).is_empty() {
         ensure_runner(&root)?;
     }
+    Ok("{\"ok\":true}".into())
+}
+
+/// Cancel one job that is still waiting. The marker is seen by the runner
+/// before it begins the job; the queue folder is removed at once so that
+/// a runner that has not looked yet will not take it either.
+fn cmd_queue_cancel_job(job_id: &str) -> Result<String, String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
+    let root = jobs_root();
+    write_private_file(&cancel_marker_path(&root, job_id), "")?;
+    let queued = jobs_queue(&root).join(job_id);
+    if queued.is_dir() {
+        let _ = fs::remove_dir_all(&queued);
+    }
+    Ok("{\"ok\":true}".into())
+}
+
+/// Put the waiting jobs in the order the user dragged them to. Only the
+/// waiting jobs are named; jobs already in hand keep their place first.
+fn cmd_queue_reorder(ids: &[String]) -> Result<String, String> {
+    if ids.is_empty() {
+        return Err("queue-reorder requires job ids".into());
+    }
+    for id in ids {
+        if !valid_job_id(id) {
+            return Err(format!("invalid job id: {}", id));
+        }
+    }
+    let root = jobs_root();
+    write_queue_order(&root, ids)?;
     Ok("{\"ok\":true}".into())
 }
 
@@ -7922,9 +8025,23 @@ fn cmd_queue_cancel() -> Result<String, String> {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("current-") {
                 let _ = fs::remove_dir_all(entry.path());
+            } else if name.starts_with("cancel-") {
+                let _ = fs::remove_file(entry.path());
             }
         }
     }
+    if let Ok(read) = fs::read_dir(&root) {
+        for entry in read.flatten() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("cancel-")
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    let _ = fs::remove_file(queue_order_path(&root));
     // The lock file itself stays: it is never unlinked, so a runner that
     // starts right after this cannot end up locking a second file beside
     // a still-live holder of the old one.
@@ -8277,7 +8394,8 @@ fn build_status(
             });
         }
     }
-    waiting.sort_by(|a, b| a.id.cmp(&b.id));
+    let order = read_queue_order(root);
+    waiting.sort_by(|a, b| queue_order_cmp(&order, &a.id, &b.id));
 
     let mut status = JobStatus::idle(me);
     status.finished = finished.to_vec();
@@ -8393,7 +8511,38 @@ fn cmd_queue_runner() -> Result<String, String> {
                 units: std::collections::HashMap::new(),
             });
         }
-        pending.sort_by(|a, b| a.job.id.cmp(&b.job.id));
+        // A job cancelled while it was still waiting is dropped before
+        // any of its files begin. A job that has already begun keeps its
+        // work; the marker is only a wish for the ones not started yet.
+        pending.retain(|running| {
+            let marker = cancel_marker_path(&root, &running.job.id);
+            if !marker.exists() {
+                return true;
+            }
+            let untouched = running.done == 0
+                && running.units.is_empty()
+                && running.started.iter().all(|started| !*started);
+            let _ = fs::remove_file(&marker);
+            if untouched {
+                let _ = fs::remove_dir_all(root.join(format!("current-{}", running.job.id)));
+                return false;
+            }
+            true
+        });
+        let pending_ids: std::collections::HashSet<String> =
+            pending.iter().map(|running| running.job.id.clone()).collect();
+        if let Ok(read) = fs::read_dir(&root) {
+            for entry in read.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if let Some(id) = name.strip_prefix("cancel-") {
+                    if !pending_ids.contains(id) && !queue.join(id).exists() {
+                        let _ = fs::remove_file(entry.path());
+                    }
+                }
+            }
+        }
+        let order = read_queue_order(&root);
+        pending.sort_by(|a, b| queue_order_cmp(&order, &a.job.id, &b.job.id));
 
         // Begin the files that can run beside the ones already running,
         // the oldest job and the oldest file first.
@@ -8407,6 +8556,11 @@ fn cmd_queue_runner() -> Result<String, String> {
                 }
                 if running.started[index] {
                     continue;
+                }
+                if running.started.iter().all(|started| !*started)
+                    && cancel_marker_path(&root, &running.job.id).exists()
+                {
+                    break;
                 }
                 let path = running.job.paths[index].clone();
                 if !unit_can_run(&running.job.kind, &running.job.destination, &path, &active) {
@@ -8458,6 +8612,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                 status.finished = finished.clone();
                 status.completed = completed.clone();
                 write_job_status(&root, &status);
+                let _ = fs::remove_file(queue_order_path(&root));
                 return Ok("{\"ok\":true,\"done\":true}".into());
             }
             // A job arrived between the taking and this look; the loop
@@ -8544,6 +8699,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                     finished.remove(0);
                 }
                 let _ = fs::remove_dir_all(root.join(format!("current-{}", running.job.id)));
+                let _ = fs::remove_file(cancel_marker_path(&root, &running.job.id));
             } else {
                 remaining.push(running);
             }
@@ -8820,6 +8976,20 @@ fn main() {
         "queue-resume" => cmd_queue_resume(),
         "queue-status" => cmd_queue_status(),
         "queue-cancel" => cmd_queue_cancel(),
+        "queue-cancel-job" => {
+            if rest.is_empty() {
+                Err("queue-cancel-job requires a job id".into())
+            } else {
+                cmd_queue_cancel_job(&rest[0])
+            }
+        }
+        "queue-reorder" => {
+            if rest.is_empty() {
+                Err("queue-reorder requires job ids".into())
+            } else {
+                cmd_queue_reorder(rest)
+            }
+        }
         "queue-undo" => {
             if rest.is_empty() {
                 Err("queue-undo requires a job id".into())
@@ -10897,6 +11067,66 @@ mod tests {
             .collect();
         assert!(names.is_empty(), "{:?}", names);
         assert!(!root.join("undo").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_order_keeps_dragged_jobs_ahead_and_appends_new_ones() {
+        let root = env::temp_dir().join(format!("batik-order-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(jobs_queue(&root)).unwrap();
+        for (id, name) in [
+            ("0001-1", "a.txt"),
+            ("0002-2", "b.txt"),
+            ("0003-3", "c.txt"),
+        ] {
+            let dir = jobs_queue(&root).join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("kind"), "copy\n").unwrap();
+            fs::write(dir.join("destination"), root.to_string_lossy().as_bytes()).unwrap();
+            let mut paths = name.as_bytes().to_vec();
+            paths.push(0);
+            fs::write(dir.join("paths"), paths).unwrap();
+        }
+        let before: Vec<String> = queued_jobs(&root).into_iter().map(|job| job.id).collect();
+        assert_eq!(before, vec!["0001-1", "0002-2", "0003-3"]);
+
+        write_queue_order(
+            &root,
+            &[
+                "0003-3".to_string(),
+                "0001-1".to_string(),
+                "0002-2".to_string(),
+                "0003-3".to_string(),
+                "../bad".to_string(),
+            ],
+        )
+        .unwrap();
+        let after: Vec<String> = queued_jobs(&root).into_iter().map(|job| job.id).collect();
+        assert_eq!(after, vec!["0003-3", "0001-1", "0002-2"]);
+
+        let extra = jobs_queue(&root).join("0004-4");
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(extra.join("kind"), "delete\n").unwrap();
+        fs::write(extra.join("paths"), "d.txt\0").unwrap();
+        append_queue_order(&root, "0004-4").unwrap();
+        let ids: Vec<String> = queued_jobs(&root).into_iter().map(|job| job.id).collect();
+        assert_eq!(ids, vec!["0003-3", "0001-1", "0002-2", "0004-4"]);
+
+        let order = read_queue_order(&root);
+        assert_eq!(
+            queue_order_cmp(&order, "active", "0003-3"),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            queue_order_cmp(&order, "0004-4", "0003-3"),
+            std::cmp::Ordering::Greater
+        );
+
+        let marker = cancel_marker_path(&root, "0002-2");
+        write_private_file(&marker, "").unwrap();
+        assert!(marker.exists());
+        fs::remove_file(&marker).unwrap();
         let _ = fs::remove_dir_all(&root);
     }
 }

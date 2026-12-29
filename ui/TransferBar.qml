@@ -58,6 +58,36 @@ Item {
     // The words stay a little while after the mouse leaves, so that the way
     // from the picture to the words does not close them.
     property bool popupShown: false
+    // The waiting job that is being dragged and the box it is over.
+    property int queueDragFrom: -1
+    property int queueDragTarget: -1
+    readonly property int queueBoxHeight: 34
+    readonly property int queueBoxSpacing: Math.max(4, Theme.spacingSmall)
+    readonly property int queueMaxVisible: 5
+    readonly property real queueListHeight: {
+        var count = Fs.operationQueue.length;
+        if (count <= 0)
+            return 0;
+        var full = count * queueBoxHeight + (count - 1) * queueBoxSpacing;
+        var capped = queueMaxVisible * queueBoxHeight
+            + (queueMaxVisible - 1) * queueBoxSpacing;
+        return Math.min(full, capped);
+    }
+
+    function clearQueueDrag() {
+        queueDragFrom = -1;
+        queueDragTarget = -1;
+    }
+
+    function queueIndexAt(y) {
+        var count = Fs.operationQueue.length;
+        if (count <= 0)
+            return -1;
+        var pitch = queueBoxHeight + queueBoxSpacing;
+        var scrolled = y + (queueList ? queueList.contentY : 0);
+        var index = Math.floor((scrolled + queueBoxHeight / 2) / pitch);
+        return Math.max(0, Math.min(count - 1, index));
+    }
 
     // The name of a kind of work, as the file manager calls it.
     function operationLabel(kind) {
@@ -365,8 +395,9 @@ Item {
                     horizontalAlignment: I18n.alignment
                 }
 
-                // The work that waits behind the one in hand: copying,
-                // moving, deleting and trashing, one after the other.
+                // The work that waits behind the one in hand: every job
+                // stands in a box of its own, can be cancelled on its own
+                // and can be dragged to another place in the line.
                 Text {
                     Layout.fillWidth: true
                     visible: Fs.operationQueue.length > 0
@@ -377,28 +408,135 @@ Item {
                     horizontalAlignment: I18n.alignment
                 }
 
-                Repeater {
-                    // A long line would make the words taller than the
-                    // screen; the rest is counted in one line.
-                    model: Fs.operationQueue.slice(0, 3)
-
-                    delegate: Text {
-                        Layout.fillWidth: true
-                        text: bar.queueLine(modelData)
-                        color: Theme.textDim
-                        font.pixelSize: Theme.fontSizeSmall
-                        horizontalAlignment: I18n.alignment
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Text {
+                ListView {
+                    id: queueList
                     Layout.fillWidth: true
-                    visible: Fs.operationQueue.length > 3
-                    text: I18n.t("progress.queueMore", Fs.operationQueue.length - 3)
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
+                    Layout.preferredHeight: bar.queueListHeight
+                    implicitHeight: bar.queueListHeight
+                    visible: Fs.operationQueue.length > 0
+                    clip: true
+                    spacing: bar.queueBoxSpacing
+                    model: Fs.operationQueue
+                    interactive: contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Rectangle {
+                        id: waitingBox
+                        required property var modelData
+                        required property int index
+                        width: ListView.view.width
+                        height: bar.queueBoxHeight
+                        radius: Theme.radiusSmall
+                        color: bar.queueDragFrom === waitingBox.index
+                            ? Theme.surfaceHover : Theme.surface
+                        border.width: 1
+                        border.color: bar.queueDragFrom === waitingBox.index
+                                || bar.queueDragTarget === waitingBox.index
+                            ? Theme.accent : Theme.borderSoft
+                        opacity: bar.queueDragFrom === waitingBox.index ? 0.65 : 1
+
+                        MouseArea {
+                            id: waitingDrag
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            hoverEnabled: true
+                            cursorShape: bar.queueDragFrom === waitingBox.index
+                                ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            property real pressY: 0
+                            property bool movingItem: false
+
+                            onPressed: (mouse) => {
+                                pressY = mouse.y;
+                                movingItem = false;
+                            }
+                            onPositionChanged: (mouse) => {
+                                if (!pressed)
+                                    return;
+                                if (!movingItem
+                                        && Math.abs(mouse.y - pressY) <= 6)
+                                    return;
+                                if (!movingItem) {
+                                    movingItem = true;
+                                    bar.queueDragFrom = waitingBox.index;
+                                }
+                                var pos = mapToItem(queueList, mouse.x, mouse.y);
+                                bar.queueDragTarget = bar.queueIndexAt(pos.y);
+                            }
+                            onReleased: {
+                                if (!movingItem) {
+                                    bar.clearQueueDrag();
+                                    return;
+                                }
+                                var from = bar.queueDragFrom;
+                                var to = bar.queueDragTarget;
+                                bar.clearQueueDrag();
+                                if (from >= 0 && to >= 0 && from !== to)
+                                    Fs.moveQueuedOperation(from, to);
+                            }
+                            onCanceled: bar.clearQueueDrag()
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            anchors.topMargin: 5
+                            anchors.bottomMargin: 5
+                            spacing: 6
+                            layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                            Text {
+                                text: "≡"
+                                color: Theme.textDim
+                                font.pixelSize: Theme.fontSizeSmall
+                            }
+
+                            Text {
+                                id: waitingLabel
+                                Layout.fillWidth: true
+                                text: bar.queueLine(waitingBox.modelData)
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSizeSmall
+                                horizontalAlignment: I18n.alignment
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                id: waitingCancel
+                                Layout.alignment: Qt.AlignVCenter
+                                implicitWidth: Math.ceil(waitingCancelText.implicitWidth + 8)
+                                implicitHeight: 24
+                                radius: Theme.radiusSmall
+                                color: waitingCancelMouse.containsMouse && !Fs.backgroundActionBusy
+                                    ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
+                                opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Cancel waiting operation"
+                                Accessible.onPressAction: if (!Fs.backgroundActionBusy)
+                                    Fs.cancelQueuedOperation(waitingBox.modelData.id)
+
+                                Text {
+                                    id: waitingCancelText
+                                    anchors.centerIn: parent
+                                    text: "Cancel"
+                                    color: Theme.readableTextOn(Theme.danger)
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+
+                                MouseArea {
+                                    id: waitingCancelMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (Fs.backgroundActionBusy)
+                                            return;
+                                        Fs.cancelQueuedOperation(waitingBox.modelData.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
