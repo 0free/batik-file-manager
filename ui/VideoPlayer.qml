@@ -468,4 +468,17 @@ Rectangle {
         var length = Videos.duration > 0 ? Videos.duration : 0;
         player.seekValue = ratio * length;
     }
+
+    // Videos that are dropped into the player form the list it plays.
+    DropArea {
+        anchors.fill: parent
+        onEntered: (drag) => {
+            drag.accepted = true;
+        }
+        onDropped: (drop) => {
+            var paths = Fs.dropPaths(drop);
+            if (paths.length > 0)
+                Videos.openPaths(paths);
+        }
+    }
 }

@@ -210,8 +210,15 @@ QtObject {
         return entry.cat === "video";
     }
 
-    // All the videos of the folder that is shown.
+    // Videos that were dropped into the player. They form their own list in
+    // the order in which they were dropped.
+    property var droppedVideos: []
+    property bool showingDropped: false
+
+    // All the videos of the folder that is shown, or the dropped videos.
     readonly property var list: {
+        if (showingDropped)
+            return droppedVideos;
         var out = [];
         var entries = Fs.visible;
         for (var i = 0; i < entries.length; i++) {
@@ -239,7 +246,7 @@ QtObject {
         // The video that is played is not in the list any more, the first
         // video of the list comes next.
         var at = videos.index < 0 ? 0 : (videos.index + 1) % videos.list.length;
-        videos.open(videos.list[at]);
+        videos.openEntry(videos.list[at], videos.showingDropped);
     }
 
     // Play the video before. At the beginning the list ends.
@@ -250,13 +257,60 @@ QtObject {
         // video of the list comes before it.
         var at = videos.index < 0 ? videos.list.length - 1
             : (videos.index - 1 + videos.list.length) % videos.list.length;
-        videos.open(videos.list[at]);
+        videos.openEntry(videos.list[at], videos.showingDropped);
+    }
+
+    // Play the videos among the paths that were dropped into the player.
+    function openPaths(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        var found = [];
+        var left = paths.length;
+        for (var i = 0; i < paths.length; i++) {
+            (function (slot, path) {
+                Helper.exec(["stat", path], function (res) {
+                    if (res && res.ok && isVideo(res.entry))
+                        found[slot] = res.entry;
+                    left -= 1;
+                    if (left === 0)
+                        videos.finishOpenPaths(found);
+                }, true);
+            })(i, String(paths[i]));
+        }
+    }
+
+    function finishOpenPaths(found) {
+        var out = [];
+        for (var i = 0; i < found.length; i++) {
+            if (found[i])
+                out.push(found[i]);
+        }
+        if (out.length === 0) {
+            Fs.notice("No videos to play");
+            return;
+        }
+        droppedVideos = out;
+        showingDropped = true;
+        videos.openEntry(out[0], true);
     }
 
     // Play a video in the window of the player.
     function open(entry) {
         if (!isVideo(entry))
             return;
+        videos.showingDropped = false;
+        videos.droppedVideos = [];
+        videos.openEntry(entry, false);
+    }
+
+    // Open a video and keep the current list when stepping through it.
+    function openEntry(entry, preserveDropped) {
+        if (!isVideo(entry))
+            return;
+        if (!preserveDropped) {
+            videos.showingDropped = false;
+            videos.droppedVideos = [];
+        }
         videos.openToken = videos.openToken + 1;
         var token = videos.openToken;
         // The video that was playing ends at once, not only after the
@@ -513,6 +567,8 @@ QtObject {
         // A late answer of an opening or a download that is still running
         // must not bring the player back after it was closed.
         videos.openToken = videos.openToken + 1;
+        videos.showingDropped = false;
+        videos.droppedVideos = [];
         if (videos.downloadProc.running)
             videos.downloadProc.running = false;
         videos.downloading = false;

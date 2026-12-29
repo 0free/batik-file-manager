@@ -63,12 +63,13 @@ The interface is QML; filesystem access, media probing, archive handling and dis
 
 ### Viewers and tools
 
-- **Photo viewer** — pictures beside the files or in their own window, thumbnail strip, quick low-resolution preview followed by the sharp image, resizable strip, previous/next navigation and a context menu for opening, editing, copying the image/path, opening with another app, renaming, copying, moving, trashing or deleting. Deleting/moving the current picture advances to the next one.
-- **Video player** — previous/next looping through the folder, frame-size modes (native, 2×, fit, fullscreen) and clean end-of-video handling.
+- **Photo viewer** — pictures beside the files or in their own window, thumbnail strip, quick low-resolution preview followed by the sharp image, resizable strip, previous/next navigation and a context menu for opening, editing, copying the image/path, opening with another app, renaming, copying, moving, trashing or deleting. Deleting/moving the current picture advances to the next one. Drop images onto the viewer to navigate through those images.
+- **Video player** — previous/next looping through the folder, frame-size modes (native, 2×, fit, fullscreen) and clean end-of-video handling. Drop videos onto the player to play them as a list.
 - **Archive viewer**
   - Browse zip, tar, tar.gz/bz2/xz, 7z, rar and single compressed files without unpacking.
   - Folders implied by archive paths are shown as real folder rows with icons and item counts.
   - Filter, sort, select ranges or all, extract selected or whole archive, extract here, or extract to a new folder.
+  - Drop files or folders onto the window to add them to the open archive; entries with the same name are updated. Rename a selected entry with `F2` or the toolbar button, and delete selected entries with `Delete` or the toolbar button.
   - *Save selected to…* uses the XDG desktop portal: a single file keeps the exact name chosen in the save dialog; folders and multiple selections use a folder chooser and preserve archive paths.
   - Passwords for encrypted archives, conflict confirmation on existing files, safe-path checks and links validation.
 - **Text editor** — standalone editor window with syntax highlighting, `Ctrl+S` save, undo/redo, find/replace, next/previous match, selection shortcuts and line-wrap toggle.
@@ -218,6 +219,9 @@ batik-helper extract-here <path>
 batik-helper extract-to <path> <dest>
 batik-helper extract-to-folder <path>          # new folder beside the archive
 batik-helper archive-list <path>
+batik-helper archive-add <archive> <paths...>
+batik-helper archive-rename <archive> <old> <new>
+batik-helper archive-delete <archive> <names...>
 batik-helper archive-save-conflicts <path> <dest> [names...]
 batik-helper archive-save <path> <dest> [names...]
 batik-helper archive-save-file-conflicts <path> <entry> <dest>

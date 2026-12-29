@@ -867,4 +867,18 @@ Rectangle {
             reloadTimer.restart();
         }
     }
+
+    // Pictures that are dropped into the viewer form the list it steps
+    // through.
+    DropArea {
+        anchors.fill: parent
+        onEntered: (drag) => {
+            drag.accepted = true;
+        }
+        onDropped: (drop) => {
+            var paths = Fs.dropPaths(drop);
+            if (paths.length > 0)
+                Photos.openPaths(paths);
+        }
+    }
 }

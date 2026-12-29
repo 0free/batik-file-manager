@@ -94,6 +94,80 @@ Rectangle {
     readonly property int pageRows: Math.max(1,
         Math.floor(view.height / rowHeight))
 
+    // The small question of this window for renaming or deleting an entry
+    // inside the open archive.
+    property string editMode: ""
+    property string editTargetName: ""
+    property string editValue: ""
+    property string editError: ""
+
+    function beginRename() {
+        if (!Archive.opened || Archive.busy || Archive.extracting
+                || archiveDialogs.active || Archive.selected.length !== 1)
+            return;
+        var entry = Archive.entryNamed(Archive.selected[0]);
+        if (!entry)
+            return;
+        editTargetName = entry.name;
+        editValue = shortName(entry.name, entry.dir);
+        editError = "";
+        editMode = "rename";
+        Qt.callLater(function () { renameInput.focusInput(); });
+    }
+
+    function beginDelete() {
+        if (!Archive.opened || Archive.busy || Archive.extracting
+                || archiveDialogs.active || Archive.selected.length === 0)
+            return;
+        editError = "";
+        editMode = "delete";
+    }
+
+    function cancelEdit() {
+        editMode = "";
+        editTargetName = "";
+        editValue = "";
+        editError = "";
+        Qt.callLater(function () {
+            if (Archive.opened && !archiveDialogs.active)
+                view.forceActiveFocus();
+        });
+    }
+
+    function confirmEdit() {
+        if (editMode === "rename") {
+            if (Archive.busy || Archive.extracting)
+                return;
+            var base = String(editValue || "").trim();
+            if (base.length === 0 || base === "." || base === ".."
+                    || base.indexOf("/") !== -1) {
+                editError = "Enter a name without slashes.";
+                return;
+            }
+            var target = editTargetName;
+            editMode = "";
+            editTargetName = "";
+            editValue = "";
+            editError = "";
+            Archive.renameEntry(target, base);
+            Qt.callLater(function () {
+                if (Archive.opened && !archiveDialogs.active)
+                    view.forceActiveFocus();
+            });
+        } else if (editMode === "delete") {
+            if (Archive.busy || Archive.extracting)
+                return;
+            var names = Archive.selected.slice();
+            editMode = "";
+            editError = "";
+            Archive.deleteEntries(names);
+            Qt.callLater(function () {
+                if (Archive.opened && !archiveDialogs.active)
+                    view.forceActiveFocus();
+            });
+        }
+    }
+
     // Choose a file from the list, with the same ways the views of the files
     // use: a plain click chooses one file, Ctrl adds or takes one, Shift
     // chooses the way from the file that was taken before.
@@ -208,6 +282,24 @@ Rectangle {
                 tooltip: "Save selected to…"
                 enabled: Archive.opened && Archive.selected.length > 0 && !Archive.busy
                 onClicked: Archive.saveSelectedToPortal("archive")
+            }
+
+            AppButton {
+                icon: "pencil"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: "Rename"
+                enabled: Archive.opened && !Archive.busy && !Archive.extracting
+                         && Archive.selected.length === 1
+                onClicked: window.beginRename()
+            }
+
+            AppButton {
+                icon: "trash"
+                buttonSize: Theme.toolbarIconSize
+                tooltip: "Delete"
+                enabled: Archive.opened && !Archive.busy && !Archive.extracting
+                         && Archive.selected.length > 0
+                onClicked: window.beginDelete()
             }
 
             AppButton {
@@ -352,6 +444,12 @@ Rectangle {
                 } else {
                     Archive.clearSelection();
                 }
+            } else if (event.key === Qt.Key_F2) {
+                if (Archive.selected.length === 1)
+                    window.beginRename();
+            } else if (event.key === Qt.Key_Delete) {
+                if (Archive.selected.length > 0)
+                    window.beginDelete();
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 if (Archive.selected.length > 0)
                     Archive.extractSelected();
@@ -624,6 +722,151 @@ Rectangle {
         }
     }
 
+    // Files and folders dropped on the window are put into the open archive.
+    DropArea {
+        id: archiveDrop
+        anchors.fill: parent
+        enabled: Archive.opened && !Archive.busy && !Archive.extracting
+                 && window.editMode === "" && !archiveDialogs.active
+        onEntered: (drag) => {
+            drag.accepted = true;
+        }
+        onDropped: (drop) => {
+            var paths = Fs.dropPaths(drop);
+            if (paths.length > 0 && Archive.opened
+                    && !Archive.busy && !Archive.extracting)
+                Archive.addPaths(paths);
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 2
+        z: 700
+        visible: archiveDrop.containsDrag
+        color: Theme.accent
+        opacity: 0.12
+        border.width: 2
+        border.color: Theme.accent
+        radius: Theme.radiusSmall
+    }
+
+    // The question for renaming or deleting an entry inside the archive.
+    Rectangle {
+        id: editOverlay
+        anchors.fill: parent
+        z: 790
+        visible: window.editMode !== ""
+        color: "#80000000"
+        focus: window.editMode === "delete"
+
+        Keys.onEscapePressed: (event) => {
+            window.cancelEdit();
+            event.accepted = true;
+        }
+        Keys.onReturnPressed: (event) => {
+            window.confirmEdit();
+            event.accepted = true;
+        }
+        Keys.onEnterPressed: (event) => {
+            window.confirmEdit();
+            event.accepted = true;
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.AllButtons
+            onWheel: (wheel) => wheel.accepted = true
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(380, window.width - Theme.spacingLarge * 2)
+            height: editColumn.implicitHeight + Theme.spacingLarge * 2
+            radius: Theme.radius
+            color: Theme.bgAlt
+            border.width: 1
+            border.color: Theme.border
+
+            ColumnLayout {
+                id: editColumn
+                anchors.fill: parent
+                anchors.margins: Theme.spacingLarge
+                spacing: Theme.spacing
+
+                Text {
+                    Layout.fillWidth: true
+                    text: window.editMode === "rename" ? "Rename item" : "Delete item"
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSize
+                    font.bold: true
+                    horizontalAlignment: I18n.alignment
+                    elide: Text.ElideRight
+                }
+
+                AppInput {
+                    id: renameInput
+                    Layout.fillWidth: true
+                    visible: window.editMode === "rename"
+                    placeholder: "Name"
+                    text: window.editValue
+                    onEdited: (value) => {
+                        window.editValue = value;
+                        window.editError = "";
+                    }
+                    onAccepted: window.confirmEdit()
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: window.editMode === "delete"
+                    text: window.editMode === "delete"
+                        ? "Delete " + (Archive.selected.length === 1
+                            ? "\"" + window.cleanName(Archive.selected[0],
+                                String(Archive.selected[0]).endsWith("/")) + "\""
+                            : Archive.selected.length + " items")
+                            + " from the archive? This cannot be undone."
+                        : ""
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: window.editError.length > 0
+                    text: window.editError
+                    color: Theme.danger
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: I18n.alignment
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingSmall
+                    Item { Layout.fillWidth: true }
+
+                    AppButton {
+                        icon: "close"
+                        caption: "Cancel"
+                        buttonSize: Theme.toolbarIconSize
+                        onClicked: window.cancelEdit()
+                    }
+
+                    AppButton {
+                        icon: window.editMode === "rename" ? "check" : "trash"
+                        caption: window.editMode === "rename" ? "Rename" : "Delete"
+                        buttonSize: Theme.toolbarIconSize
+                        onClicked: window.confirmEdit()
+                    }
+                }
+            }
+        }
+    }
+
     // Ctrl+F goes to the filter, as in the views of the files.
     Shortcut {
         sequence: "Ctrl+F"
@@ -652,6 +895,10 @@ Rectangle {
         }
 
         function onOpenedChanged() {
+            window.editMode = "";
+            window.editTargetName = "";
+            window.editValue = "";
+            window.editError = "";
             if (Archive.opened) {
                 view.currentIndex = Archive.sortedEntries.length > 0 ? 0 : -1;
                 Qt.callLater(function () { view.forceActiveFocus(); });
@@ -708,5 +955,12 @@ Rectangle {
         context: Qt.WindowShortcut
         enabled: archiveDialogs.active
         onActivated: archiveDialogs.close()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: window.editMode !== "" && !archiveDialogs.active
+        onActivated: window.cancelEdit()
     }
 }

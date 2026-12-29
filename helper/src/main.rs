@@ -3964,6 +3964,15 @@ fn extract_entries(
     let (total_bytes, files_total) = extraction_totals(archive, kind, names, password);
     match kind {
         "zip" => {
+            // unzip treats a valid empty zip as an error. There is
+            // nothing to extract from it, so leave the folder empty.
+            if names.is_empty()
+                && archive::entries_with_password(archive, "zip", password)
+                    .map(|entries| entries.is_empty())
+                    .unwrap_or(false)
+            {
+                return Ok(());
+            }
             let mut command = Command::new("unzip");
             command.arg("-o");
             if let Some(password) = password {
@@ -4632,6 +4641,315 @@ fn cmd_archive_list_with_password(
         size,
         body.join(",")
     ))
+}
+
+/// A temporary folder that is removed when the work ends.
+struct TemporaryDir(PathBuf);
+
+impl Drop for TemporaryDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn safe_archive_entry(name: &str) -> Result<PathBuf, String> {
+    let trimmed = name.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("invalid archive entry name".into());
+    }
+    let mut rel = PathBuf::new();
+    for part in trimmed.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(format!("invalid archive entry name: {}", name));
+        }
+        rel.push(part);
+    }
+    Ok(rel)
+}
+
+fn make_tree_writable(path: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let mode = meta.permissions().mode() | 0o700;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+        let items = fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        for item in items {
+            let item = item.map_err(|e| format!("{}: {}", path.display(), e))?;
+            make_tree_writable(&item.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn rar_is_multipart(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if crate::archive::is_old_rar_volume(&name) {
+        return true;
+    }
+    let stem = match name.strip_suffix(".rar") {
+        Some(stem) => stem,
+        None => return false,
+    };
+    if let Some(at) = stem.rfind(".part") {
+        let tail = &stem[at + 5..];
+        return !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit());
+    }
+    false
+}
+
+/// Check that an archive can be changed in place. Single compressed files,
+/// split archives and multi-volume rar archives have no single file that
+/// can hold the changed contents.
+fn archive_for_change(path: &str) -> Result<(PathBuf, &'static str), String> {
+    let original = PathBuf::from(path);
+    let archive = archive_first_volume(&original);
+    if !entry_exists(&archive) {
+        return Err(missing_message(&archive));
+    }
+    require_regular_file(&archive)?;
+    if original != archive {
+        return Err("multi-volume archives cannot be changed".into());
+    }
+    if fs::symlink_metadata(&archive)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("a linked archive cannot be changed".into());
+    }
+    let kind = archive_kind(&archive);
+    match kind {
+        "zip" => {
+            if !tool_exists("zip") && !tool_exists("7z") {
+                return Err("neither zip nor 7z is installed, the archive cannot be changed".into());
+            }
+        }
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            if !tool_exists("tar") {
+                return Err("tar is not installed, the archive cannot be changed".into());
+            }
+        }
+        "7z" => {
+            if !tool_exists("7z") {
+                return Err("7z is not installed, the archive cannot be changed".into());
+            }
+        }
+        "rar" => {
+            if !tool_exists("rar") {
+                return Err("the rar program is not installed, a rar archive cannot be changed".into());
+            }
+            if rar_is_multipart(&archive) {
+                return Err("multi-volume rar archives cannot be changed".into());
+            }
+        }
+        "split" => return Err("split archives cannot be changed".into()),
+        _ => return Err("this archive format cannot be changed".into()),
+    }
+    Ok((archive, kind))
+}
+
+fn create_empty_archive(archive: &Path, kind: &str) -> Result<String, String> {
+    let work = archive_temp(archive, kind)?;
+    let _temporary = TemporaryArchive(work.clone());
+    let _ = fs::remove_file(&work);
+    match kind {
+        "zip" => {
+            let eocd: [u8; 22] = [
+                0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ];
+            fs::write(&work, eocd).map_err(|e| format!("{}: {}", work.display(), e))?;
+        }
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let flag = match kind {
+                "tar" => "-cf",
+                "tar.gz" => "-czf",
+                "tar.bz2" => "-cjf",
+                _ => "-cJf",
+            };
+            let mut command = Command::new("tar");
+            command.arg(flag).arg(&work).arg("-T").arg("/dev/null");
+            run_tool(&mut command, "tar")?;
+        }
+        _ => return Err("cannot remove the last item from this archive".into()),
+    }
+    fs::rename(&work, archive).map_err(|e| format!("{}: {}", archive.display(), e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"archive\":{},\"files\":0}}",
+        jstr(&archive.to_string_lossy())
+    ))
+}
+
+fn mutate_archive<F>(
+    archive: &Path,
+    kind: &str,
+    password: Option<&str>,
+    action: F,
+) -> Result<String, String>
+where
+    F: FnOnce(&Path) -> Result<(), String>,
+{
+    let mode = fs::symlink_metadata(archive)
+        .map(|m| m.permissions().mode() & 0o7777)
+        .ok();
+    let staging = sibling_temp_dir(archive, "mutate")?;
+    let _staging_guard = TemporaryDir(staging.clone());
+    extract_safely(archive, kind, &staging, &[], password, &HashSet::new())?;
+    make_tree_writable(&staging)?;
+    action(&staging)?;
+    let mut entries: Vec<PathBuf> = fs::read_dir(&staging)
+        .map_err(|e| format!("{}: {}", staging.display(), e))?
+        .filter_map(|item| item.ok().map(|i| i.path()))
+        .collect();
+    entries.sort_by_key(|path| base_name(path));
+    let result = if entries.is_empty() {
+        create_empty_archive(archive, kind)?
+    } else {
+        let sources: Vec<String> = entries
+            .iter()
+            .map(|path| path.to_string_lossy().to_string())
+            .collect();
+        cmd_compress_with_password(
+            &sources,
+            kind,
+            &archive.to_string_lossy(),
+            password,
+        )?
+    };
+    if let Some(mode) = mode {
+        let _ = fs::set_permissions(archive, fs::Permissions::from_mode(mode));
+    }
+    Ok(result)
+}
+
+fn cmd_archive_add_with_password(
+    path: &str,
+    paths: &[String],
+    password: Option<&str>,
+) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("archive-add requires at least one path".into());
+    }
+    let (archive, kind) = archive_for_change(path)?;
+    let archive_place = fs::canonicalize(&archive)
+        .unwrap_or_else(|_| clean_path(&archive.to_string_lossy()).unwrap_or_else(|| archive.clone()));
+    let mut sources: Vec<(PathBuf, String)> = Vec::new();
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for path in paths {
+        let full = PathBuf::from(path);
+        let meta = fs::symlink_metadata(&full)
+            .map_err(|e| format!("{}: {}", full.display(), e))?;
+        let base = base_name(&full);
+        if base.is_empty() || base == "." || base == ".." {
+            return Err(format!("{} has no name", path));
+        }
+        if let Some(first) = seen.get(&base) {
+            return Err(format!(
+                "two items are both named {}: {} and {}",
+                base, first, path
+            ));
+        }
+        seen.insert(base.clone(), path.clone());
+        let source_place = fs::canonicalize(&full).unwrap_or_else(|_| {
+            clean_path(&full.to_string_lossy()).unwrap_or_else(|| full.clone())
+        });
+        if source_place == archive_place {
+            return Err("the archive cannot be added to itself".into());
+        }
+        if meta.is_dir() && archive_place.starts_with(&source_place) {
+            return Err("the archive cannot be added from inside a folder that contains it".into());
+        }
+        sources.push((full, base));
+    }
+    mutate_archive(&archive, kind, password, |staging| {
+        for (full, base) in &sources {
+            let target = staging.join(base);
+            if entry_exists(&target) {
+                remove_entry(&target)?;
+            }
+            let mut reporter = ProgressReporter::new(tree_bytes(full), "compress", full);
+            copy_recursive(full, &target, &mut reporter)?;
+            reporter.finish();
+        }
+        Ok(())
+    })
+}
+
+fn cmd_archive_rename_with_password(
+    path: &str,
+    old: &str,
+    new: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    let (archive, kind) = archive_for_change(path)?;
+    let old_rel = safe_archive_entry(old)?;
+    let new_rel = safe_archive_entry(new)?;
+    if old_rel.parent() != new_rel.parent() {
+        return Err("an archive item can only be renamed in its own folder".into());
+    }
+    if old_rel == new_rel {
+        return Err("the new name is the same as the old name".into());
+    }
+    mutate_archive(&archive, kind, password, |staging| {
+        let old_path = staging.join(&old_rel);
+        if !entry_exists(&old_path) {
+            return Err(format!("{} is not in the archive", old));
+        }
+        let new_path = staging.join(&new_rel);
+        if entry_exists(&new_path) {
+            return Err(format!("{} already exists in the archive", new));
+        }
+        fs::rename(&old_path, &new_path)
+            .map_err(|e| format!("{}: {}", new_path.display(), e))
+    })
+}
+
+fn prune_empty_parents(staging: &Path, target: &Path) {
+    let mut current = target.parent();
+    while let Some(parent) = current {
+        if parent == staging || !parent.starts_with(staging) {
+            break;
+        }
+        if fs::remove_dir(parent).is_err() {
+            break;
+        }
+        current = parent.parent();
+    }
+}
+
+fn cmd_archive_delete_with_password(
+    path: &str,
+    names: &[String],
+    password: Option<&str>,
+) -> Result<String, String> {
+    if names.is_empty() {
+        return Err("archive-delete requires at least one name".into());
+    }
+    let (archive, kind) = archive_for_change(path)?;
+    let rels: Vec<PathBuf> = names
+        .iter()
+        .map(|name| safe_archive_entry(name))
+        .collect::<Result<Vec<_>, _>>()?;
+    mutate_archive(&archive, kind, password, |staging| {
+        let mut removed = 0usize;
+        for rel in &rels {
+            let target = staging.join(rel);
+            if !entry_exists(&target) {
+                continue;
+            }
+            remove_entry(&target)?;
+            removed += 1;
+            prune_empty_parents(staging, &target);
+        }
+        if removed == 0 {
+            return Err("the selected items are not in the archive".into());
+        }
+        Ok(())
+    })
 }
 
 /// Unpack an archive in a new folder that has the name of the archive. When
@@ -8504,6 +8822,35 @@ fn main() {
                 cmd_archive_list_with_password(&rest[0], password.as_deref())
             }
         }
+        "archive-add" => {
+            if rest.len() < 2 {
+                Err("archive-add requires <archive> <paths...>".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_add_with_password(&rest[0], &rest[1..], password.as_deref())
+            }
+        }
+        "archive-rename" => {
+            if rest.len() < 3 {
+                Err("archive-rename requires <archive> <old> <new>".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_rename_with_password(
+                    &rest[0],
+                    &rest[1],
+                    &rest[2],
+                    password.as_deref(),
+                )
+            }
+        }
+        "archive-delete" => {
+            if rest.len() < 2 {
+                Err("archive-delete requires <archive> <names...>".into())
+            } else {
+                let password = password_from_stdin();
+                cmd_archive_delete_with_password(&rest[0], &rest[1..], password.as_deref())
+            }
+        }
         "archive-save-conflicts" => {
             if rest.len() < 2 {
                 Err("archive-save-conflicts requires <path> <dest> [names...]".into())
@@ -9985,5 +10332,128 @@ mod tests {
         assert!(text.contains("\"a.two\": \"Zwei\","), "{}", text);
         assert!(text.contains("\"a.three\": \"Drei\""), "{}", text);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn archive_add_creates_and_updates_entries() {
+        for format in ["zip", "tar.gz"] {
+            let root = env::temp_dir().join(format!(
+                "batik-archive-add-{}-{}",
+                format.replace('.', "-"),
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let source = root.join("source");
+            fs::create_dir_all(&source).unwrap();
+            let a = source.join("a.txt");
+            let b = source.join("b.txt");
+            fs::write(&a, "old a").unwrap();
+            fs::write(&b, "keep b").unwrap();
+            let archive = root.join(format!("test.{}", format));
+            cmd_compress(
+                &[
+                    a.to_string_lossy().to_string(),
+                    b.to_string_lossy().to_string(),
+                ],
+                format,
+                &archive.to_string_lossy(),
+            )
+            .unwrap();
+            fs::write(&a, "new a").unwrap();
+            let c = source.join("c.txt");
+            fs::write(&c, "added c").unwrap();
+            cmd_archive_add_with_password(
+                &archive.to_string_lossy(),
+                &[a.to_string_lossy().to_string(), c.to_string_lossy().to_string()],
+                None,
+            )
+            .unwrap();
+            let dest = root.join("dest");
+            fs::create_dir_all(&dest).unwrap();
+            cmd_extract_to_with_password(
+                &archive.to_string_lossy(),
+                &dest.to_string_lossy(),
+                None,
+                &[],
+            )
+            .unwrap();
+            assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "new a");
+            assert_eq!(fs::read_to_string(dest.join("b.txt")).unwrap(), "keep b");
+            assert_eq!(fs::read_to_string(dest.join("c.txt")).unwrap(), "added c");
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn archive_rename_and_delete_change_only_what_was_named() {
+        let root = env::temp_dir().join(format!("batik-archive-edit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let source = root.join("source");
+        fs::create_dir_all(source.join("dir")).unwrap();
+        fs::write(source.join("dir/a.txt"), "a").unwrap();
+        fs::write(source.join("dir/b.txt"), "b").unwrap();
+        fs::write(source.join("top.txt"), "top").unwrap();
+        let archive = root.join("test.zip");
+        cmd_compress(
+            &[
+                source.join("dir").to_string_lossy().to_string(),
+                source.join("top.txt").to_string_lossy().to_string(),
+            ],
+            "zip",
+            &archive.to_string_lossy(),
+        )
+        .unwrap();
+        cmd_archive_rename_with_password(
+            &archive.to_string_lossy(),
+            "dir/a.txt",
+            "dir/c.txt",
+            None,
+        )
+        .unwrap();
+        assert!(cmd_archive_rename_with_password(
+            &archive.to_string_lossy(),
+            "dir/c.txt",
+            "../escape.txt",
+            None,
+        )
+        .is_err());
+        cmd_archive_rename_with_password(
+            &archive.to_string_lossy(),
+            "dir/",
+            "folder/",
+            None,
+        )
+        .unwrap();
+        cmd_archive_delete_with_password(
+            &archive.to_string_lossy(),
+            &[
+                "folder/b.txt".to_string(),
+                "top.txt".to_string(),
+            ],
+            None,
+        )
+        .unwrap();
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        cmd_extract_to_with_password(
+            &archive.to_string_lossy(),
+            &dest.to_string_lossy(),
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(!dest.join("top.txt").exists());
+        assert!(!dest.join("dir").exists());
+        assert_eq!(fs::read_to_string(dest.join("folder/c.txt")).unwrap(), "a");
+        assert!(!dest.join("folder/b.txt").exists());
+        cmd_archive_delete_with_password(
+            &archive.to_string_lossy(),
+            &["folder/c.txt".to_string()],
+            None,
+        )
+        .unwrap();
+        let empty = cmd_archive_list_with_password(&archive.to_string_lossy(), None).unwrap();
+        assert!(empty.contains("\"count\":0"), "{}", empty);
+        let _ = fs::remove_dir_all(&root);
     }
 }

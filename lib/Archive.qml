@@ -397,6 +397,182 @@ QtObject {
             ? { "main": waitingMainOverwrite } : ({});
     }
 
+    // Read the open archive again without closing its window.
+    function refreshEntries(password) {
+        if (!archive.opened || archive.path.length === 0)
+            return;
+        var source = archive.path;
+        archive.request += 1;
+        var wanted = archive.request;
+        archive.busy = true;
+        Helper.exec(["archive-list", source], function (res) {
+            if (wanted !== archive.request || !archive.opened
+                    || archive.path !== source)
+                return;
+            archive.busy = false;
+            if (!res || !res.ok) {
+                var message = res && res.error ? res.error : "unknown error";
+                archive.errorText = message;
+                Fs.error("Could not read the archive: " + message);
+                return;
+            }
+            archive.errorText = "";
+            archive.kind = res.kind || "";
+            archive.entries = res.entries || [];
+            archive.count = res.count || 0;
+            archive.files = res.files || 0;
+            archive.size = res.size || 0;
+        }, false, password || "\n");
+    }
+
+    // Add files or folders to the open archive, or change the entries
+    // inside it. The archive is rebuilt beside the old one by the helper,
+    // so a failure leaves the archive as it was.
+    function runMutation(job, password) {
+        if (!job || archive.busy || archive.extracting || !archive.opened)
+            return;
+        var args = [];
+        if (job.mode === "add") {
+            var paths = job.paths || [];
+            if (paths.length === 0)
+                return;
+            args = ["archive-add", archive.path].concat(paths);
+        } else if (job.mode === "rename") {
+            args = ["archive-rename", archive.path, job.name, job.newName];
+        } else if (job.mode === "delete") {
+            var names = job.names || [];
+            if (names.length === 0)
+                return;
+            args = ["archive-delete", archive.path].concat(names);
+        } else {
+            return;
+        }
+        var source = archive.path;
+        var origin = job.origin || "archive";
+        archive.busy = true;
+        archive.extracting = true;
+        archive.extractRequest += 1;
+        var wanted = archive.extractRequest;
+        Fs.progressOperation = I18n.t("progress.compressing");
+        Fs.progressCurrent = 0;
+        Fs.progressTotal = 0;
+        Fs.resetProgressItem();
+        Fs.progressSourceDir = Fs.parentDirOf(source);
+        Fs.progressDestination = Fs.progressSourceDir;
+        Fs.progressActive = true;
+        Helper.execLong(args, function (res) {
+            if (wanted !== archive.extractRequest || !archive.opened
+                    || archive.path !== source)
+                return;
+            archive.extracting = false;
+            Fs.progressActive = false;
+            Fs.resetProgressItem();
+            archive.busy = false;
+            if (res && res.ok) {
+                archive.takePasswordJob(origin);
+                archive.passwordErrorText = "";
+                if (job.mode === "add")
+                    Fs.notice("Added to archive");
+                else if (job.mode === "rename")
+                    Fs.notice("Renamed in archive");
+                else
+                    Fs.notice("Deleted from archive");
+                if (job.mode !== "add")
+                    archive.clearSelection();
+                archive.refreshEntries(password);
+                Fs.refresh();
+                return;
+            }
+            var message = res && res.error ? res.error : "unknown error";
+            if (archive.asksForPassword(message)) {
+                job.passwordFailed = !!password;
+                archive.stashPasswordJob(job);
+                archive.passwordErrorText = message;
+                archive.passwordRequired(origin);
+                return;
+            }
+            archive.takePasswordJob(origin);
+            archive.passwordErrorText = "";
+            Fs.error("Could not change the archive: " + message);
+        }, false, (password || "") + "\n");
+    }
+
+    // Put dropped files and folders into the open archive. An entry with
+    // the same name is replaced, all others stay as they are.
+    function addPaths(paths, password) {
+        if (!archive.opened || archive.path.length === 0
+                || archive.busy || archive.extracting)
+            return;
+        var clean = [];
+        if (paths) {
+            for (var i = 0; i < paths.length; i++) {
+                var path = String(paths[i] || "");
+                if (path.length > 0)
+                    clean.push(path);
+            }
+        }
+        if (clean.length === 0)
+            return;
+        archive.runMutation({
+            "mode": "add",
+            "path": archive.path,
+            "paths": clean,
+            "origin": "archive",
+            "passwordFailed": false
+        }, password);
+    }
+
+    // Rename one entry inside the open archive. Only the name in its
+    // folder changes; the entry keeps its place.
+    function renameEntry(oldName, newBase, password) {
+        if (!archive.opened || archive.path.length === 0
+                || archive.busy || archive.extracting)
+            return;
+        var old = String(oldName || "").replace(/\/+$/, "");
+        var base = String(newBase || "").trim();
+        if (old.length === 0 || base.length === 0 || base === "."
+                || base === ".." || base.indexOf("/") !== -1) {
+            Fs.error("That name cannot be used in the archive");
+            return;
+        }
+        var slash = old.lastIndexOf("/");
+        var newName = slash >= 0 ? old.substring(0, slash + 1) + base : base;
+        if (newName === old)
+            return;
+        archive.runMutation({
+            "mode": "rename",
+            "path": archive.path,
+            "name": old,
+            "newName": newName,
+            "origin": "archive",
+            "passwordFailed": false
+        }, password);
+    }
+
+    // Delete entries from the open archive.
+    function deleteEntries(names, password) {
+        if (!archive.opened || archive.path.length === 0
+                || archive.busy || archive.extracting)
+            return;
+        var clean = [];
+        if (names) {
+            for (var i = 0; i < names.length; i++) {
+                var name = String(names[i] || "");
+                if (name.length > 0)
+                    clean.push(name);
+            }
+        }
+        if (clean.length === 0)
+            return;
+        archive.runMutation({
+            "mode": "delete",
+            "path": archive.path,
+            "names": clean,
+            "origin": "archive",
+            "passwordFailed": false
+        }, password);
+    }
+
     // Sort the files by the given column. The second time the same column
     // is used, the order is the other way round.
     function toggleSort(key) {
@@ -772,6 +948,9 @@ QtObject {
         archive.passwordErrorText = "";
         if (job.mode === "open")
             archive.open(job.entry, password);
+        else if (job.mode === "add" || job.mode === "rename"
+                || job.mode === "delete")
+            archive.runMutation(job, password);
         else
             archive.runExtract(job, password);
     }

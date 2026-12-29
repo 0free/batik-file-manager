@@ -10,8 +10,15 @@ pragma Singleton
 QtObject {
     id: photos
 
-    // All the images of the folder that is shown.
+    // Images that were dropped into the viewer. They keep their own order
+    // until the viewer is opened normally or closed.
+    property var droppedImages: []
+    property bool showingDropped: false
+
+    // All the images of the folder that is shown, or the dropped images.
     readonly property var images: {
+        if (showingDropped)
+            return droppedImages;
         var out = [];
         var list = Fs.visible;
         for (var i = 0; i < list.length; i++) {
@@ -70,11 +77,54 @@ QtObject {
     function open(entry, mode) {
         if (!isImage(entry))
             return;
+        showingDropped = false;
+        droppedImages = [];
+        awaitingFolder = false;
         current = entry.path;
         if (mode)
             Config.photoViewerMode = mode;
         else if (Config.photoViewerMode === "off")
             Config.photoViewerMode = "panel";
+    }
+
+    // Show the images among the paths that were dropped into the viewer.
+    // They form their own list in the order in which they were dropped.
+    function openPaths(paths, mode) {
+        if (!paths || paths.length === 0)
+            return;
+        var found = [];
+        var left = paths.length;
+        for (var i = 0; i < paths.length; i++) {
+            (function (slot, path) {
+                Helper.exec(["stat", path], function (res) {
+                    if (res && res.ok && isImage(res.entry))
+                        found[slot] = res.entry;
+                    left -= 1;
+                    if (left === 0)
+                        finishOpenPaths(found, mode);
+                }, true);
+            })(i, String(paths[i]));
+        }
+    }
+
+    function finishOpenPaths(found, mode) {
+        var out = [];
+        for (var i = 0; i < found.length; i++) {
+            if (found[i])
+                out.push(found[i]);
+        }
+        if (out.length === 0) {
+            Fs.notice(I18n.t("photos.none"));
+            return;
+        }
+        droppedImages = out;
+        showingDropped = true;
+        awaitingFolder = false;
+        current = out[0].path;
+        if (mode)
+            Config.photoViewerMode = mode;
+        else if (Config.photoViewerMode === "off")
+            Config.photoViewerMode = "window";
     }
 
     // Show the image at the given place.
@@ -107,12 +157,18 @@ QtObject {
 
     // Close the viewer.
     function close() {
+        showingDropped = false;
+        droppedImages = [];
+        current = "";
         Config.photoViewerMode = "off";
     }
 
     // Show the viewer as a panel beside the files. The selected image is
     // shown, or the first image of the folder when nothing is selected.
     function show() {
+        showingDropped = false;
+        droppedImages = [];
+        awaitingFolder = false;
         if (images.length === 0) {
             // There are no pictures in this folder.
             Fs.notice(I18n.t("photos.none"));
@@ -159,6 +215,8 @@ QtObject {
     // moved somewhere else. The picture that stands at its place now is
     // shown, so that the viewer keeps going instead of going blank.
     function followTheList() {
+        if (photos.showingDropped)
+            return;
         if (photos.current.length === 0)
             return;
         // The picture is still in the folder, a filter only hides it.
@@ -188,6 +246,8 @@ QtObject {
     property var listWatcher: Connections {
         target: Fs
         function onVisibleChanged() {
+            if (photos.showingDropped)
+                return;
             if (photos.awaitingFolder && Fs.entriesPath === Fs.path
                 && Fs.path.length > 0 && !Fs.loadingFolder) {
                 photos.awaitingFolder = false;
@@ -204,6 +264,8 @@ QtObject {
     property var folderWatcher: Connections {
         target: Fs
         function onLocationChanged() {
+            if (photos.showingDropped)
+                return;
             if (photos.index < 0)
                 photos.awaitingFolder = true;
         }

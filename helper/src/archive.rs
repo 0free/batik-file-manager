@@ -314,6 +314,13 @@ fn zip_entries(archive: &Path, _password: Option<&str>) -> Result<Vec<ArchiveEnt
         .map_err(|e| format!("unzip is not available: {}", e))?;
     let output = &capped.output;
     if !output.status.success() && !capped.overflow {
+        let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
+        // A zip with no entries is valid, but unzip reports it as a
+        // warning and exits with a failure status instead of printing
+        // an empty table.
+        if stderr.contains("zipfile is empty") || stderr.contains("empty zipfile") {
+            return Ok(Vec::new());
+        }
         return Err(read_error(&output.stderr));
     }
     let text = String::from_utf8_lossy(&output.stdout);
