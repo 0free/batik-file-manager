@@ -112,7 +112,7 @@ cd batik-file-manager
 ./start
 ```
 
-`start` is the launcher and builds `bin/batik-helper` on demand when it is missing or older than its Rust sources:
+`start` is a POSIX `sh` launcher that works directly or when invoked from bash, fish, ash, zsh or any other shell. It builds `bin/batik-helper` on demand when it is missing or older than its Rust sources:
 
 ```sh
 cargo build --release --locked --manifest-path helper/Cargo.toml
@@ -123,7 +123,7 @@ If Quickshell is not installed system-wide, `start` automatically uses the vendo
 ### Requirements
 
 - Linux with a Wayland session.
-- [fish](https://fishshell.com) — the `start` launcher is a fish script.
+- A POSIX shell (`/bin/sh`). The `start` launcher works from bash, fish, ash, zsh and other shells.
 - [Quickshell](https://quickshell.org) 0.3 or newer, or the vendored copy.
 - Qt 6 with `qt6-declarative`, `qt6-controls` and `qt6-svg`.
 - Rust and Cargo to build the helper and portal backend.
@@ -251,7 +251,7 @@ batik-helper config set settings '{"fontSize":14}'
 ```text
 .
 ├── shell.qml                 # Quickshell root configuration
-├── start                     # fish launcher; builds helper on demand
+├── start                     # POSIX sh launcher (bash/fish/ash/zsh); builds helper on demand
 ├── batik*.desktop            # desktop entries
 ├── PKGBUILD, .SRCINFO        # Arch package definition
 ├── helper/

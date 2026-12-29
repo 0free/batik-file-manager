@@ -1,146 +1,156 @@
-#!/usr/bin/env fish
+#!/bin/sh
+# Batik launcher for any shell. The script itself is POSIX sh, so ./start,
+# "sh start", "bash start", "ash start", "zsh start" and "dash start" all run
+# it directly. Fish cannot parse POSIX syntax, so "fish start" takes the
+# small fish branch below and re-executes this same file with /bin/sh.
+#
+# The POSIX body is one single-quoted eval string so fish can parse past it.
+# Keep that body free of single quotes; use double quotes instead.
+test -n "$FISH_VERSION" && eval '
+set -l self (status filename)
+exec /bin/sh "$self" $argv
+' || eval '
+set -eu
+if [ -n "${ZSH_VERSION:-}" ]; then
+    # An unmatched source glob must not abort the launcher under zsh.
+    setopt NULL_GLOB
+fi
 
-set SCRIPT (status filename)
-if not string match -q -- '*/*' $SCRIPT
-    set SCRIPT (command -s $SCRIPT)
-end
-set SCRIPT (readlink -f -- $SCRIPT)
-set APP_DIR (dirname -- $SCRIPT)
+die() {
+    echo "batik: $*" >&2
+    exit 1
+}
 
-set DEFAULT_HELPER "$APP_DIR/bin/batik-helper"
-if set -q BATIK_HELPER; and test -n "$BATIK_HELPER"
-    set HELPER_BIN "$BATIK_HELPER"
+SCRIPT=$0
+case "$SCRIPT" in
+    */*) ;;
+    *) SCRIPT=$(command -v "$SCRIPT" 2>/dev/null) || SCRIPT=$0 ;;
+esac
+SCRIPT=$(readlink -f -- "$SCRIPT") || die "failed to resolve launcher path"
+APP_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd) || die "failed to resolve launcher directory"
+
+DEFAULT_HELPER="$APP_DIR/bin/batik-helper"
+if [ -n "${BATIK_HELPER:-}" ]; then
+    HELPER_BIN=$BATIK_HELPER
 else
-    set HELPER_BIN "$DEFAULT_HELPER"
-end
-set -gx BATIK_HELPER "$HELPER_BIN"
+    HELPER_BIN=$DEFAULT_HELPER
+fi
+export BATIK_HELPER="$HELPER_BIN"
 
-if test "$HELPER_BIN" = "$DEFAULT_HELPER"
-    set NEEDS_BUILD 0
-    if not test -x "$HELPER_BIN"
-        set NEEDS_BUILD 1
+if [ "$HELPER_BIN" = "$DEFAULT_HELPER" ]; then
+    NEEDS_BUILD=0
+    if [ ! -x "$HELPER_BIN" ]; then
+        NEEDS_BUILD=1
     else
-        for src in $APP_DIR/helper/src/*.rs $APP_DIR/helper/Cargo.toml $APP_DIR/helper/Cargo.lock
-            test -f $src; or continue
-            if test $src -nt $HELPER_BIN
-                set NEEDS_BUILD 1
+        for src in "$APP_DIR"/helper/src/*.rs "$APP_DIR/helper/Cargo.toml" "$APP_DIR/helper/Cargo.lock"; do
+            [ -f "$src" ] || continue
+            if [ "$src" -nt "$HELPER_BIN" ]; then
+                NEEDS_BUILD=1
                 break
-            end
-        end
-    end
+            fi
+        done
+    fi
 
-    if test $NEEDS_BUILD -eq 1
-        if not test -f "$APP_DIR/helper/Cargo.toml"; or not command -q cargo
+    if [ "$NEEDS_BUILD" -eq 1 ]; then
+        if [ ! -f "$APP_DIR/helper/Cargo.toml" ] || ! command -v cargo >/dev/null 2>&1; then
             echo "batik: helper binary is missing and cargo is unavailable" >&2
             echo "batik: install Rust or provide BATIK_HELPER=/path/to/batik-helper" >&2
             exit 1
-        end
+        fi
 
         echo "batik: building helper…" >&2
 
-        set -l tmp_base /tmp
-        if set -q TMPDIR; and test -n "$TMPDIR"
-            set tmp_base $TMPDIR
-        end
-        set -l BUILD_LOG (mktemp "$tmp_base/batik-build.XXXXXX")
-        if test -z "$BUILD_LOG"
-            echo "batik: failed to create build log" >&2
-            exit 1
-        end
+        BUILD_LOG=$(mktemp "${TMPDIR:-/tmp}/batik-build.XXXXXX") || die "failed to create build log"
+        TMP_BIN=$BUILD_LOG
+        trap "rm -f \"\$BUILD_LOG\" \"\$TMP_BIN\"" 0 HUP INT TERM
+        if command -v flock >/dev/null 2>&1; then
+            if ! (cd "$APP_DIR/helper" && flock "$APP_DIR/helper/.build.lock" cargo build --release) >"$BUILD_LOG" 2>&1; then
+                echo "batik: helper build failed:" >&2
+                cat "$BUILD_LOG" >&2
+                exit 1
+            fi
+        else
+            if ! (cd "$APP_DIR/helper" && cargo build --release) >"$BUILD_LOG" 2>&1; then
+                echo "batik: helper build failed:" >&2
+                cat "$BUILD_LOG" >&2
+                exit 1
+            fi
+        fi
 
-        set -l build_cmd cargo build --release
-        if command -q flock
-            set build_cmd flock "$APP_DIR/helper/.build.lock" $build_cmd
-        end
-
-        pushd "$APP_DIR/helper"
-        $build_cmd > "$BUILD_LOG" 2>&1
-        set -l BUILD_STATUS $status
-        popd
-
-        if test $BUILD_STATUS -ne 0
-            echo "batik: helper build failed:" >&2
-            cat "$BUILD_LOG" >&2
-            exit 1
-        end
-
-        mkdir -p "$APP_DIR/bin"; or exit 1
-        set -l TMP_BIN (mktemp "$APP_DIR/bin/.batik-helper.XXXXXX")
-        if test -z "$TMP_BIN"
-            exit 1
-        end
-        cp "$APP_DIR/helper/target/release/batik-helper" $TMP_BIN; or exit 1
-        chmod 755 $TMP_BIN; or exit 1
-        mv -f $TMP_BIN "$HELPER_BIN"; or exit 1
-
+        mkdir -p "$APP_DIR/bin" || die "failed to create $APP_DIR/bin"
+        TMP_BIN=$(mktemp "$APP_DIR/bin/.batik-helper.XXXXXX") || die "failed to create temporary helper"
+        cp "$APP_DIR/helper/target/release/batik-helper" "$TMP_BIN" || die "failed to copy built helper"
+        chmod 755 "$TMP_BIN" || die "failed to make helper executable"
+        mv -f "$TMP_BIN" "$HELPER_BIN" || die "failed to install helper"
         rm -f "$BUILD_LOG"
-    end
-else if not test -x "$HELPER_BIN"
-    echo "batik: BATIK_HELPER is not executable: $HELPER_BIN" >&2
-    exit 1
-end
+    fi
+elif [ ! -x "$HELPER_BIN" ]; then
+    die "BATIK_HELPER is not executable: $HELPER_BIN"
+fi
 
 # Desktop entries launch specific windows with --batik-photo & friends
 # plus the files to open (%F). This Quickshell has no argv API, so the
 # choice and the paths travel in the environment and are read back with
 # Quickshell.env() at startup. Paths are not forwarded to quickshell.
-set OPEN_MODE ""
-set OPEN_PATHS ""
-# A inherited BATIK_OPEN_* from a parent Batik must not reopen old
+OPEN_MODE=""
+OPEN_PATHS=""
+OPEN_SEP=$(printf "\037")
+HAVE_OPEN_PATH=0
+FORWARD_ARGS=""
+# An inherited BATIK_OPEN_* from a parent Batik must not reopen old
 # files on a bare launch; cleared unless this launch names paths.
-set -e BATIK_OPEN_MODE
-set -e BATIK_OPEN_PATHS
+unset BATIK_OPEN_MODE BATIK_OPEN_PATHS 2>/dev/null || true
 
-set PAST_TERM 0
-set FORWARD_ARGS
-for arg in $argv
-    if test $PAST_TERM -eq 1
-        set -a OPEN_PATHS_LIST $arg
+add_open_path() {
+    if [ "$HAVE_OPEN_PATH" -eq 0 ]; then
+        OPEN_PATHS=$1
+        HAVE_OPEN_PATH=1
+    else
+        OPEN_PATHS="$OPEN_PATHS$OPEN_SEP$1"
+    fi
+}
+
+add_forward_arg() {
+    # Forwarded options come from the fixed whitelist below, so rebuilding
+    # them with eval is safe and also word-splits under zsh.
+    FORWARD_ARGS="$FORWARD_ARGS $1"
+}
+
+PAST_TERM=0
+for arg in "$@"; do
+    if [ "$PAST_TERM" -eq 1 ]; then
+        add_open_path "$arg"
         continue
-    end
-    switch $arg
-        case --batik-photo
-            set OPEN_MODE photo
-        case --batik-video
-            set OPEN_MODE video
-        case --batik-archive
-            set OPEN_MODE archive
-        case --batik-audio
-            set OPEN_MODE audio
-        case --
-            set PAST_TERM 1
-        case --version -V -h --help -n --no-duplicate -d --daemonize \
-                --no-color --log-times -v -vv
-            set -a FORWARD_ARGS $arg
-        case '-*'
+    fi
+    case "$arg" in
+        --batik-photo) OPEN_MODE=photo ;;
+        --batik-video) OPEN_MODE=video ;;
+        --batik-archive) OPEN_MODE=archive ;;
+        --batik-audio) OPEN_MODE=audio ;;
+        --) PAST_TERM=1 ;;
+        --version|-V|-h|--help|-n|--no-duplicate|-d|--daemonize|--no-color|--log-times|-v|-vv)
+            add_forward_arg "$arg"
+            ;;
+        -*)
             # A dash argument that names an existing file (e.g.
             # -pic.jpg in the cwd) is a path to open, not an option.
-            if test -e "$arg"
-                set -a OPEN_PATHS_LIST $arg
-            end
-        case '*'
-            set -a OPEN_PATHS_LIST $arg
-    end
-end
-set argv $FORWARD_ARGS
-if set -q OPEN_PATHS_LIST; and test (count $OPEN_PATHS_LIST) -gt 0
-    set OPEN_PATHS $OPEN_PATHS_LIST[1]
-    if test (count $OPEN_PATHS_LIST) -gt 1
-        for arg in $OPEN_PATHS_LIST[2..-1]
-            # Joined with the unit separator, which a file
-            # name cannot hold; a newline would be eaten by
-            # fish command substitution.
-            set OPEN_PATHS "$OPEN_PATHS"(printf '\037')$arg
-        end
-    end
-end
-if test -n "$OPEN_PATHS"
-    if test -z "$OPEN_MODE"
-        set OPEN_MODE files
-    end
-    set -gx BATIK_OPEN_MODE $OPEN_MODE
-    set -gx BATIK_OPEN_PATHS "$OPEN_PATHS"
-end
+            if [ -e "$arg" ]; then
+                add_open_path "$arg"
+            fi
+            ;;
+        *)
+            add_open_path "$arg"
+            ;;
+    esac
+done
+
+if [ -n "$OPEN_PATHS" ]; then
+    if [ -z "$OPEN_MODE" ]; then
+        OPEN_MODE=files
+    fi
+    export BATIK_OPEN_MODE="$OPEN_MODE"
+    export BATIK_OPEN_PATHS="$OPEN_PATHS"
+fi
 
 # The name the windows present to the compositor. Taskbars and docks
 # look the icon and name up by it: without this every Quickshell
@@ -148,41 +158,42 @@ end
 # shows as an unknown icon. Each standalone viewer presents the id
 # of its own desktop entry, so it groups with its launcher entry.
 # A QS_APP_ID already in the environment wins.
-if not set -q QS_APP_ID; or test -z "$QS_APP_ID"
-    set QS_APP_ID batik
-    switch $OPEN_MODE
-        case photo
-            set QS_APP_ID batik-photo-viewer
-        case video
-            set QS_APP_ID batik-video-player
-        case archive
-            set QS_APP_ID batik-archive
-    end
-    set -gx QS_APP_ID "$QS_APP_ID"
-end
+if [ -z "${QS_APP_ID:-}" ]; then
+    QS_APP_ID=batik
+    case "$OPEN_MODE" in
+        photo) QS_APP_ID=batik-photo-viewer ;;
+        video) QS_APP_ID=batik-video-player ;;
+        archive) QS_APP_ID=batik-archive ;;
+    esac
+    export QS_APP_ID="$QS_APP_ID"
+fi
 
-set QS ""
-if command -q qs
-    set QS (command -s qs)
-else if test -x "$APP_DIR/.vendor/root/usr/bin/quickshell"
-    set QS "$APP_DIR/.vendor/root/usr/bin/quickshell"
-    set -l vendor_lib "$APP_DIR/.vendor/root/usr/lib"
-    if set -q LD_LIBRARY_PATH; and test -n "$LD_LIBRARY_PATH"
-        set -gx LD_LIBRARY_PATH "$vendor_lib:$LD_LIBRARY_PATH"
+QS=""
+if command -v qs >/dev/null 2>&1; then
+    QS=$(command -v qs)
+elif [ -x "$APP_DIR/.vendor/root/usr/bin/quickshell" ]; then
+    QS="$APP_DIR/.vendor/root/usr/bin/quickshell"
+    VENDOR_LIB="$APP_DIR/.vendor/root/usr/lib"
+    if [ -n "${LD_LIBRARY_PATH:-}" ]; then
+        LD_LIBRARY_PATH="$VENDOR_LIB:$LD_LIBRARY_PATH"
     else
-        set -gx LD_LIBRARY_PATH "$vendor_lib"
-    end
-    set -l vendor_qml "$APP_DIR/.vendor/root/usr/lib/qt6/qml"
-    if set -q QML_IMPORT_PATH; and test -n "$QML_IMPORT_PATH"
-        set -gx QML_IMPORT_PATH "$vendor_qml:$QML_IMPORT_PATH"
+        LD_LIBRARY_PATH=$VENDOR_LIB
+    fi
+    export LD_LIBRARY_PATH
+    VENDOR_QML="$APP_DIR/.vendor/root/usr/lib/qt6/qml"
+    if [ -n "${QML_IMPORT_PATH:-}" ]; then
+        QML_IMPORT_PATH="$VENDOR_QML:$QML_IMPORT_PATH"
     else
-        set -gx QML_IMPORT_PATH "$vendor_qml"
-    end
-end
+        QML_IMPORT_PATH=$VENDOR_QML
+    fi
+    export QML_IMPORT_PATH
+fi
 
-if test -z "$QS"
-    echo "batik: quickshell not found. Install quickshell or place it in .vendor." >&2
-    exit 1
-end
+if [ -z "$QS" ]; then
+    die "quickshell not found. Install quickshell or place it in .vendor."
+fi
 
-exec $QS -p "$APP_DIR/shell.qml" -n $argv
+eval "set -- $FORWARD_ARGS"
+
+exec "$QS" -p "$APP_DIR/shell.qml" -n "$@"
+'

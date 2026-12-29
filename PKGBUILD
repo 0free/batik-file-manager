@@ -6,7 +6,7 @@ pkgdesc="Batik file manager with photo, video and archive viewers and an xdg-des
 arch=('x86_64')
 url="https://github.com/0free/batik-file-manager"
 license=('GPL-3.0-or-later')
-depends=('fish' 'quickshell' 'hicolor-icon-theme')
+depends=('quickshell' 'hicolor-icon-theme')
 makedepends=('cargo' 'rust')
 optdepends=(
     'ffmpeg: video thumbnails and video playback'
