@@ -208,6 +208,7 @@ QtObject {
     property int _idlePolls: 0
 
     function startQueueWatch() {
+        _idlePolls = 0;
         Helper.startQueueWatch();
     }
 
@@ -555,16 +556,50 @@ QtObject {
             fs.updateBackgroundSpeed();
         } else {
             _backgroundKey = "";
-            if (waiting.length > 0 || backgroundActive) {
+            if (waiting.length > 0) {
+                // The helper has jobs waiting but has not begun them yet.
+                // Show the queued work instead of an empty spot until the
+                // running state arrives. This also covers the moment right
+                // after adding a job and a short job that finishes between
+                // two readings.
                 _idlePolls = 0;
+                backgroundActive = true;
+                var kindsDiffer = false;
+                var firstKind = String(waiting[0].kind || "");
+                var waitingTotal = 0;
+                for (var w = 0; w < waiting.length; w++) {
+                    if (String(waiting[w].kind || "") !== firstKind)
+                        kindsDiffer = true;
+                    waitingTotal += Number(waiting[w].count) || 0;
+                }
+                if (kindsDiffer)
+                    backgroundOperation = I18n.t("progress.parallel");
+                else
+                    backgroundOperation = firstKind === "move" ? I18n.t("progress.moving")
+                        : firstKind === "copy" ? I18n.t("progress.copying")
+                        : firstKind === "trash" ? I18n.t("progress.trashing")
+                        : I18n.t("progress.deleting");
+                backgroundCurrent = 0;
+                backgroundTotal = waitingTotal;
+                backgroundName = "";
+                backgroundSourceDir = "";
+                backgroundDestination = "";
+                backgroundItemName = "";
+                backgroundPhase = "";
+                backgroundItemDone = 0;
+                backgroundItemTotal = 0;
+                backgroundSpeed = 0;
+                _backgroundBase = 0;
+                _backgroundLastAt = 0;
+                _backgroundLastCum = 0;
+            } else if (backgroundActive) {
+                _idlePolls = 0;
+                backgroundActive = false;
+                resetBackgroundItem();
             } else {
                 _idlePolls = _idlePolls + 1;
                 if (_idlePolls >= 4)
                     Helper.stopQueueWatch();
-            }
-            if (backgroundActive && waiting.length === 0) {
-                backgroundActive = false;
-                resetBackgroundItem();
             }
         }
     }

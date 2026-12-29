@@ -217,6 +217,7 @@ QtObject {
     // the window does not stop it and opening it again shows the work that
     // still goes on.
     property bool queueWatching: false
+    property bool _queueStatusAgain: false
     property var _queueStatusOut: []
 
     property Process queueStatusProc: Process {
@@ -230,7 +231,7 @@ QtObject {
     }
 
     property Timer queueStatusTimer: Timer {
-        interval: 600
+        interval: 300
         repeat: true
         running: helper.queueWatching
         onTriggered: helper.readQueueStatus()
@@ -243,26 +244,42 @@ QtObject {
 
     function stopQueueWatch() {
         queueWatching = false;
+        _queueStatusAgain = false;
     }
 
     function readQueueStatus() {
-        if (queueStatusProc.running)
+        if (queueStatusProc.running) {
+            // A job may have been added while this reading is on its way.
+            // Its answer can still be the idle state from before the job,
+            // so remember to read again as soon as it finishes.
+            _queueStatusAgain = true;
             return;
+        }
+        _queueStatusAgain = false;
         _queueStatusOut = [];
         queueStatusProc.command = [binary, "queue-status"];
         queueStatusProc.running = true;
     }
 
     function finishQueueStatus(exitCode) {
+        var again = _queueStatusAgain;
+        _queueStatusAgain = false;
         var text = _queueStatusOut.join("").trim();
         _queueStatusOut = [];
-        if (text.length === 0)
-            return;
-        try {
-            var status = JSON.parse(text);
-            if (status && typeof status === "object")
-                queueStatus(status);
-        } catch (e) {
+        if (text.length > 0) {
+            try {
+                var status = JSON.parse(text);
+                if (status && typeof status === "object")
+                    queueStatus(status);
+            } catch (e) {
+            }
+        }
+        if (again) {
+            // The reading was asked for again while this one was running.
+            // Keep watching, even if the stale answer just stopped an
+            // idle watch, and take the fresh state now.
+            queueWatching = true;
+            Qt.callLater(helper.readQueueStatus);
         }
     }
 
