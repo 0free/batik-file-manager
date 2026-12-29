@@ -79,7 +79,7 @@ The interface is QML; filesystem access, media probing, archive handling and dis
 
 - Lists physical NVMe, SATA/SSD/HDD and USB drives with partitions, sizes, filesystems, labels and mount points.
 - Unmounted disks can be initialized with GPT, partitions can be added with sizes such as `512M`, `4G`, `25%` or empty for the remaining space, and deleted.
-- Partitions or empty whole disks can be formatted as **ext4, Btrfs, XFS, F2FS, NTFS, exFAT, FAT32, UDF, ZFS** or **bcacheFS**.
+- Partitions or empty whole disks can be formatted as **ext4, Btrfs, XFS, F2FS, NTFS, exFAT, FAT32, UDF, ZFS**, **bcacheFS** or **ReFS**.
 - Changes require confirmation and the administrator password. The system disk/partition, mounted volumes, swap and holders (such as LUKS/LVM descendants) are protected.
 - Missing formatting tools are reported by name.
 - Newly formatted internal disks and partitions appear in the sidebar/devices panel, including unmounted volumes; formatting triggers a udev/udisks refresh.
@@ -136,7 +136,7 @@ Optional tools enable additional features:
 | Mount/unmount/eject and device labels | `udisks2` (`udisksctl`), `lsblk` from `util-linux` |
 | Archives | `unzip`, `zip`, `tar`, `p7zip`, `rar` (optional, for RAR creation) |
 | Video thumbnails and metadata | `ffmpeg`, `ffprobe`, optional `ffmpegthumbnailer` |
-| Disk manager | `gptfdisk` (`sgdisk`), `e2fsprogs`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`, `ntfs-3g`, `exfatprogs`, `dosfstools`, `udftools`, `zfs-utils`, `bcachefs-tools` |
+| Disk manager | `gptfdisk` (`sgdisk`), `e2fsprogs`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`, `ntfs-3g`, `exfatprogs`, `dosfstools`, `udftools`, `zfs-utils`, `bcachefs-tools`, ReFS tools (`mkfs.refs`) |
 | Portal file chooser | `xdg-desktop-portal` |
 
 Batik reports missing tools in dialogs instead of failing silently.

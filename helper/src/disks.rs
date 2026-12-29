@@ -15,7 +15,7 @@ use std::process::Command;
 
 use crate::{jbool, jget, json_parse, jstr, J};
 
-const FILESYSTEMS: [(&str, &str); 10] = [
+const FILESYSTEMS: [(&str, &str); 11] = [
     ("ext4", "ext4"),
     ("btrfs", "Btrfs"),
     ("xfs", "XFS"),
@@ -26,6 +26,7 @@ const FILESYSTEMS: [(&str, &str); 10] = [
     ("udf", "UDF"),
     ("zfs", "ZFS"),
     ("bcachefs", "bcacheFS"),
+    ("refs", "ReFS"),
 ];
 
 struct Partition {
@@ -450,6 +451,7 @@ fn json_tools() -> String {
         "lsblk", "sgdisk", "wipefs", "partprobe", "partx", "udevadm",
         "mkfs.ext4", "mkfs.btrfs", "mkfs.xfs", "mkfs.f2fs", "mkfs.ntfs",
         "mkfs.exfat", "mkfs.vfat", "mkudffs", "mkfs.udf", "zpool", "bcachefs",
+        "mkfs.refs",
     ];
     let fields: Vec<String> = names
         .iter()
@@ -702,7 +704,7 @@ fn label_limit(fs: &str) -> usize {
         "exfat" => 15,
         "ext4" | "f2fs" => 16,
         "zfs" => 64,
-        "ntfs" => 128,
+        "ntfs" | "refs" => 128,
         "udf" => 126,
         "btrfs" => 255,
         "bcachefs" => 32,
@@ -865,6 +867,15 @@ fn format_plan(fs: &str, label: &str, device: &Path) -> Result<FormatPlan, Strin
             args.push("--force".into());
             if !label.is_empty() {
                 args.push(format!("--fslabel={}", label));
+            }
+            args.push(dev);
+        }
+        "refs" => {
+            tool = "mkfs.refs";
+            args.push("-f".into());
+            if !label.is_empty() {
+                args.push("-L".into());
+                args.push(label);
             }
             args.push(dev);
         }
@@ -1248,6 +1259,9 @@ mod tests {
         let p = format_plan("bcachefs", "Data", Path::new("/dev/sdb1")).unwrap();
         assert_eq!(p.tool, "bcachefs");
         assert_eq!(p.args, vec!["format", "--force", "--fslabel=Data", "/dev/sdb1"]);
+        let p = format_plan("refs", "Data", Path::new("/dev/sdb1")).unwrap();
+        assert_eq!(p.tool, "mkfs.refs");
+        assert_eq!(p.args, vec!["-f", "-L", "Data", "/dev/sdb1"]);
     }
 
     #[test]
@@ -1274,7 +1288,15 @@ mod tests {
         assert!(clean_label("xfs", "1234567890123").is_err());
         assert!(clean_label("vfat", "12345678901").is_ok());
         assert!(clean_label("vfat", "123456789012").is_err());
+        assert!(clean_label("refs", &"r".repeat(128)).is_ok());
+        assert!(clean_label("refs", &"r".repeat(129)).is_err());
         assert!(clean_label("ext4", "bad\nlabel").is_err());
+    }
+
+    #[test]
+    fn refs_is_offered_as_a_format_and_a_tool() {
+        assert!(json_formats().contains("\"id\":\"refs\",\"label\":\"ReFS\",\"tool\":\"mkfs.refs\""));
+        assert!(json_tools().contains("\"mkfs.refs\":"));
     }
 
     #[test]
@@ -1282,6 +1304,7 @@ mod tests {
         assert_eq!(normalize_fs("FAT32").unwrap(), "vfat");
         assert_eq!(normalize_fs("ZFS").unwrap(), "zfs");
         assert_eq!(normalize_fs("bcachefs").unwrap(), "bcachefs");
+        assert_eq!(normalize_fs("ReFS").unwrap(), "refs");
         assert!(normalize_fs("ntfs3").is_err());
     }
 }
