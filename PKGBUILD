@@ -29,7 +29,7 @@ optdepends=(
     'bcachefs-tools: bcacheFS formatting'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/0free/batik-file-manager/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('261391cdaa448e163d13e4704e772426efbceec458cf45d8a0027b9ba9dafd1d')
+sha256sums=('30d3a3751b3456561be3a5a3239c73f6de79ae3e254dc4b55d82a83f998ae390')
 
 build() {
     cd "$srcdir/batik-file-manager-$pkgver"
