@@ -585,12 +585,44 @@ Rectangle {
 
             // The file is chosen when it is taken, with the ways of the
             // views of the files.
+            // The row carries its chosen entries out of the window as an
+            // archive drag, so that a drop into a folder unpacks them there.
             MouseArea {
                 id: rowMouse
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: (event) => window.chooseRow(row.index, event.modifiers)
+                property bool archiveEntryDrag: true
+                property int pressButton: Qt.NoButton
+                property real pressX: 0
+                property real pressY: 0
+                property bool dragged: false
+
+                onPressed: (mouse) => {
+                    pressX = mouse.x;
+                    pressY = mouse.y;
+                    pressButton = mouse.button;
+                    dragged = false;
+                }
+                onPositionChanged: (mouse) => {
+                    if (pressed && pressButton === Qt.LeftButton
+                            && (Math.abs(mouse.x - pressX) > 6
+                                || Math.abs(mouse.y - pressY) > 6))
+                        dragged = true;
+                }
+                onReleased: pressButton = Qt.NoButton
+                Drag.active: pressed && pressButton === Qt.LeftButton && dragged
+                Drag.mimeData: Archive.dragMimeData(row.modelData.name)
+                Drag.imageSource: Archive.iconFor(row.modelData)
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction
+                onClicked: (event) => {
+                    if (dragged) {
+                        dragged = false;
+                        return;
+                    }
+                    window.chooseRow(row.index, event.modifiers);
+                }
             }
         }
     }
@@ -730,9 +762,15 @@ Rectangle {
         enabled: Archive.opened && !Archive.busy && !Archive.extracting
                  && window.editMode === "" && !archiveDialogs.active
         onEntered: (drag) => {
+            if (Archive.isArchiveDrag(drag)) {
+                drag.accepted = false;
+                return;
+            }
             drag.accepted = true;
         }
         onDropped: (drop) => {
+            if (Archive.isArchiveDrag(drop))
+                return;
             var paths = Fs.dropPaths(drop);
             if (paths.length > 0 && Archive.opened
                     && !Archive.busy && !Archive.extracting)

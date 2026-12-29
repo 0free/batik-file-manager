@@ -696,6 +696,8 @@ Item {
                 enabled: modelData.dir
                 onEntered: (drag) => { drag.accepted = true }
                 onDropped: (drop) => {
+                    if (Archive.extractDroppedTo(drop, modelData.path))
+                        return;
                     // The paths of the dropped files and the wish of the
                     // drag: the control key means a copy.
                     var paths = Fs.dropPaths(drop);

@@ -80,10 +80,13 @@ Item {
         anchors.fill: parent
         onEntered: (drag) => { drag.accepted = true }
         onDropped: (drop) => {
-            var paths = Fs.dropPaths(drop);
             var dest = Fs.path;
             if (dest.length > 1 && dest.endsWith("/"))
                 dest = dest.slice(0, -1);
+            // Entries dragged from the archive viewer are unpacked here.
+            if (Archive.extractDroppedTo(drop, dest))
+                return;
+            var paths = Fs.dropPaths(drop);
             // Ignore drops of a file onto its own parent directory.
             paths = paths.filter(function (p) { return Fs.parentOf(p) !== dest; });
             // Dropped files are copied by default, holding Ctrl moves them.

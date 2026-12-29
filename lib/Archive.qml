@@ -685,6 +685,117 @@ QtObject {
         });
     }
 
+    // The address of an entry drag from the archive viewer, carried in the
+    // drag's own kind of data so that a drop into the file view knows to
+    // unpack the chosen entries instead of treating them as files on disk.
+    readonly property string dragMimeType: "application/x-batik-archive"
+
+    // The names an entry drag carries: every chosen entry when the dragged
+    // row is chosen, otherwise the row that was taken.
+    function dragNames(name) {
+        var list = [];
+        if (archive.isSelected(name)) {
+            var entries = archive.sortedEntries;
+            for (var i = 0; i < entries.length; i++) {
+                if (archive.isSelected(entries[i].name))
+                    list.push(entries[i].name);
+            }
+            if (list.length > 0)
+                return list;
+        }
+        return name && name.length > 0 ? [name] : [];
+    }
+
+    function dragMimeData(name) {
+        var names = archive.dragNames(name);
+        if (names.length === 0 || archive.path.length === 0)
+            return null;
+        var data = {};
+        data[archive.dragMimeType] = JSON.stringify({
+            "path": archive.path,
+            "name": archive.name,
+            "names": names
+        });
+        return data;
+    }
+
+    // Is a drag one that began on an entry of the archive viewer?
+    function isArchiveDrag(drag) {
+        if (!drag)
+            return false;
+        if (drag.source && drag.source.archiveEntryDrag)
+            return true;
+        var formats = drag.formats;
+        if (formats) {
+            for (var i = 0; i < formats.length; i++) {
+                if (String(formats[i]) === archive.dragMimeType)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // Read what an entry drag carries. Null when the drag is not one of an
+    // archive entry, or carries nothing that can be unpacked.
+    function dropPayload(drop) {
+        if (!drop || typeof drop.getDataAsString !== "function")
+            return null;
+        var text = "";
+        try {
+            text = String(drop.getDataAsString(archive.dragMimeType) || "");
+        } catch (e) {
+            return null;
+        }
+        if (text.length === 0)
+            return null;
+        try {
+            var parsed = JSON.parse(text);
+            if (!parsed || typeof parsed.path !== "string"
+                    || parsed.path.length === 0
+                    || !Array.isArray(parsed.names))
+                return null;
+            var names = [];
+            for (var i = 0; i < parsed.names.length; i++) {
+                var entryName = String(parsed.names[i] || "");
+                if (entryName.length > 0 && names.indexOf(entryName) === -1)
+                    names.push(entryName);
+            }
+            if (names.length === 0)
+                return null;
+            return {
+                "path": parsed.path,
+                "name": typeof parsed.name === "string" ? parsed.name : "",
+                "names": names
+            };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Unpack the entries of an archive drag into the folder it was dropped
+    // on. The answer says whether the drop belonged to an archive, so the
+    // caller can let every other drag go its usual way.
+    function extractDroppedTo(drop, dest) {
+        var payload = archive.dropPayload(drop);
+        if (!payload)
+            return false;
+        var target = String(dest || "");
+        if (target.length > 1 && target.endsWith("/"))
+            target = target.slice(0, -1);
+        if (target.length === 0)
+            return false;
+        archive.runExtract({
+            "mode": "save-selected",
+            "path": payload.path,
+            "dest": target,
+            "names": payload.names,
+            "origin": "main",
+            "passwordFailed": false,
+            "dropped": true
+        });
+        return true;
+    }
+
     // The entry of the open archive with this name.
     function entryNamed(name) {
         for (var i = 0; i < archive.entries.length; i++) {
@@ -847,8 +958,12 @@ QtObject {
             if (res && res.ok) {
                 archive.takePasswordJob(job.origin || "main");
                 archive.passwordErrorText = "";
-                if (job.mode === "save-file" || job.mode === "save-selected")
-                    Fs.notice("Saved to " + (res.dest ? res.dest : job.dest || ""));
+                if (job.mode === "save-file" || job.mode === "save-selected") {
+                    if (job.dropped)
+                        Fs.notice("Extracted to " + (res.dest ? res.dest : job.dest || ""));
+                    else
+                        Fs.notice("Saved to " + (res.dest ? res.dest : job.dest || ""));
+                }
                 else if (job.mode === "folder" || job.mode === "selected")
                     Fs.notice(I18n.t("archive.extractedToFolder",
                         res.folder ? res.folder : res.dest ? res.dest : ""));

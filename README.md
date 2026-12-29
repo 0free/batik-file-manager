@@ -69,7 +69,7 @@ The interface is QML; filesystem access, media probing, archive handling and dis
   - Browse zip, tar, tar.gz/bz2/xz, 7z, rar and single compressed files without unpacking.
   - Folders implied by archive paths are shown as real folder rows with icons and item counts.
   - Filter, sort, select ranges or all, extract selected or whole archive, extract here, or extract to a new folder.
-  - Drop files or folders onto the window to add them to the open archive; entries with the same name are updated. Rename a selected entry with `F2` or the toolbar button, and delete selected entries with `Delete` or the toolbar button.
+  - Drop files or folders onto the window to add them to the open archive; entries with the same name are updated. Drag selected entries out of the archive window onto a folder in the file view to extract them there. Rename a selected entry with `F2` or the toolbar button, and delete selected entries with `Delete` or the toolbar button.
   - *Save selected to…* uses the XDG desktop portal: a single file keeps the exact name chosen in the save dialog; folders and multiple selections use a folder chooser and preserve archive paths.
   - Passwords for encrypted archives, conflict confirmation on existing files, safe-path checks and links validation.
 - **Text editor** — standalone editor window with syntax highlighting, `Ctrl+S` save, undo/redo, find/replace, next/previous match, selection shortcuts and line-wrap toggle.
