@@ -552,23 +552,23 @@ Item {
                             Rectangle {
                                 id: waitingCancel
                                 Layout.alignment: Qt.AlignVCenter
-                                implicitWidth: Math.ceil(waitingCancelText.implicitWidth + 8)
+                                implicitWidth: 24
                                 implicitHeight: 24
-                                radius: Theme.radiusSmall
+                                radius: width / 2
                                 color: waitingCancelMouse.containsMouse && !Fs.backgroundActionBusy
-                                    ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
+                                    ? Qt.lighter(Theme.crimson, 1.15) : Theme.crimson
                                 opacity: Fs.backgroundActionBusy ? 0.45 : 1
                                 Accessible.role: Accessible.Button
                                 Accessible.name: "Cancel waiting operation"
                                 Accessible.onPressAction: if (!Fs.backgroundActionBusy)
                                     Fs.cancelQueuedOperation(waitingBox.modelData.id)
 
-                                Text {
-                                    id: waitingCancelText
+                                Icon {
                                     anchors.centerIn: parent
-                                    text: "Cancel"
-                                    color: Theme.readableTextOn(Theme.danger)
-                                    font.pixelSize: Theme.fontSizeSmall
+                                    width: 11
+                                    height: 11
+                                    iconSize: width
+                                    source: Icons.white("close")
                                 }
 
                                 MouseArea {
