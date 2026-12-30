@@ -606,7 +606,7 @@ Item {
                             Rectangle {
                                 id: waitingPerform
                                 Layout.alignment: Qt.AlignVCenter
-                                implicitWidth: Math.ceil(waitingPerformText.implicitWidth + 8)
+                                implicitWidth: 24
                                 implicitHeight: 24
                                 radius: Theme.radiusSmall
                                 color: waitingPerformMouse.containsMouse && !Fs.backgroundActionBusy
@@ -617,12 +617,12 @@ Item {
                                 Accessible.onPressAction: if (!Fs.backgroundActionBusy)
                                     Fs.performQueuedOperation(waitingBox.modelData.id)
 
-                                Text {
-                                    id: waitingPerformText
+                                Icon {
                                     anchors.centerIn: parent
-                                    text: "Perform"
-                                    color: Theme.accentText
-                                    font.pixelSize: Theme.fontSizeSmall
+                                    width: 12
+                                    height: 12
+                                    iconSize: width
+                                    source: Icons.white("play")
                                 }
 
                                 MouseArea {
