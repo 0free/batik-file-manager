@@ -45,7 +45,7 @@ The interface is QML; filesystem access, media probing, archive handling and dis
   - Rename, new folder, new file, copy, move, trash and permanent delete, open with, and details.
   - Rename dialogs split name and extension into separate fields.
   - Protected files/folders and disk operations request the administrator password when needed.
-  - Background copy/move/delete queue continues when the window closes; the floating progress indicator shows file count, current file, bytes, phase, speed and a cancel action.
+  - Background copy/move/delete queue continues when the window closes; the floating progress indicator shows file count, current file, bytes, phase, speed, pause/resume and cancel actions.
 - **Details view and columns**
   - File-type columns follow the filters active in the sidebar; several filters can be combined.
   - Date columns stay at the end; the place column appears while searching; links show their target.

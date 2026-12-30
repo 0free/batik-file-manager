@@ -7422,6 +7422,55 @@ fn cancel_marker_path(root: &Path, job_id: &str) -> PathBuf {
     root.join(format!("cancel-{}", job_id))
 }
 
+fn pause_marker_path(root: &Path) -> PathBuf {
+    root.join("paused")
+}
+
+fn has_current_jobs(root: &Path) -> bool {
+    fs::read_dir(root)
+        .map(|read| {
+            read.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("current-")
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn signal_process_group(signal: &str, pid: u32) -> bool {
+    let mut sent = false;
+    for target in [format!("-{}", pid), pid.to_string()] {
+        if Command::new("kill")
+            .arg(signal)
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+        {
+            sent = true;
+        }
+    }
+    sent
+}
+
+fn with_paused_flag(text: &str, paused: bool) -> String {
+    if let Some(at) = text.find('{') {
+        let mut out = String::from(&text[..=at]);
+        out.push_str("\"paused\":");
+        out.push_str(if paused { "true" } else { "false" });
+        out.push(',');
+        out.push_str(&text[at + 1..]);
+        out
+    } else {
+        text.to_string()
+    }
+}
+
 fn valid_job_id(job_id: &str) -> bool {
     !job_id.is_empty()
         && job_id.len() <= 128
@@ -7530,6 +7579,9 @@ fn ensure_runner(root: &Path) -> Result<(), String> {
     if runner_pid(root).is_some() {
         return Ok(());
     }
+    // A pause flag left by a runner that is gone is stale; the work
+    // should not inherit a pause from a process that no longer exists.
+    let _ = fs::remove_file(pause_marker_path(root));
     fs::create_dir_all(jobs_queue(root))
         .map_err(|e| format!("{}: {}", jobs_queue(root).display(), e))?;
     let exe = env::current_exe()
@@ -7890,12 +7942,51 @@ fn cmd_queue_add(kind: &str, destination: &str, paths: &[String]) -> Result<Stri
     ))
 }
 
-fn cmd_queue_resume() -> Result<String, String> {
+/// Keep the queue alive when the window opens, without undoing a pause
+/// that the user asked for. A pause flag with no runner behind it is stale.
+fn cmd_queue_ensure() -> Result<String, String> {
     let root = jobs_root();
-    if !queued_jobs(&root).is_empty() {
+    let marker = pause_marker_path(&root);
+    if marker.is_file() {
+        if runner_pid(&root).is_some() {
+            return Ok("{\"ok\":true,\"paused\":true}".into());
+        }
+        let _ = fs::remove_file(&marker);
+    }
+    if !queued_jobs(&root).is_empty() || has_current_jobs(&root) {
         ensure_runner(&root)?;
     }
-    Ok("{\"ok\":true}".into())
+    Ok("{\"ok\":true,\"paused\":false}".into())
+}
+
+/// Pause the runner and all of the work in its session. The marker is
+/// written first so that status reports the pause even while a process is
+/// still on its way into the stopped state.
+fn cmd_queue_pause() -> Result<String, String> {
+    let root = jobs_root();
+    let Some(pid) = runner_pid(&root) else {
+        return Ok("{\"ok\":true,\"paused\":false}".into());
+    };
+    write_private_file(&pause_marker_path(&root), &format!("{}\n", pid))?;
+    if !signal_process_group("-STOP", pid) {
+        let _ = fs::remove_file(pause_marker_path(&root));
+        return Err("could not pause the background work".into());
+    }
+    Ok("{\"ok\":true,\"paused\":true}".into())
+}
+
+/// Continue a paused runner, or start one for work left waiting by a
+/// window that closed before it began.
+fn cmd_queue_resume() -> Result<String, String> {
+    let root = jobs_root();
+    let _ = fs::remove_file(pause_marker_path(&root));
+    if let Some(pid) = runner_pid(&root) {
+        signal_process_group("-CONT", pid);
+    }
+    if !queued_jobs(&root).is_empty() || has_current_jobs(&root) {
+        ensure_runner(&root)?;
+    }
+    Ok("{\"ok\":true,\"paused\":false}".into())
 }
 
 /// Cancel one job that is still waiting. The marker is seen by the runner
@@ -7935,16 +8026,17 @@ fn cmd_queue_reorder(ids: &[String]) -> Result<String, String> {
 /// gone is not believed.
 fn cmd_queue_status() -> Result<String, String> {
     let root = jobs_root();
+    let paused = runner_pid(&root).is_some() && pause_marker_path(&root).is_file();
     if let Ok(text) = fs::read_to_string(root.join("status.json")) {
         if let Some(v) = json_parse(&text) {
             if !jget_true(&v, "running") || runner_pid(&root).is_some() {
-                return Ok(text);
+                return Ok(with_paused_flag(&text, paused));
             }
         }
     }
     let mut status = JobStatus::idle(0);
     status.queue = waiting_jobs(&root);
-    Ok(status.render())
+    Ok(with_paused_flag(&status.render(), false))
 }
 
 /// Take back the completed changes of one finished job. The hidden copies
@@ -7967,17 +8059,6 @@ fn cmd_queue_finish(job_id: &str) -> Result<String, String> {
 /// session of their own, so the signal reaches them all.
 fn cmd_queue_cancel() -> Result<String, String> {
     let root = jobs_root();
-    fn signal(signal: &str, pid: u32) {
-        for target in [format!("-{}", pid), pid.to_string()] {
-            let _ = Command::new("kill")
-                .arg(signal)
-                .arg(target)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-    }
     fn wait_dead(root: &Path, ticks: u32) -> bool {
         for _ in 0..ticks {
             if runner_pid(root).is_none() {
@@ -7987,13 +8068,16 @@ fn cmd_queue_cancel() -> Result<String, String> {
         }
         runner_pid(root).is_none()
     }
+    let _ = fs::remove_file(pause_marker_path(&root));
     if let Some(pid) = runner_pid(&root) {
-        signal("-TERM", pid);
+        signal_process_group("-TERM", pid);
+        // A stopped runner does not act on TERM until it is continued.
+        signal_process_group("-CONT", pid);
         if !wait_dead(&root, 20) {
             // A runner stuck in uninterruptible work gets no second
             // chance: KILL cannot be caught, and deleting its job
             // folders underneath it would corrupt the files it writes.
-            signal("-KILL", pid);
+            signal_process_group("-KILL", pid);
             if !wait_dead(&root, 20) {
                 return Err(
                     "the background work is still running and could not be stopped, nothing was cleared"
@@ -8973,6 +9057,8 @@ fn main() {
                 cmd_queue_add(&rest[0], &destination, &json_paths_from_stdin())
             }
         }
+        "queue-ensure" => cmd_queue_ensure(),
+        "queue-pause" => cmd_queue_pause(),
         "queue-resume" => cmd_queue_resume(),
         "queue-status" => cmd_queue_status(),
         "queue-cancel" => cmd_queue_cancel(),
@@ -11128,5 +11214,15 @@ mod tests {
         assert!(marker.exists());
         fs::remove_file(&marker).unwrap();
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn queue_status_carries_the_pause_flag() {
+        let text = "{\"running\":true,\"queue\":[]}";
+        let paused = with_paused_flag(text, true);
+        assert!(paused.starts_with("{\"paused\":true,\"running\":true"));
+        let running = with_paused_flag(text, false);
+        assert!(running.starts_with("{\"paused\":false,\"running\":true"));
+        assert_eq!(with_paused_flag("", true), "");
     }
 }

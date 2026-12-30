@@ -26,6 +26,7 @@ Item {
     readonly property real opItemTotal: localWork ? Fs.progressItemTotal : Fs.backgroundItemTotal
     readonly property real opSpeed: localWork ? Fs.progressSpeed : Fs.backgroundSpeed
     readonly property string workKind: localWork ? Fs.progressKind : Fs.backgroundKind
+    readonly property string pauseText: Fs.backgroundPaused ? "Resume" : "Pause"
     readonly property string stopText: workKind === "copy" ? "Stop copying"
         : workKind === "move" ? "Stop moving"
         : workKind === "delete" ? "Stop deleting"
@@ -263,6 +264,7 @@ Item {
         duration: 1200
         loops: Animation.Infinite
         running: bar.opActive && bar.ratio <= 0
+            && (bar.localWork || !Fs.backgroundPaused)
     }
 
     onSpinAngleChanged: ring.requestPaint()
@@ -315,6 +317,17 @@ Item {
                     visible: !bar.localWork && Fs.backgroundFinished
                     text: "Finished"
                     color: Theme.success
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.bold: true
+                    horizontalAlignment: I18n.alignment
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: !bar.localWork && !Fs.backgroundFinished
+                        && Fs.backgroundPaused
+                    text: "Paused"
+                    color: Theme.warning
                     font.pixelSize: Theme.fontSizeSmall
                     font.bold: true
                     horizontalAlignment: I18n.alignment
@@ -590,6 +603,53 @@ Item {
                             if (!bar.localWork && Fs.backgroundActionBusy)
                                 return;
                             bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: pauseButton
+                    visible: !bar.localWork && Fs.backgroundActive
+                        && !Fs.backgroundFinished
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: Math.ceil(pauseText.implicitWidth + 6)
+                    implicitHeight: Math.ceil(pauseText.implicitHeight + 6)
+                    radius: Theme.radiusSmall
+                    color: {
+                        var base = Fs.backgroundPaused ? Theme.success : Theme.accent;
+                        return pauseMouse.containsMouse && !Fs.backgroundActionBusy
+                            ? Qt.lighter(base, 1.12) : base;
+                    }
+                    opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: bar.pauseText
+                    Accessible.onPressAction: if (!Fs.backgroundActionBusy) {
+                        if (Fs.backgroundPaused)
+                            Fs.resumeBackgroundOperation();
+                        else
+                            Fs.pauseBackgroundOperation();
+                    }
+
+                    Text {
+                        id: pauseText
+                        anchors.centerIn: parent
+                        text: bar.pauseText
+                        color: Theme.accentText
+                        font.pixelSize: Theme.fontSizeSmall
+                    }
+
+                    MouseArea {
+                        id: pauseMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (Fs.backgroundActionBusy)
+                                return;
+                            if (Fs.backgroundPaused)
+                                Fs.resumeBackgroundOperation();
+                            else
+                                Fs.pauseBackgroundOperation();
                         }
                     }
                 }

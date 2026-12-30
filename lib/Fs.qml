@@ -181,6 +181,7 @@ QtObject {
     property string backgroundFinishedKind: ""
     property int backgroundFinishedCount: 0
     property bool backgroundUndoAvailable: false
+    property bool backgroundPaused: false
     property bool backgroundActionBusy: false
     property string backgroundName: ""
     property string backgroundSourceDir: ""
@@ -252,6 +253,38 @@ QtObject {
             fs.resetBackgroundItem();
             fs.startQueueWatch();
         });
+    }
+
+    function pauseBackgroundOperation() {
+        if (backgroundActionBusy || backgroundPaused || !backgroundActive
+                || backgroundFinished)
+            return;
+        backgroundActionBusy = true;
+        Helper.exec(["queue-pause"], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not pause the operation");
+                return;
+            }
+            if (res.paused === true)
+                fs.backgroundPaused = true;
+            fs.startQueueWatch();
+        }, false);
+    }
+
+    function resumeBackgroundOperation() {
+        if (backgroundActionBusy || !backgroundPaused)
+            return;
+        backgroundActionBusy = true;
+        Helper.exec(["queue-resume"], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not resume the operation");
+                return;
+            }
+            fs.backgroundPaused = false;
+            fs.startQueueWatch();
+        }, false);
     }
 
     function cancelQueuedOperation(id) {
@@ -466,6 +499,7 @@ QtObject {
         backgroundCurrent = 0;
         backgroundTotal = 0;
         backgroundKind = "";
+        backgroundPaused = false;
         clearFinishedBackground();
         backgroundActionBusy = false;
         _backgroundBase = 0;
@@ -486,7 +520,7 @@ QtObject {
         fs.startQueueWatch();
         // Work that still waits from the last time (after a restart, say)
         // is taken up again.
-        Helper.exec(["queue-resume"], null, true);
+        Helper.exec(["queue-ensure"], null, true);
     }
 
     function applyProgressDetail(detail) {
@@ -603,6 +637,7 @@ QtObject {
             }
         }
         var hasActiveWork = status.running || waiting.length > 0;
+        backgroundPaused = status.paused === true && hasActiveWork;
         if (hasActiveWork && backgroundFinished) {
             // A new operation takes the place of the finished one. Its
             // leftovers are no longer needed for Undo.
