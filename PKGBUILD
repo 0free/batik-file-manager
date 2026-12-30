@@ -1,7 +1,7 @@
 # Maintainer: Batik <noreply@github.com>
 pkgname=batik
 pkgver=1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Batik file manager with photo, video and archive viewers and an xdg-desktop-portal file chooser"
 arch=('x86_64')
 url="https://github.com/0free/batik-file-manager"
