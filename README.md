@@ -79,7 +79,7 @@ The interface is QML; filesystem access, media probing, archive handling and dis
 
 - Lists physical NVMe, SATA/SSD/HDD and USB drives with partitions, sizes, filesystems, labels and mount points.
 - Unmounted disks can be initialized with GPT, partitions can be added with sizes such as `512M`, `4G`, `25%` or empty for the remaining space, and deleted.
-- New partitions can optionally set a sector/LBA size (for example `512`, `4096` or `4K`) and a block size where the chosen filesystem supports them; leaving them empty uses each formatting tool's automatic choice.
+- New partitions can choose an optional sector/LBA size and block size from menus where the chosen filesystem supports them; Automatic uses each formatting tool's default.
 - Partitions or empty whole disks can be formatted as **ext4, Btrfs, XFS, F2FS, NTFS, exFAT, FAT32, UDF, ZFS**, **bcacheFS** or **ReFS**.
 - Changes require confirmation and the administrator password. The system disk/partition, mounted volumes, swap and holders (such as LUKS/LVM descendants) are protected.
 - Missing formatting tools are reported by name.

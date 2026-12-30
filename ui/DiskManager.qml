@@ -94,6 +94,92 @@ Item {
         return "Continue";
     }
 
+    function sizeLabel(bytes) {
+        if (bytes >= 1024 * 1024)
+            return String(bytes / (1024 * 1024)) + " MiB";
+        if (bytes >= 1024)
+            return String(bytes / 1024) + " KiB";
+        return String(bytes) + " B";
+    }
+
+    function sizeMenu(values) {
+        var items = [{ value: "", label: values.length > 0 ? "Automatic" : "Not supported" }];
+        for (var i = 0; i < values.length; i++)
+            items.push({ value: String(values[i]), label: sizeLabel(values[i]) });
+        return items;
+    }
+
+    function sectorSizeValues(fs) {
+        switch (String(fs)) {
+        case "btrfs":
+            return [4096, 8192, 16384, 32768, 65536];
+        case "xfs":
+        case "f2fs":
+        case "ntfs":
+        case "exfat":
+        case "vfat":
+            return [512, 1024, 2048, 4096];
+        case "zfs":
+            return [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+        default:
+            return [];
+        }
+    }
+
+    function blockSizeValues(fs, sector) {
+        var sizes;
+        switch (String(fs)) {
+        case "ext4":
+            sizes = [1024, 2048, 4096, 8192, 16384, 32768, 65536];
+            break;
+        case "btrfs":
+        case "xfs":
+            sizes = [4096, 8192, 16384, 32768, 65536];
+            break;
+        case "f2fs":
+            sizes = [4096];
+            break;
+        case "ntfs":
+        case "exfat":
+            sizes = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536,
+                131072, 262144, 524288, 1048576];
+            break;
+        case "vfat":
+            sizes = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+            break;
+        case "udf":
+        case "bcachefs":
+            sizes = [512, 1024, 2048, 4096];
+            break;
+        default:
+            return [];
+        }
+        if (String(fs) !== "vfat")
+            return sizes;
+        var s = parseInt(String(sector || "512"), 10);
+        if (!(s >= 512))
+            s = 512;
+        var out = [];
+        for (var i = 0; i < sizes.length; i++) {
+            if (sizes[i] >= s && sizes[i] % s === 0 && sizes[i] / s <= 128)
+                out.push(sizes[i]);
+        }
+        return out;
+    }
+
+    function menuHasSize(values, value) {
+        if (String(value) === "")
+            return true;
+        for (var i = 0; i < values.length; i++) {
+            if (String(values[i]) === String(value))
+                return true;
+        }
+        return false;
+    }
+
+    readonly property var sectorSizeMenu: sizeMenu(sectorSizeValues(actionFs))
+    readonly property var blockSizeMenu: sizeMenu(blockSizeValues(actionFs, actionSectorSize))
+
     readonly property string formatWarning: {
         if (actionMode !== "add" && actionMode !== "format")
             return "";
@@ -239,8 +325,6 @@ Item {
         actionBlockSize = "";
         Qt.callLater(function () {
             addSizeInput.setValue("");
-            addSectorInput.setValue("");
-            addBlockInput.setValue("");
             addLabelInput.setValue("");
             addSizeInput.focusInput();
         });
@@ -297,6 +381,16 @@ Item {
             Disks.formatDevice(actionTarget, actionFs, actionLabel, done);
         else if (actionMode === "delete")
             Disks.deletePartition(actionTarget, done);
+    }
+
+    onActionFsChanged: {
+        actionSectorSize = "";
+        actionBlockSize = "";
+    }
+
+    onActionSectorSizeChanged: {
+        if (!menuHasSize(blockSizeValues(actionFs, actionSectorSize), actionBlockSize))
+            actionBlockSize = "";
     }
 
     onOpenChanged: {
@@ -1003,13 +1097,14 @@ Item {
                             font.pixelSize: Theme.fontSizeSmall
                         }
 
-                        AppInput {
-                            id: addSectorInput
+                        AppSelect {
+                            id: addSectorSelect
                             width: parent.width
                             height: 32
-                            placeholder: "Auto (e.g. 512, 4096, 4K)"
-                            onEdited: (value) => manager.actionSectorSize = value
-                            onAccepted: manager.runAction()
+                            model: manager.sectorSizeMenu
+                            currentValue: manager.actionSectorSize
+                            enabled: manager.sectorSizeValues(manager.actionFs).length > 0
+                            onActivated: (value) => manager.actionSectorSize = value
                         }
                     }
 
@@ -1023,20 +1118,22 @@ Item {
                             font.pixelSize: Theme.fontSizeSmall
                         }
 
-                        AppInput {
-                            id: addBlockInput
+                        AppSelect {
+                            id: addBlockSelect
                             width: parent.width
                             height: 32
-                            placeholder: "Auto (e.g. 4096, 16K)"
-                            onEdited: (value) => manager.actionBlockSize = value
-                            onAccepted: manager.runAction()
+                            model: manager.blockSizeMenu
+                            currentValue: manager.actionBlockSize
+                            enabled: manager.blockSizeValues(manager.actionFs,
+                                manager.actionSectorSize).length > 0
+                            onActivated: (value) => manager.actionBlockSize = value
                         }
                     }
                 }
 
                 Text {
                     width: parent.width
-                    text: "Filesystem formatting options; leave empty for automatic values. Supported options depend on the filesystem."
+                    text: "Automatic uses the formatting tool's own defaults. The available choices depend on the chosen filesystem."
                     color: Theme.textFaint
                     font.pixelSize: Math.max(8, Theme.fontSizeSmall - 1)
                     wrapMode: Text.Wrap

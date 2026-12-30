@@ -19,6 +19,7 @@ Item {
 
     implicitHeight: 34
     implicitWidth: 160
+    opacity: enabled ? 1 : 0.45
 
     property bool open: false
 
@@ -98,6 +99,7 @@ Item {
         MouseArea {
             id: mouse
             anchors.fill: parent
+            enabled: control.enabled
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: control.open = !control.open
@@ -215,6 +217,11 @@ Item {
     onOpenChanged: {
         if (open)
             place();
+    }
+
+    onEnabledChanged: {
+        if (!enabled)
+            open = false;
     }
 
     // The list is gone when the window loses the focus.
