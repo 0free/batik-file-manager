@@ -98,10 +98,10 @@ The interface is QML; filesystem access, media probing, archive handling and dis
 
 ### Arch Linux package
 
-Download the latest package from the [v1.0 release](https://github.com/0free/batik-file-manager/releases/tag/v1.0) — **`batik-1.0-7-x86_64.pkg.tar.zst`** — and install it:
+Download the latest package from the [v1.0 release](https://github.com/0free/batik-file-manager/releases/tag/v1.0) — **`batik-1.0-8-x86_64.pkg.tar.zst`** — and install it:
 
 ```sh
-sudo pacman -U batik-1.0-7-x86_64.pkg.tar.zst
+sudo pacman -U batik-1.0-8-x86_64.pkg.tar.zst
 ```
 
 The package installs `/usr/bin/batik`, desktop entries, icons, the helper binary and the portal backend under `/usr/lib/batik/portal/`. Launch Batik from your application menu or with `batik`.
