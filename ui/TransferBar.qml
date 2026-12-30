@@ -321,8 +321,8 @@ Item {
                         id: stopButton
                         visible: bar.localWork || !Fs.backgroundFinished
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: Math.ceil(stopText.implicitWidth + 6)
-                        implicitHeight: Math.ceil(stopText.implicitHeight + 6)
+                        implicitWidth: 24
+                        implicitHeight: 24
                         radius: Theme.radiusSmall
                         color: stopMouse.containsMouse && (bar.localWork || !Fs.backgroundActionBusy)
                             ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
@@ -332,12 +332,12 @@ Item {
                         Accessible.onPressAction: if (bar.localWork || !Fs.backgroundActionBusy)
                             bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
 
-                        Text {
-                            id: stopText
+                        Icon {
                             anchors.centerIn: parent
-                            text: bar.stopText
-                            color: Theme.readableTextOn(Theme.danger)
-                            font.pixelSize: Theme.fontSizeSmall
+                            width: 12
+                            height: 12
+                            iconSize: width
+                            source: Icons.white("close")
                         }
 
                         MouseArea {
@@ -358,8 +358,8 @@ Item {
                         visible: !bar.localWork && Fs.backgroundActive
                             && !Fs.backgroundFinished
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: Math.ceil(pauseText.implicitWidth + 6)
-                        implicitHeight: Math.ceil(pauseText.implicitHeight + 6)
+                        implicitWidth: 24
+                        implicitHeight: 24
                         radius: Theme.radiusSmall
                         color: {
                             var base = Fs.backgroundPaused ? Theme.success : Theme.accent;
@@ -376,12 +376,12 @@ Item {
                                 Fs.pauseBackgroundOperation();
                         }
 
-                        Text {
-                            id: pauseText
+                        Icon {
                             anchors.centerIn: parent
-                            text: bar.pauseText
-                            color: Theme.accentText
-                            font.pixelSize: Theme.fontSizeSmall
+                            width: 12
+                            height: 12
+                            iconSize: width
+                            source: Icons.white(Fs.backgroundPaused ? "play" : "pause")
                         }
 
                         MouseArea {
