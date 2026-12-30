@@ -302,14 +302,103 @@ Item {
                 Layout.fillWidth: true
                 spacing: Math.max(3, Theme.spacingSmall)
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: bar.operation
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
-                    horizontalAlignment: I18n.alignment
-                    elide: Text.ElideRight
+                    spacing: Theme.spacingSmall
+                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: bar.operation
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        id: stopButton
+                        visible: bar.localWork || !Fs.backgroundFinished
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: Math.ceil(stopText.implicitWidth + 6)
+                        implicitHeight: Math.ceil(stopText.implicitHeight + 6)
+                        radius: Theme.radiusSmall
+                        color: stopMouse.containsMouse && (bar.localWork || !Fs.backgroundActionBusy)
+                            ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
+                        opacity: bar.localWork || !Fs.backgroundActionBusy ? 1 : 0.45
+                        Accessible.role: Accessible.Button
+                        Accessible.name: bar.stopText
+                        Accessible.onPressAction: if (bar.localWork || !Fs.backgroundActionBusy)
+                            bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
+
+                        Text {
+                            id: stopText
+                            anchors.centerIn: parent
+                            text: bar.stopText
+                            color: Theme.readableTextOn(Theme.danger)
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        MouseArea {
+                            id: stopMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!bar.localWork && Fs.backgroundActionBusy)
+                                    return;
+                                bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: pauseButton
+                        visible: !bar.localWork && Fs.backgroundActive
+                            && !Fs.backgroundFinished
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: Math.ceil(pauseText.implicitWidth + 6)
+                        implicitHeight: Math.ceil(pauseText.implicitHeight + 6)
+                        radius: Theme.radiusSmall
+                        color: {
+                            var base = Fs.backgroundPaused ? Theme.success : Theme.accent;
+                            return pauseMouse.containsMouse && !Fs.backgroundActionBusy
+                                ? Qt.lighter(base, 1.12) : base;
+                        }
+                        opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                        Accessible.role: Accessible.Button
+                        Accessible.name: bar.pauseText
+                        Accessible.onPressAction: if (!Fs.backgroundActionBusy) {
+                            if (Fs.backgroundPaused)
+                                Fs.resumeBackgroundOperation();
+                            else
+                                Fs.pauseBackgroundOperation();
+                        }
+
+                        Text {
+                            id: pauseText
+                            anchors.centerIn: parent
+                            text: bar.pauseText
+                            color: Theme.accentText
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        MouseArea {
+                            id: pauseMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (Fs.backgroundActionBusy)
+                                    return;
+                                if (Fs.backgroundPaused)
+                                    Fs.resumeBackgroundOperation();
+                                else
+                                    Fs.pauseBackgroundOperation();
+                            }
+                        }
+                    }
                 }
 
                 Text {
@@ -594,8 +683,9 @@ Item {
                 color: Theme.borderSoft
             }
 
-            // Every action stands on one lower row so that the words above
-            // keep their full width and the buttons stay easy to reach.
+            // The actions of the finished work stand on one lower row so
+            // that the words above keep their full width and the buttons
+            // stay easy to reach.
             RowLayout {
                 id: actionRow
                 Layout.fillWidth: true
@@ -604,89 +694,6 @@ Item {
 
                 Item {
                     Layout.fillWidth: true
-                }
-
-                Rectangle {
-                    id: stopButton
-                    visible: bar.localWork || !Fs.backgroundFinished
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.ceil(stopText.implicitWidth + 6)
-                    implicitHeight: Math.ceil(stopText.implicitHeight + 6)
-                    radius: Theme.radiusSmall
-                    color: stopMouse.containsMouse && (bar.localWork || !Fs.backgroundActionBusy)
-                        ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
-                    opacity: bar.localWork || !Fs.backgroundActionBusy ? 1 : 0.45
-                    Accessible.role: Accessible.Button
-                    Accessible.name: bar.stopText
-                    Accessible.onPressAction: if (bar.localWork || !Fs.backgroundActionBusy)
-                        bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation()
-
-                    Text {
-                        id: stopText
-                        anchors.centerIn: parent
-                        text: bar.stopText
-                        color: Theme.readableTextOn(Theme.danger)
-                        font.pixelSize: Theme.fontSizeSmall
-                    }
-
-                    MouseArea {
-                        id: stopMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!bar.localWork && Fs.backgroundActionBusy)
-                                return;
-                            bar.localWork ? Fs.cancelLocalOperation() : Fs.cancelBackgroundOperation();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    id: pauseButton
-                    visible: !bar.localWork && Fs.backgroundActive
-                        && !Fs.backgroundFinished
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.ceil(pauseText.implicitWidth + 6)
-                    implicitHeight: Math.ceil(pauseText.implicitHeight + 6)
-                    radius: Theme.radiusSmall
-                    color: {
-                        var base = Fs.backgroundPaused ? Theme.success : Theme.accent;
-                        return pauseMouse.containsMouse && !Fs.backgroundActionBusy
-                            ? Qt.lighter(base, 1.12) : base;
-                    }
-                    opacity: Fs.backgroundActionBusy ? 0.45 : 1
-                    Accessible.role: Accessible.Button
-                    Accessible.name: bar.pauseText
-                    Accessible.onPressAction: if (!Fs.backgroundActionBusy) {
-                        if (Fs.backgroundPaused)
-                            Fs.resumeBackgroundOperation();
-                        else
-                            Fs.pauseBackgroundOperation();
-                    }
-
-                    Text {
-                        id: pauseText
-                        anchors.centerIn: parent
-                        text: bar.pauseText
-                        color: Theme.accentText
-                        font.pixelSize: Theme.fontSizeSmall
-                    }
-
-                    MouseArea {
-                        id: pauseMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (Fs.backgroundActionBusy)
-                                return;
-                            if (Fs.backgroundPaused)
-                                Fs.resumeBackgroundOperation();
-                            else
-                                Fs.pauseBackgroundOperation();
-                        }
-                    }
                 }
 
                 Rectangle {
