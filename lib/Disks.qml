@@ -115,10 +115,17 @@ QtObject {
             device + ": GPT partition table created.", callback);
     }
 
-    function addPartition(device, size, filesystem, label, callback) {
+    function addPartition(device, size, filesystem, label, callback, sectorSize, blockSize) {
         var message = device + ": partition added.";
-        return disks.run(["disk-add", device, String(size || ""),
-            String(filesystem || ""), String(label || "")], message, callback);
+        var args = ["disk-add", device, String(size || ""),
+            String(filesystem || ""), String(label || "")];
+        var sector = String(sectorSize || "").trim();
+        var block = String(blockSize || "").trim();
+        if (sector.length > 0 || block.length > 0) {
+            args.push(sector);
+            args.push(block);
+        }
+        return disks.run(args, message, callback);
     }
 
     function deletePartition(device, callback) {

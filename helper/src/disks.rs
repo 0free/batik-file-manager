@@ -767,9 +767,184 @@ struct FormatPlan {
     pool: String,
 }
 
+#[derive(Default)]
+struct FormatOptions {
+    sector_size: Option<u64>,
+    block_size: Option<u64>,
+}
+
+fn parse_format_size(value: &str, what: &str) -> Result<Option<u64>, String> {
+    let s = value.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let split = s
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(s.len());
+    let (digits, suffix) = s.split_at(split);
+    if digits.is_empty() {
+        return Err(format!(
+            "{} is not valid (use bytes or K/M, for example 4096 or 4K)",
+            what
+        ));
+    }
+    let multiplier: u64 = match suffix.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024 * 1024,
+        _ => {
+            return Err(format!(
+                "{} is not valid (use bytes or K/M, for example 4096 or 4K)",
+                what
+            ))
+        }
+    };
+    let number: u64 = digits
+        .parse()
+        .map_err(|_| format!("{} is too large", what))?;
+    let bytes = number
+        .checked_mul(multiplier)
+        .ok_or_else(|| format!("{} is too large", what))?;
+    if bytes < 512 || !bytes.is_power_of_two() {
+        return Err(format!(
+            "{} must be a power of two of at least 512 bytes",
+            what
+        ));
+    }
+    if bytes > 1024 * 1024 {
+        return Err(format!("{} is too large (at most 1M)", what));
+    }
+    Ok(Some(bytes))
+}
+
+fn format_size_args(
+    fs: &str,
+    options: &FormatOptions,
+) -> Result<Vec<String>, String> {
+    let sector = options.sector_size;
+    let block = options.block_size;
+    let mut args: Vec<String> = Vec::new();
+    match fs {
+        "ext4" => {
+            if sector.is_some() {
+                return Err("ext4 does not support a custom sector/LBA size".into());
+            }
+            if let Some(b) = block {
+                args.push("-b".into());
+                args.push(b.to_string());
+            }
+        }
+        "btrfs" => {
+            if let Some(s) = sector {
+                args.push("-s".into());
+                args.push(s.to_string());
+            }
+            if let Some(b) = block {
+                args.push("-n".into());
+                args.push(b.to_string());
+            }
+        }
+        "xfs" => {
+            if let Some(s) = sector {
+                args.push("-s".into());
+                args.push(format!("size={}", s));
+            }
+            if let Some(b) = block {
+                args.push("-b".into());
+                args.push(format!("size={}", b));
+            }
+        }
+        "f2fs" => {
+            if let Some(s) = sector {
+                args.push("-w".into());
+                args.push(s.to_string());
+            }
+            if let Some(b) = block {
+                args.push("-b".into());
+                args.push(b.to_string());
+            }
+        }
+        "ntfs" | "exfat" => {
+            if let Some(s) = sector {
+                args.push("-s".into());
+                args.push(s.to_string());
+            }
+            if let Some(b) = block {
+                args.push("-c".into());
+                args.push(b.to_string());
+            }
+        }
+        "vfat" => {
+            let sector_size = sector.unwrap_or(512);
+            if let Some(b) = block {
+                if b < sector_size || b % sector_size != 0 {
+                    return Err(
+                        "the block size must be a multiple of the sector/LBA size".into(),
+                    );
+                }
+                if sector.is_some() {
+                    args.push("-S".into());
+                    args.push(sector_size.to_string());
+                }
+                args.push("-s".into());
+                args.push((b / sector_size).to_string());
+            } else if let Some(s) = sector {
+                args.push("-S".into());
+                args.push(s.to_string());
+            }
+        }
+        "udf" => {
+            if sector.is_some() {
+                return Err(
+                    "UDF does not support a separate sector/LBA size; use the block size".into(),
+                );
+            }
+            if let Some(b) = block {
+                args.push(format!("--blocksize={}", b));
+            }
+        }
+        "zfs" => {
+            if block.is_some() {
+                return Err("ZFS pools do not support a custom block size here".into());
+            }
+            if let Some(s) = sector {
+                args.push("-o".into());
+                args.push(format!("ashift={}", s.trailing_zeros()));
+            }
+        }
+        "bcachefs" => {
+            if sector.is_some() {
+                return Err("bcacheFS does not support a custom sector/LBA size here".into());
+            }
+            if let Some(b) = block {
+                args.push(format!("--block_size={}", b));
+            }
+        }
+        "refs" => {
+            if sector.is_some() || block.is_some() {
+                return Err(
+                    "ReFS formatting does not support custom sector/LBA or block sizes".into(),
+                );
+            }
+        }
+        _ => {}
+    }
+    Ok(args)
+}
+
 fn format_plan(fs: &str, label: &str, device: &Path) -> Result<FormatPlan, String> {
+    format_plan_with_options(fs, label, device, &FormatOptions::default())
+}
+
+fn format_plan_with_options(
+    fs: &str,
+    label: &str,
+    device: &Path,
+    options: &FormatOptions,
+) -> Result<FormatPlan, String> {
     let dev = change_args(device);
     let label = clean_label(fs, label)?;
+    let size_args = format_size_args(fs, options)?;
     let mut args: Vec<String> = Vec::new();
     let tool: &str;
     let mut pool = String::new();
@@ -881,6 +1056,14 @@ fn format_plan(fs: &str, label: &str, device: &Path) -> Result<FormatPlan, Strin
         }
         _ => return Err(format!("unsupported filesystem: {}", fs)),
     }
+    if !size_args.is_empty() {
+        let insert_at = if fs == "zfs" {
+            args.len().saturating_sub(2)
+        } else {
+            args.len().saturating_sub(1)
+        };
+        args.splice(insert_at..insert_at, size_args);
+    }
     Ok(FormatPlan {
         tool: tool.to_string(),
         args,
@@ -906,7 +1089,16 @@ fn refresh_device(device: &Path) {
 }
 
 fn format_device(device: &Path, fs: &str, label: &str) -> Result<String, String> {
-    let plan = format_plan(fs, label, device)?;
+    format_device_with_options(device, fs, label, &FormatOptions::default())
+}
+
+fn format_device_with_options(
+    device: &Path,
+    fs: &str,
+    label: &str,
+    options: &FormatOptions,
+) -> Result<String, String> {
+    let plan = format_plan_with_options(fs, label, device, options)?;
     let path = require_tool(&plan.tool)
         .map_err(|_| format!("{} is not installed (needed for {})", plan.tool, fs))?;
     // Remove an old filesystem signature first so that tools do not refuse
@@ -1009,6 +1201,27 @@ pub(crate) fn cmd_disk_add(rest: &[String]) -> Result<String, String> {
     if let Some(ref fs) = fs {
         clean_label(fs, label)?;
     }
+    let sector_size = parse_format_size(
+        rest.get(4).map(|s| s.as_str()).unwrap_or(""),
+        "the sector/LBA size",
+    )?;
+    let block_size = parse_format_size(
+        rest.get(5).map(|s| s.as_str()).unwrap_or(""),
+        "the block size",
+    )?;
+    let options = FormatOptions {
+        sector_size,
+        block_size,
+    };
+    if fs.is_none() && (options.sector_size.is_some() || options.block_size.is_some()) {
+        return Err(
+            "choose a filesystem to use a sector/LBA or block size".into(),
+        );
+    }
+    if let Some(ref fsid) = fs {
+        // Refuse unsupported format options before changing the partition table.
+        format_size_args(fsid, &options)?;
+    }
     let disks = list_disks()?;
     let (disk, part) = find_target(&disks, &target_text)
         .ok_or_else(|| format!("{} is not a known disk", target_text))?;
@@ -1068,7 +1281,7 @@ pub(crate) fn cmd_disk_add(rest: &[String]) -> Result<String, String> {
             return Err("the partition was created but its device could not be found".into());
         }
         let device = check_block_device(&new_path)?;
-        format_device(&device, fsid, label)?;
+        format_device_with_options(&device, fsid, label, &options)?;
     }
     let _ = output;
     Ok(format!(
@@ -1297,6 +1510,96 @@ mod tests {
     fn refs_is_offered_as_a_format_and_a_tool() {
         assert!(json_formats().contains("\"id\":\"refs\",\"label\":\"ReFS\",\"tool\":\"mkfs.refs\""));
         assert!(json_tools().contains("\"mkfs.refs\":"));
+    }
+
+    #[test]
+    fn sector_and_block_sizes_are_parsed_as_power_of_two_bytes() {
+        assert_eq!(parse_format_size("", "size").unwrap(), None);
+        assert_eq!(parse_format_size("512", "size").unwrap(), Some(512));
+        assert_eq!(parse_format_size("4K", "size").unwrap(), Some(4096));
+        assert_eq!(parse_format_size("4KiB", "size").unwrap(), Some(4096));
+        assert_eq!(parse_format_size(" 1M ", "size").unwrap(), Some(1024 * 1024));
+        assert!(parse_format_size("256", "size").is_err());
+        assert!(parse_format_size("3K", "size").is_err());
+        assert!(parse_format_size("4GB", "size").is_err());
+        assert!(parse_format_size("512M", "size").is_err());
+        assert!(parse_format_size("abc", "size").is_err());
+    }
+
+    #[test]
+    fn new_partition_format_options_are_passed_to_each_filesystem() {
+        let dev = Path::new("/dev/sdb1");
+        let both = FormatOptions {
+            sector_size: Some(4096),
+            block_size: Some(32768),
+        };
+        let p = format_plan_with_options("xfs", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-f", "-L", "Data", "-s", "size=4096", "-b", "size=32768", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("btrfs", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-f", "-L", "Data", "-s", "4096", "-n", "32768", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("f2fs", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-f", "-l", "Data", "-w", "4096", "-b", "32768", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("ntfs", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-F", "-Q", "-L", "Data", "-s", "4096", "-c", "32768", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("exfat", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-F", "-L", "Data", "-s", "4096", "-c", "32768", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("vfat", "Data", dev, &both).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-I", "-n", "Data", "-S", "4096", "-s", "8", "/dev/sdb1"]
+        );
+        let block_only = FormatOptions {
+            sector_size: None,
+            block_size: Some(4096),
+        };
+        let p = format_plan_with_options("ext4", "Data", dev, &block_only).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["-F", "-L", "Data", "-b", "4096", "/dev/sdb1"]
+        );
+        let p = format_plan_with_options("udf", "Data", dev, &block_only).unwrap();
+        assert_eq!(p.tool, if tool_ok("mkudffs") { "mkudffs" } else { "mkfs.udf" });
+        assert!(p.args.contains(&"--blocksize=4096".to_string()));
+        let p = format_plan_with_options("bcachefs", "Data", dev, &block_only).unwrap();
+        assert_eq!(
+            p.args,
+            vec!["format", "--force", "--fslabel=Data", "--block_size=4096", "/dev/sdb1"]
+        );
+        let sector_only = FormatOptions {
+            sector_size: Some(4096),
+            block_size: None,
+        };
+        let p = format_plan_with_options("zfs", "Data", dev, &sector_only).unwrap();
+        assert_eq!(p.args, vec!["create", "-f", "-o", "ashift=12", "Data", "/dev/sdb1"]);
+        assert!(format_plan_with_options("ext4", "Data", dev, &sector_only).is_err());
+        assert!(format_plan_with_options("udf", "Data", dev, &sector_only).is_err());
+        assert!(format_plan_with_options("zfs", "Data", dev, &block_only).is_err());
+        let good_vfat = FormatOptions {
+            sector_size: Some(4096),
+            block_size: Some(8192),
+        };
+        assert!(format_plan_with_options("vfat", "Data", dev, &good_vfat).is_ok());
+        let bad_vfat = FormatOptions {
+            sector_size: Some(4096),
+            block_size: Some(1024),
+        };
+        assert!(format_plan_with_options("vfat", "Data", dev, &bad_vfat).is_err());
+        assert!(format_plan_with_options("refs", "Data", dev, &block_only).is_err());
     }
 
     #[test]

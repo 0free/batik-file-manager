@@ -23,6 +23,8 @@ Item {
     property string actionSize: ""
     property string actionFs: "ext4"
     property string actionLabel: ""
+    property string actionSectorSize: ""
+    property string actionBlockSize: ""
 
     visible: opacity > 0
     opacity: open ? 1 : 0
@@ -181,6 +183,8 @@ Item {
         manager.actionMode = "";
         manager.actionLabel = "";
         manager.actionSize = "";
+        manager.actionSectorSize = "";
+        manager.actionBlockSize = "";
         Disks.clearMessages();
         if (!manager.selectedPath && Disks.items && Disks.items.length > 0)
             manager.selectedPath = String(Disks.items[0].path);
@@ -231,8 +235,12 @@ Item {
         actionSize = "";
         actionFs = defaultFilesystem();
         actionLabel = "";
+        actionSectorSize = "";
+        actionBlockSize = "";
         Qt.callLater(function () {
             addSizeInput.setValue("");
+            addSectorInput.setValue("");
+            addBlockInput.setValue("");
             addLabelInput.setValue("");
             addSizeInput.focusInput();
         });
@@ -276,12 +284,15 @@ Item {
                 manager.actionMode = "";
                 manager.actionSize = "";
                 manager.actionLabel = "";
+                manager.actionSectorSize = "";
+                manager.actionBlockSize = "";
             }
         };
         if (actionMode === "gpt")
             Disks.initGpt(actionDisk, done);
         else if (actionMode === "add")
-            Disks.addPartition(actionDisk, actionSize, actionFs, actionLabel, done);
+            Disks.addPartition(actionDisk, actionSize, actionFs, actionLabel,
+                done, actionSectorSize, actionBlockSize);
         else if (actionMode === "format")
             Disks.formatDevice(actionTarget, actionFs, actionLabel, done);
         else if (actionMode === "delete")
@@ -969,6 +980,65 @@ Item {
                     text: manager.formatWarning
                     color: Theme.warning
                     font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                }
+            }
+
+            Column {
+                width: parent.width
+                spacing: 4
+                visible: manager.actionMode === "add" && manager.actionFs.length > 0
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 10
+
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Text {
+                            text: "Sector/LBA size (optional)"
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        AppInput {
+                            id: addSectorInput
+                            width: parent.width
+                            height: 32
+                            placeholder: "Auto (e.g. 512, 4096, 4K)"
+                            onEdited: (value) => manager.actionSectorSize = value
+                            onAccepted: manager.runAction()
+                        }
+                    }
+
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Text {
+                            text: "Block size (optional)"
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        AppInput {
+                            id: addBlockInput
+                            width: parent.width
+                            height: 32
+                            placeholder: "Auto (e.g. 4096, 16K)"
+                            onEdited: (value) => manager.actionBlockSize = value
+                            onAccepted: manager.runAction()
+                        }
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: "Filesystem formatting options; leave empty for automatic values. Supported options depend on the filesystem."
+                    color: Theme.textFaint
+                    font.pixelSize: Math.max(8, Theme.fontSizeSmall - 1)
                     wrapMode: Text.Wrap
                 }
             }
