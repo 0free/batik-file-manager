@@ -325,7 +325,7 @@ Item {
         actionBlockSize = "";
         Qt.callLater(function () {
             addSizeInput.setValue("");
-            addLabelInput.setValue("");
+            actionLabelInput.setValue("");
             addSizeInput.focusInput();
         });
     }
@@ -1081,7 +1081,7 @@ Item {
             Column {
                 width: parent.width
                 spacing: 4
-                visible: manager.actionMode === "add" && manager.actionFs.length > 0
+                visible: manager.actionMode === "add"
 
                 RowLayout {
                     width: parent.width

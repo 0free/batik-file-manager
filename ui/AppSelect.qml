@@ -115,7 +115,7 @@ Item {
         parent: (control.Window && control.Window.contentItem)
             ? control.Window.contentItem : control
         anchors.fill: parent
-        z: 720
+        z: 990
         visible: control.open
         onClicked: {
             control.open = false
@@ -130,7 +130,7 @@ Item {
         parent: (control.Window && control.Window.contentItem)
             ? control.Window.contentItem : control
         visible: control.open
-        z: 760
+        z: 1000
         width: Math.max(0, Math.min(control.width, parent ? parent.width - 8 : control.width))
         height: Math.min(240, options.count * 30 + 10)
         radius: Theme.radiusSmall
