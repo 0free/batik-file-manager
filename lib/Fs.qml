@@ -307,6 +307,20 @@ QtObject {
         }, false);
     }
 
+    function performQueuedOperation(id) {
+        if (backgroundActionBusy || !id)
+            return;
+        var wanted = String(id);
+        backgroundActionBusy = true;
+        Helper.exec(["queue-perform", wanted], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not perform the waiting operation");
+            }
+            fs.startQueueWatch();
+        }, false);
+    }
+
     function moveQueuedOperation(from, to) {
         var list = fs.operationQueue.slice();
         if (from < 0 || from >= list.length || to < 0 || to >= list.length

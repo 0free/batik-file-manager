@@ -7422,6 +7422,10 @@ fn cancel_marker_path(root: &Path, job_id: &str) -> PathBuf {
     root.join(format!("cancel-{}", job_id))
 }
 
+fn perform_marker_path(root: &Path, job_id: &str) -> PathBuf {
+    root.join(format!("perform-{}", job_id))
+}
+
 fn pause_marker_path(root: &Path) -> PathBuf {
     root.join("paused")
 }
@@ -7998,10 +8002,29 @@ fn cmd_queue_cancel_job(job_id: &str) -> Result<String, String> {
     }
     let root = jobs_root();
     write_private_file(&cancel_marker_path(&root, job_id), "")?;
+    let _ = fs::remove_file(perform_marker_path(&root, job_id));
     let queued = jobs_queue(&root).join(job_id);
     if queued.is_dir() {
         let _ = fs::remove_dir_all(&queued);
     }
+    Ok("{\"ok\":true}".into())
+}
+
+/// Ask the runner to take a waiting job up beside the work in hand,
+/// even when both touch the same drive. The marker is read by the
+/// runner, which still keeps files that would collide apart.
+fn cmd_queue_perform(job_id: &str) -> Result<String, String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
+    let root = jobs_root();
+    let waiting = jobs_queue(&root).join(job_id).is_dir();
+    let active = root.join(format!("current-{}", job_id)).is_dir();
+    if !waiting && !active {
+        return Err("the operation is not waiting".into());
+    }
+    write_private_file(&perform_marker_path(&root, job_id), "")?;
+    ensure_runner(&root)?;
     Ok("{\"ok\":true}".into())
 }
 
@@ -8109,18 +8132,15 @@ fn cmd_queue_cancel() -> Result<String, String> {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("current-") {
                 let _ = fs::remove_dir_all(entry.path());
-            } else if name.starts_with("cancel-") {
+            } else if name.starts_with("cancel-") || name.starts_with("perform-") {
                 let _ = fs::remove_file(entry.path());
             }
         }
     }
     if let Ok(read) = fs::read_dir(&root) {
         for entry in read.flatten() {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("cancel-")
-            {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("cancel-") || name.starts_with("perform-") {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -8172,6 +8192,7 @@ struct RunningJob {
     failed_paths: Vec<String>,
     last_error: String,
     started: Vec<bool>,
+    forced: bool,
     units: std::collections::HashMap<usize, UnitProgress>,
 }
 
@@ -8277,11 +8298,12 @@ fn unit_can_run(
     destination: &str,
     path: &str,
     active: &std::collections::HashMap<(String, usize), UnitWork>,
+    force: bool,
 ) -> bool {
     let devices = unit_devices(kind, destination, path);
     let target = unit_target(kind, destination, path);
     for work in active.values() {
-        if devices_conflict(&devices, &work.devices) {
+        if !force && devices_conflict(&devices, &work.devices) {
             return false;
         }
         if paths_overlap(path, &work.path) {
@@ -8570,11 +8592,13 @@ fn cmd_queue_runner() -> Result<String, String> {
         // touch only other drives begins beside it, behind it in the
         // queue or not.
         for job in queued_jobs(&root) {
+            let forced = perform_marker_path(&root, &job.id).is_file();
             let can_begin = active.is_empty()
+                || forced
                 || job
                     .paths
                     .iter()
-                    .any(|path| unit_can_run(&job.kind, &job.destination, path, &active));
+                    .any(|path| unit_can_run(&job.kind, &job.destination, path, &active, false));
             if !can_begin {
                 continue;
             }
@@ -8592,6 +8616,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                 failed_paths: Vec::new(),
                 last_error: String::new(),
                 started: vec![false; count],
+                forced,
                 units: std::collections::HashMap::new(),
             });
         }
@@ -8609,6 +8634,7 @@ fn cmd_queue_runner() -> Result<String, String> {
             let _ = fs::remove_file(&marker);
             if untouched {
                 let _ = fs::remove_dir_all(root.join(format!("current-{}", running.job.id)));
+                let _ = fs::remove_file(perform_marker_path(&root, &running.job.id));
                 return false;
             }
             true
@@ -8619,6 +8645,10 @@ fn cmd_queue_runner() -> Result<String, String> {
             for entry in read.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 if let Some(id) = name.strip_prefix("cancel-") {
+                    if !pending_ids.contains(id) && !queue.join(id).exists() {
+                        let _ = fs::remove_file(entry.path());
+                    }
+                } else if let Some(id) = name.strip_prefix("perform-") {
                     if !pending_ids.contains(id) && !queue.join(id).exists() {
                         let _ = fs::remove_file(entry.path());
                     }
@@ -8634,6 +8664,9 @@ fn cmd_queue_runner() -> Result<String, String> {
             if active.len() >= MAX_PARALLEL_UNITS {
                 break;
             }
+            if perform_marker_path(&root, &running.job.id).is_file() {
+                running.forced = true;
+            }
             for index in 0..running.job.paths.len() {
                 if active.len() >= MAX_PARALLEL_UNITS {
                     break;
@@ -8647,7 +8680,13 @@ fn cmd_queue_runner() -> Result<String, String> {
                     break;
                 }
                 let path = running.job.paths[index].clone();
-                if !unit_can_run(&running.job.kind, &running.job.destination, &path, &active) {
+                if !unit_can_run(
+                    &running.job.kind,
+                    &running.job.destination,
+                    &path,
+                    &active,
+                    running.forced,
+                ) {
                     continue;
                 }
                 let devices = unit_devices(&running.job.kind, &running.job.destination, &path);
@@ -8784,6 +8823,7 @@ fn cmd_queue_runner() -> Result<String, String> {
                 }
                 let _ = fs::remove_dir_all(root.join(format!("current-{}", running.job.id)));
                 let _ = fs::remove_file(cancel_marker_path(&root, &running.job.id));
+                let _ = fs::remove_file(perform_marker_path(&root, &running.job.id));
             } else {
                 remaining.push(running);
             }
@@ -9067,6 +9107,13 @@ fn main() {
                 Err("queue-cancel-job requires a job id".into())
             } else {
                 cmd_queue_cancel_job(&rest[0])
+            }
+        }
+        "queue-perform" => {
+            if rest.is_empty() {
+                Err("queue-perform requires a job id".into())
+            } else {
+                cmd_queue_perform(&rest[0])
             }
         }
         "queue-reorder" => {
@@ -10847,6 +10894,53 @@ mod tests {
         assert!(paths_overlap("/a/b", "/a/b"));
         assert!(!paths_overlap("/a/bc", "/a/b"));
         assert!(!paths_overlap("/a/b", "/a/c"));
+    }
+
+    #[test]
+    fn a_forced_unit_may_share_a_drive_but_not_overlap_a_path() {
+        let root = env::temp_dir().join(format!("batik-force-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dest = root.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let first = root.join("first.txt");
+        let second = root.join("second.txt");
+        fs::write(&first, "a").unwrap();
+        fs::write(&second, "b").unwrap();
+        let first_text = first.to_string_lossy().into_owned();
+        let second_text = second.to_string_lossy().into_owned();
+        let dest_text = dest.to_string_lossy().into_owned();
+        let mut active = std::collections::HashMap::new();
+        active.insert(
+            ("job".to_string(), 0),
+            UnitWork {
+                path: first_text.clone(),
+                target: unit_target("copy", &dest_text, &first_text),
+                devices: unit_devices("copy", &dest_text, &first_text),
+            },
+        );
+        assert!(!unit_can_run(
+            "copy",
+            &dest_text,
+            &second_text,
+            &active,
+            false
+        ));
+        assert!(unit_can_run(
+            "copy",
+            &dest_text,
+            &second_text,
+            &active,
+            true
+        ));
+        let nested = first.join("child.txt");
+        assert!(!unit_can_run(
+            "delete",
+            "",
+            &nested.to_string_lossy(),
+            &active,
+            true
+        ));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

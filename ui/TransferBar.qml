@@ -515,6 +515,41 @@ Item {
                             }
 
                             Rectangle {
+                                id: waitingPerform
+                                Layout.alignment: Qt.AlignVCenter
+                                implicitWidth: Math.ceil(waitingPerformText.implicitWidth + 8)
+                                implicitHeight: 24
+                                radius: Theme.radiusSmall
+                                color: waitingPerformMouse.containsMouse && !Fs.backgroundActionBusy
+                                    ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
+                                opacity: Fs.backgroundActionBusy ? 0.45 : 1
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Perform waiting operation in parallel"
+                                Accessible.onPressAction: if (!Fs.backgroundActionBusy)
+                                    Fs.performQueuedOperation(waitingBox.modelData.id)
+
+                                Text {
+                                    id: waitingPerformText
+                                    anchors.centerIn: parent
+                                    text: "Perform"
+                                    color: Theme.accentText
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+
+                                MouseArea {
+                                    id: waitingPerformMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (Fs.backgroundActionBusy)
+                                            return;
+                                        Fs.performQueuedOperation(waitingBox.modelData.id);
+                                    }
+                                }
+                            }
+
+                            Rectangle {
                                 id: waitingCancel
                                 Layout.alignment: Qt.AlignVCenter
                                 implicitWidth: Math.ceil(waitingCancelText.implicitWidth + 8)
