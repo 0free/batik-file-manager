@@ -69,12 +69,12 @@ ShellRoot {
     // The column the files are sorted by ("name", "size", "type" or
     // "mtime"), and whether that order runs backwards. The dialog
     // opens with the sort it was last closed in, else by modified
-    // time, newest first. Folders stay first (when the settings want
+    // time, oldest first. Folders stay first (when the settings want
     // them first); the direction turns the column itself.
     property string sortKey: ["name", "size", "type", "mtime"].indexOf(String(uiSettings.lastSortKey || "")) >= 0
         ? String(uiSettings.lastSortKey) : "mtime"
     property bool sortDesc: typeof uiSettings.lastSortDesc === "boolean"
-        ? uiSettings.lastSortDesc : true
+        ? uiSettings.lastSortDesc : false
     readonly property bool showHiddenUi: uiSettings.showHidden === true
     readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
     // The height of a list row, from the settings (default 32).

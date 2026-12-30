@@ -348,7 +348,7 @@ fn ui_settings() -> String {
         .unwrap_or_default();
     let mut value = ui_settings_from(&text);
     // The view and the sort the last dialog was left with ride along in
-    // the same object; the dialog falls back to details, newest first
+    // the same object; the dialog falls back to details, oldest first
     // when there are none.
     if let Some((view, key, desc)) = read_last_viewsort() {
         if let Some(obj) = value.as_object_mut() {
