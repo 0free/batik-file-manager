@@ -1054,14 +1054,11 @@ QtObject {
     // asked; without it the job in hand (pendingPasswordJob, the oldest
     // question still open) is the one that is retried.
     function retryPassword(password, origin) {
-        var job = origin !== undefined && origin !== null
-            ? archive.takePasswordJob(origin) : archive.pendingPasswordJob;
-        if (!job || !password || password.length === 0)
+        if (!password || password.length === 0)
             return;
-        if (origin === undefined || origin === null) {
-            archive.pendingPasswordJob = null;
-            archive.passwordJobs = ({});
-        }
+        var job = archive.takePasswordJob(origin);
+        if (!job)
+            return;
         archive.passwordErrorText = "";
         if (job.mode === "open")
             archive.open(job.entry, password);

@@ -18,7 +18,7 @@ The interface is QML; filesystem access, media probing, archive handling and dis
 - **Rich organization** — editable file types as multi-select sidebar filters, date filters and custom time periods, sorting, hidden-file handling, and per-folder view/sort/tree settings.
 - **Built-in viewers and tools** — photo viewer, video player, archive browser/extractor, text editor and recursive folder details.
 - **Disk manager** — GPT initialization, partition creation/deletion and filesystem formatting with system-disk protections and administrator prompts.
-- **Desktop integration** — system light/dark mode, accent colour and icon-theme following; selectable icon themes; 11 interface languages with right-to-left support; optional `xdg-desktop-portal` file chooser.
+- **Desktop integration** — system light/dark mode, accent colour and icon-theme following; selectable icon themes; 10 interface languages with right-to-left support; optional `xdg-desktop-portal` file chooser.
 
 ## Features
 

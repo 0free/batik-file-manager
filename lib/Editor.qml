@@ -305,11 +305,12 @@ QtObject {
         var savedEditVersion = editor.editVersion;
         var wanted = editor.openGeneration;
         Helper.exec(["text-write", savedPath], function (res) {
-            editor.saving = false;
             // Another file was opened, or the editor was closed, while
-            // this one was being written. Its answer is no longer wanted.
+            // this one was being written. Its answer is no longer wanted
+            // and must not clear the save state of the newer file.
             if (wanted !== editor.openGeneration || editor.path !== savedPath)
                 return;
+            editor.saving = false;
             if (res && res.ok) {
                 if (editor.textVersion === savedTextVersion
                         && editor.editVersion === savedEditVersion)

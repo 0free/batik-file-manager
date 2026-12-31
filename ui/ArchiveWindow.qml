@@ -121,6 +121,7 @@ Rectangle {
             return;
         editError = "";
         editMode = "delete";
+        Qt.callLater(function () { editOverlay.forceActiveFocus(); });
     }
 
     function cancelEdit() {

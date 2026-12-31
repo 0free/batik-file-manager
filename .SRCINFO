@@ -11,6 +11,7 @@ pkgbase = batik
 	depends = hicolor-icon-theme
 	optdepends = ffmpeg: video thumbnails and video playback
 	optdepends = ffprobe: video and audio information
+	optdepends = ffmpegthumbnailer: faster video thumbnails
 	optdepends = p7zip: 7z archives
 	optdepends = unzip: extract zip archives
 	optdepends = zip: create zip archives

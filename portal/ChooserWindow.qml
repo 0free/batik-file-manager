@@ -62,19 +62,34 @@ ShellRoot {
     property string message: ""
     property bool done: false
     // "list", "grid" or "details": the shape of the file area. The
-    // dialog opens in the view it was last closed in (handed over by
-    // the backend in the UI settings), else in the details view.
-    property string viewMode: ["list", "grid", "details"].indexOf(String(uiSettings.lastView || "")) >= 0
-        ? String(uiSettings.lastView) : "details"
+    // dialog opens in the view it was last closed in, else in the
+    // user's default view (compact has no portal equivalent and uses
+    // the list view), else in the details view.
+    property string viewMode: {
+        var last = String(uiSettings.lastView || "");
+        if (["list", "grid", "details"].indexOf(last) >= 0)
+            return last;
+        var def = String(uiSettings.defaultViewMode || "details");
+        if (def === "compact")
+            def = "list";
+        return ["list", "grid", "details"].indexOf(def) >= 0 ? def : "details";
+    }
     // The column the files are sorted by ("name", "size", "type" or
     // "mtime"), and whether that order runs backwards. The dialog
-    // opens with the sort it was last closed in, else by modified
-    // time, oldest first. Folders stay first (when the settings want
-    // them first); the direction turns the column itself.
-    property string sortKey: ["name", "size", "type", "mtime"].indexOf(String(uiSettings.lastSortKey || "")) >= 0
-        ? String(uiSettings.lastSortKey) : "mtime"
+    // opens with the sort it was last closed in, else the user's
+    // default sort, else by modified time, oldest first. Folders stay
+    // first (when the settings want them first); the direction turns
+    // the column itself.
+    property string sortKey: {
+        var last = String(uiSettings.lastSortKey || "");
+        if (["name", "size", "type", "mtime"].indexOf(last) >= 0)
+            return last;
+        var def = String(uiSettings.defaultSortKey || "mtime");
+        return ["name", "size", "type", "mtime"].indexOf(def) >= 0 ? def : "mtime";
+    }
     property bool sortDesc: typeof uiSettings.lastSortDesc === "boolean"
-        ? uiSettings.lastSortDesc : false
+        ? uiSettings.lastSortDesc
+        : String(uiSettings.defaultSortOrder || "asc") === "desc"
     readonly property bool showHiddenUi: uiSettings.showHidden === true
     readonly property bool foldersFirstUi: uiSettings.foldersFirst !== false
     // The height of a list row, from the settings (default 32).
@@ -1467,7 +1482,7 @@ ShellRoot {
                 width: 11
                 height: 11
                 visible: parent.parent.active
-                rotation: root.sortDesc ? 180 : 0
+                rotation: root.sortDesc ? 0 : 180
                 source: root.uiIcon('chevdown')
                 smooth: true
             }

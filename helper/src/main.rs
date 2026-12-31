@@ -1200,6 +1200,10 @@ fn cmd_rename(src: &str, dst: &str) -> Result<String, String> {
     if entry_exists(&to) {
         return Err(format!("{} already exists", to.display()));
     }
+    if from == to {
+        return Err(format!("cannot rename {} onto itself", from.display()));
+    }
+    ensure_not_inside_source(&from, &to)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
@@ -2264,6 +2268,9 @@ fn apply_undo_ops(ops: &[UndoOp]) -> Result<(), String> {
 }
 
 fn undo_job(root: &Path, job_id: &str) -> Result<(), String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
     let dir = root.join("undo").join(job_id);
     if !entry_exists(&dir) {
         return Ok(());
@@ -2286,6 +2293,9 @@ fn undo_job(root: &Path, job_id: &str) -> Result<(), String> {
 }
 
 fn finish_job_undo(root: &Path, job_id: &str) -> Result<(), String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
     let dir = root.join("undo").join(job_id);
     if !entry_exists(&dir) {
         return Ok(());
@@ -2512,7 +2522,15 @@ fn cmd_copy_impl(
     let mut reporter = ProgressReporter::new(tree_bytes(&from), "copy", &from);
     let mut undo = Vec::new();
     let undo_arg = if undo_manifest.is_some() { Some(&mut undo) } else { None };
-    let backup = copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg)?;
+    let backup = match copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg) {
+        Ok(backup) => backup,
+        Err(error) => {
+            if undo_manifest.is_some() {
+                let _ = apply_undo_ops(&undo);
+            }
+            return Err(error);
+        }
+    };
     reporter.finish();
     if let Some(manifest) = undo_manifest {
         if let Err(error) = write_undo_manifest(manifest, &undo) {
@@ -2567,19 +2585,22 @@ fn cmd_move_impl(
     let mut reporter = ProgressReporter::new(total, "copy", &from);
     let mut undo = Vec::new();
     let undo_arg = if undo_manifest.is_some() { Some(&mut undo) } else { None };
-    let backup = copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg)?;
+    let backup = match copy_to_target(&from, &target, overwrite, &mut reporter, undo_arg) {
+        Ok(backup) => backup,
+        Err(error) => {
+            if undo_manifest.is_some() {
+                let _ = apply_undo_ops(&undo);
+            }
+            return Err(error);
+        }
+    };
     reporter.finish();
     if undo_manifest.is_none() {
         reporter.set_phase("remove", total, &from);
         if let Err(remove_error) = remove_recursive(&from, &mut reporter) {
-            // Only a destination that was replaced as a whole can be put back.
-            // A folder that was merged kept the files that were only there, so
-            // it stays as it is when the source cannot be taken away; the
-            // source is then simply still there.
-            if let Some(backup) = backup.as_ref() {
-                let _ = remove_entry(&target);
-                let _ = fs::rename(backup, &target);
-            }
+            // Part of the source may already be gone. Taking the finished
+            // destination away now would destroy the only complete copy, so
+            // it is kept even though the move reports the removal failure.
             return Err(format!(
                 "could not remove moved source {}: {}",
                 from.display(),
@@ -2760,6 +2781,9 @@ fn cmd_delete_impl(target: &str, undo_manifest: Option<&Path>) -> Result<String,
     if let Some(manifest) = undo_manifest {
         let holding = sibling_temp(&path, "undo")?;
         fs::remove_file(&holding).map_err(|e| format!("{}: {}", holding.display(), e))?;
+        if entry_exists(&holding) {
+            return Err(format!("{} already exists", holding.display()));
+        }
         fs::rename(&path, &holding).map_err(|e| format!("{}: {}", path.display(), e))?;
         let ops = vec![UndoOp::Restore(path.clone(), holding.clone())];
         if let Err(error) = write_undo_manifest(manifest, &ops) {
@@ -3610,6 +3634,9 @@ fn list_archive(
                 .map_err(|e| format!("7z is not available: {}", e))?
         }
     };
+    if capped.overflow {
+        return Err("the archive listing is too large to read safely".into());
+    }
     let output = &capped.output;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut entries: Vec<String> = Vec::new();
@@ -3747,13 +3774,10 @@ fn extract_one_file(
     // The file is put in its place only when it is whole, so that a file
     // that is already there is never left half written. A folder that is
     // to be replaced by the file goes first, when the user said so.
-    if replacing && is_real_dir(&target) {
-        fs::remove_dir_all(&target).map_err(|e| format!("{}: {}", target.display(), e))?;
-    }
-    fs::rename(&part, &target).map_err(|e| {
+    if let Err(error) = install_file_over(&part, &target) {
         let _ = fs::remove_file(&part);
-        format!("{}: {}", target.display(), e)
-    })?;
+        return Err(error);
+    }
     emit_extract_progress(0, 0, 1, 1, &name);
     Ok(format!(
         "{{\"ok\":true,\"path\":{},\"dest\":{},\"files\":1}}",
@@ -3812,8 +3836,11 @@ pub(crate) fn archive_has_links_with_password(
         command.arg(argument).arg(tool_path(archive));
         let capped = output_capped(&mut command, None, LISTING_CAP)
             .map_err(|e| format!("tar is not available: {}", e))?;
+        if capped.overflow {
+            return Err("the archive listing is too large to check safely".into());
+        }
         let output = &capped.output;
-        if !output.status.success() && !capped.overflow {
+        if !output.status.success() {
             let why = last_line(&String::from_utf8_lossy(&output.stderr));
             return Err(if why.is_empty() {
                 "tar failed".into()
@@ -4032,6 +4059,9 @@ fn unsafe_archive_link(
         let input = format!("{}\n", password.unwrap_or("")).into_bytes();
         let capped = output_capped(&mut command, Some(&input), LISTING_CAP)
             .map_err(|e| format!("7z is not available: {}", e))?;
+        if capped.overflow {
+            return Err("the archive listing is too large to check safely".into());
+        }
         let output = &capped.output;
         let text = String::from_utf8_lossy(&output.stdout);
         let readable = text.contains("Mode =")
@@ -4136,20 +4166,37 @@ fn merge_staged(staged: &Path, dest: &Path, replace: &HashSet<PathBuf>) -> Resul
             // and each file inside is judged on its own place.
             merge_staged(&from, &target, replace)?;
         } else if replace.contains(&target) {
-            if is_real_dir(&target) {
-                fs::remove_dir_all(&target)
-                    .map_err(|e| format!("{}: {}", target.display(), e))?;
-            } else {
-                fs::remove_file(&target)
-                    .map_err(|e| format!("{}: {}", target.display(), e))?;
-            }
-            fs::rename(&from, &target)
-                .map_err(|e| format!("{}: {}", target.display(), e))?;
+            install_file_over(&from, &target)?;
         }
         // Otherwise the place is kept as it is, and the unpacked copy is
         // taken away with the staging folder.
     }
     Ok(())
+}
+
+/// Put a staged file in place. An existing real folder is moved aside
+/// first so that it can be put back when the final rename fails; a file
+/// or link is replaced atomically by rename itself.
+fn install_file_over(from: &Path, target: &Path) -> Result<(), String> {
+    if is_real_dir(target) {
+        let backup = sibling_temp(target, "backup")?;
+        fs::remove_file(&backup).map_err(|e| format!("{}: {}", backup.display(), e))?;
+        if entry_exists(&backup) {
+            return Err(format!("{} already exists", backup.display()));
+        }
+        fs::rename(target, &backup).map_err(|e| format!("{}: {}", target.display(), e))?;
+        return match fs::rename(from, target) {
+            Ok(()) => {
+                let _ = remove_entry(&backup);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = fs::rename(&backup, target);
+                Err(format!("{}: {}", target.display(), error))
+            }
+        };
+    }
+    fs::rename(from, target).map_err(|e| format!("{}: {}", target.display(), e))
 }
 
 /// Unpack into a private folder beside the destination and put the files in
@@ -4170,6 +4217,14 @@ fn extract_safely(
             "the archive holds a link that points outside the destination: {}",
             link
         ));
+    }
+    for entry in list_archive(archive, kind, password)? {
+        if entry_leaves_place(&entry) {
+            return Err(format!(
+                "the archive holds a name that leaves the place: {}",
+                entry
+            ));
+        }
     }
     let seed = dest_dir.join(".batik-extract");
     // The temporary folder is made directly with create_dir: mkdir is
@@ -4759,13 +4814,9 @@ fn cmd_archive_save_file(
         if !entry_exists(&staged) {
             return Err(format!("{} could not be unpacked", file.name));
         }
-        if entry_exists(&target) && is_real_dir(&target) {
-            fs::remove_dir_all(&target)
-                .map_err(|e| format!("{}: {}", target.display(), e))?;
-        }
-        // A file or symlink at the target is replaced by rename itself,
-        // so it stays in place if the rename fails.
-        fs::rename(&staged, &target).map_err(|e| format!("{}: {}", target.display(), e))
+        // A folder is moved aside first and put back if the rename fails;
+        // a file or symlink is replaced atomically by rename itself.
+        install_file_over(&staged, &target)
     })();
     let _ = fs::remove_dir_all(&staging);
     result?;
@@ -5324,6 +5375,10 @@ fn cmd_archive_extract(
                 other != entry && other.starts_with(entry.as_str())
             })
         });
+    }
+    if !names.is_empty() && chosen.is_empty() {
+        let _ = fs::remove_dir_all(&dest);
+        return Err("none of the chosen files are in the archive".into());
     }
     let extract_names: &[String] = if chosen.is_empty() { names } else { &chosen };
     if let Err(message) =
@@ -8065,7 +8120,13 @@ fn cmd_queue_status() -> Result<String, String> {
 /// Take back the completed changes of one finished job. The hidden copies
 /// stand beside the files they belong to; both are moved back here.
 fn cmd_queue_undo(job_id: &str) -> Result<String, String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
     let root = jobs_root();
+    if root.join(format!("current-{}", job_id)).is_dir() {
+        return Err("the operation is still running".into());
+    }
     undo_job(&root, job_id)?;
     Ok("{\"ok\":true}".into())
 }
@@ -8073,35 +8134,74 @@ fn cmd_queue_undo(job_id: &str) -> Result<String, String> {
 /// Keep the result of a job and let go of the hidden copies that made the
 /// undo possible.
 fn cmd_queue_finish(job_id: &str) -> Result<String, String> {
+    if !valid_job_id(job_id) {
+        return Err("invalid job id".into());
+    }
     let root = jobs_root();
+    if root.join(format!("current-{}", job_id)).is_dir() {
+        return Err("the operation is still running".into());
+    }
     finish_job_undo(&root, job_id)?;
     Ok("{\"ok\":true}".into())
 }
 
 /// Stop the whole work: the runner and the files it is working on are one
 /// session of their own, so the signal reaches them all.
+fn process_group_alive(pgid: u32) -> bool {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !name.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some(close) = stat.rfind(')') else { continue };
+        let rest = &stat[close + 1..];
+        let mut fields = rest.split_whitespace();
+        let _state = fields.next();
+        let _ppid = fields.next();
+        if fields
+            .next()
+            .and_then(|value| value.parse::<u32>().ok())
+            == Some(pgid)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn cmd_queue_cancel() -> Result<String, String> {
     let root = jobs_root();
-    fn wait_dead(root: &Path, ticks: u32) -> bool {
+    fn wait_dead(root: &Path, pgid: Option<u32>, ticks: u32) -> bool {
+        let gone = |root: &Path| {
+            runner_pid(root).is_none()
+                && pgid.map(|id| !process_group_alive(id)).unwrap_or(true)
+        };
         for _ in 0..ticks {
-            if runner_pid(root).is_none() {
+            if gone(root) {
                 return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        runner_pid(root).is_none()
+        gone(root)
     }
     let _ = fs::remove_file(pause_marker_path(&root));
     if let Some(pid) = runner_pid(&root) {
         signal_process_group("-TERM", pid);
         // A stopped runner does not act on TERM until it is continued.
         signal_process_group("-CONT", pid);
-        if !wait_dead(&root, 20) {
+        if !wait_dead(&root, Some(pid), 20) {
             // A runner stuck in uninterruptible work gets no second
             // chance: KILL cannot be caught, and deleting its job
             // folders underneath it would corrupt the files it writes.
             signal_process_group("-KILL", pid);
-            if !wait_dead(&root, 20) {
+            if !wait_dead(&root, Some(pid), 20) {
                 return Err(
                     "the background work is still running and could not be stopped, nothing was cleared"
                         .into(),
@@ -8492,7 +8592,10 @@ fn build_status(
         })
         .collect();
     for running in pending {
-        if running.done == 0 && running.units.is_empty() {
+        // A forced job is one the user asked to run beside the others. Once
+        // the runner has taken it, it belongs to the active work even while
+        // its first file waits for a path or slot to become free.
+        if !running.forced && running.done == 0 && running.units.is_empty() {
             waiting.push(WaitingJob {
                 id: running.job.id.clone(),
                 kind: running.job.kind.clone(),

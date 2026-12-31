@@ -331,8 +331,8 @@ fn ui_settings_from(text: &str) -> serde_json::Value {
         "fontSize": int_of("fontSize", 16),
         "radius": int_of("radius", 0),
         "iconTheme": text_of("iconTheme", "batik"),
-        "defaultViewMode": text_of("defaultViewMode", "list"),
-        "defaultSortKey": text_of("defaultSortKey", "name"),
+        "defaultViewMode": text_of("defaultViewMode", "details"),
+        "defaultSortKey": text_of("defaultSortKey", "mtime"),
         "defaultSortOrder": text_of("defaultSortOrder", "asc"),
         "showHidden": bool_of("showHidden", false),
         "foldersFirst": bool_of("foldersFirst", true),
@@ -340,12 +340,26 @@ fn ui_settings_from(text: &str) -> serde_json::Value {
     })
 }
 
+fn settings_text_from(primary: Option<String>, backup: Option<String>) -> String {
+    let valid = |text: &str| serde_json::from_str::<serde_json::Value>(text).is_ok();
+    if let Some(text) = primary {
+        if valid(&text) {
+            return text;
+        }
+    }
+    match backup {
+        Some(text) if valid(&text) => text,
+        _ => String::new(),
+    }
+}
+
 fn ui_settings() -> String {
     let path = settings_path();
     let bak = path.with_extension("json.bak");
-    let text = read_capped(&path, 1 << 20)
-        .or_else(|| read_capped(&bak, 1 << 20))
-        .unwrap_or_default();
+    let text = settings_text_from(
+        read_capped(&path, 1 << 20),
+        read_capped(&bak, 1 << 20),
+    );
     let mut value = ui_settings_from(&text);
     // The view and the sort the last dialog was left with ride along in
     // the same object; the dialog falls back to details, oldest first
@@ -460,11 +474,21 @@ fn quickshell_binary() -> Option<PathBuf> {
         .join("usr")
         .join("bin")
         .join("quickshell");
-    if vendored.is_file() {
+    if is_executable(&vendored) {
         Some(vendored)
     } else {
         None
     }
+}
+
+fn prefixed_path_env(var: &str, extra: &Path) -> std::ffi::OsString {
+    let mut paths = vec![extra.to_path_buf()];
+    if let Some(old) = env::var_os(var) {
+        if !old.is_empty() {
+            paths.extend(env::split_paths(&old));
+        }
+    }
+    env::join_paths(paths).unwrap_or_else(|_| extra.as_os_str().to_os_string())
 }
 
 // A MIME type turned into the globs that match its usual endings.
@@ -737,6 +761,21 @@ fn run_chooser(mode: &str, title: &str, options: &Options) -> Answer<'static> {
         .stdout(Stdio::piped())
         // Quickshell's log may ride on stderr: both streams are read.
         .stderr(Stdio::piped());
+    // A vendored Quickshell needs the same library and QML paths as start.
+    let vendor_root = repo_dir()
+        .join(".vendor")
+        .join("root")
+        .join("usr");
+    if binary == vendor_root.join("bin").join("quickshell") {
+        command.env(
+            "LD_LIBRARY_PATH",
+            prefixed_path_env("LD_LIBRARY_PATH", &vendor_root.join("lib")),
+        );
+        command.env(
+            "QML_IMPORT_PATH",
+            prefixed_path_env("QML_IMPORT_PATH", &vendor_root.join("lib").join("qt6").join("qml")),
+        );
+    }
     let mut child = match command.spawn() {
         Ok(c) => c,
         Err(_) => return (2, HashMap::new()),
@@ -965,7 +1004,7 @@ impl FileChooser {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_abs_path, parse_answer, parse_last_viewsort, ui_settings_from};
+    use super::{clean_abs_path, parse_answer, parse_last_viewsort, settings_text_from, ui_settings_from};
 
     #[test]
     fn ui_settings_reads_the_settings_block() {
@@ -990,6 +1029,32 @@ mod tests {
         let junk = ui_settings_from("not json at all");
         assert_eq!(junk["theme"], "dark");
         assert_eq!(junk["accentName"], "blue");
+    }
+
+    #[test]
+    fn settings_fall_back_to_backup_when_primary_is_invalid() {
+        let good = r#"{"settings":{"theme":"light"}}"#.to_string();
+        assert_eq!(settings_text_from(Some(good.clone()), None), good);
+        assert_eq!(
+            settings_text_from(Some("{broken".to_string()), Some(good.clone())),
+            good
+        );
+        assert_eq!(
+            settings_text_from(None, Some(good.clone())),
+            good
+        );
+        assert_eq!(
+            settings_text_from(Some("".to_string()), Some("{broken".to_string())),
+            ""
+        );
+    }
+
+    #[test]
+    fn ui_settings_defaults_match_portal_fallback() {
+        let empty = ui_settings_from("");
+        assert_eq!(empty["defaultViewMode"], "details");
+        assert_eq!(empty["defaultSortKey"], "mtime");
+        assert_eq!(empty["defaultSortOrder"], "asc");
     }
 
     #[test]

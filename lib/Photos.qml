@@ -32,6 +32,10 @@ QtObject {
     // The image that is shown now.
     property string current: ""
 
+    // The newest dropped-paths lookup. Older asynchronous stat answers are
+    // ignored once another lookup, open, close or show has taken over.
+    property int openPathsToken: 0
+
     readonly property int count: images.length
 
     // The place of the shown image in the list of the images.
@@ -77,6 +81,7 @@ QtObject {
     function open(entry, mode) {
         if (!isImage(entry))
             return;
+        openPathsToken += 1;
         showingDropped = false;
         droppedImages = [];
         awaitingFolder = false;
@@ -92,22 +97,27 @@ QtObject {
     function openPaths(paths, mode) {
         if (!paths || paths.length === 0)
             return;
+        var token = ++openPathsToken;
         var found = [];
         var left = paths.length;
         for (var i = 0; i < paths.length; i++) {
             (function (slot, path) {
                 Helper.exec(["stat", path], function (res) {
+                    if (token !== photos.openPathsToken)
+                        return;
                     if (res && res.ok && isImage(res.entry))
                         found[slot] = res.entry;
                     left -= 1;
                     if (left === 0)
-                        finishOpenPaths(found, mode);
+                        finishOpenPaths(found, mode, token);
                 }, true);
             })(i, String(paths[i]));
         }
     }
 
-    function finishOpenPaths(found, mode) {
+    function finishOpenPaths(found, mode, token) {
+        if (token !== photos.openPathsToken)
+            return;
         var out = [];
         for (var i = 0; i < found.length; i++) {
             if (found[i])
@@ -157,6 +167,7 @@ QtObject {
 
     // Close the viewer.
     function close() {
+        openPathsToken += 1;
         showingDropped = false;
         droppedImages = [];
         current = "";
@@ -166,6 +177,7 @@ QtObject {
     // Show the viewer as a panel beside the files. The selected image is
     // shown, or the first image of the folder when nothing is selected.
     function show() {
+        openPathsToken += 1;
         showingDropped = false;
         droppedImages = [];
         awaitingFolder = false;

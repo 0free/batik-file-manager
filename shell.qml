@@ -487,6 +487,8 @@ ShellRoot {
             function onOpenedChanged() {
                 if (Editor.opened)
                     editorWindow.visible = true;
+                else
+                    editorWindow.visible = false;
             }
         }
 

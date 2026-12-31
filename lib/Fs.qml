@@ -56,12 +56,14 @@ QtObject {
         // The totals of the selection are counted anew, but not at once:
         // picking out many files one after the other must not start a walk
         // of the folders for every one of them.
-        if (selected.length === 0) {
-            // An answer that is still on its way must not put the totals
-            // back after the selection was given up.
-            usageQuestion++;
-            selectionUsage = null;
-        } else
+        // An answer that is still on its way belongs to the old selection
+        // and must not be shown for the new one, even before the debounce
+        // timer starts the next lookup.
+        usageQuestion++;
+        selectionUsage = null;
+        if (selected.length === 0)
+            usageTimer.stop();
+        else
             usageTimer.restart();
     }
     // The file that was picked out last. A range of files is taken from it
@@ -247,7 +249,18 @@ QtObject {
     }
 
     function cancelBackgroundOperation() {
+        if (backgroundActionBusy)
+            return;
+        backgroundActionBusy = true;
         Helper.exec(["queue-cancel"], function (res) {
+            fs.backgroundActionBusy = false;
+            if (!res || !res.ok) {
+                fs.error(res && res.error ? res.error : "Could not stop the operation");
+                fs.startQueueWatch();
+                return;
+            }
+            fs.clearFinishedBackground();
+            fs.backgroundPaused = false;
             fs.operationQueue = [];
             fs.backgroundActive = false;
             fs.resetBackgroundItem();
@@ -312,11 +325,16 @@ QtObject {
             return;
         var wanted = String(id);
         backgroundActionBusy = true;
+        var kept = [];
+        for (var i = 0; i < fs.operationQueue.length; i++) {
+            if (String(fs.operationQueue[i].id) !== wanted)
+                kept.push(fs.operationQueue[i]);
+        }
+        fs.operationQueue = kept;
         Helper.exec(["queue-perform", wanted], function (res) {
             fs.backgroundActionBusy = false;
-            if (!res || !res.ok) {
+            if (!res || !res.ok)
                 fs.error(res && res.error ? res.error : "Could not perform the waiting operation");
-            }
             fs.startQueueWatch();
         }, false);
     }
@@ -367,6 +385,7 @@ QtObject {
                 fs.error(res && res.error ? res.error : "Could not finish the operation");
                 return;
             }
+            fs.clearFinishedBackground();
             fs.backgroundActive = false;
             fs.resetBackgroundItem();
         }, false);
@@ -385,6 +404,7 @@ QtObject {
                 fs.error(res && res.error ? res.error : "Could not undo the operation");
                 return;
             }
+            fs.clearFinishedBackground();
             fs.backgroundActive = false;
             fs.resetBackgroundItem();
             fs.notice(kind === "copy" ? "Copy undone"
@@ -622,15 +642,22 @@ QtObject {
                 _seenCompleted[String(completed[c].jobId) + ":" + completed[c].index] = true;
         } else {
             var landed = [];
+            var gone = [];
             for (var d = 0; d < completed.length; d++) {
                 var itemKey = String(completed[d].jobId) + ":" + completed[d].index;
                 if (_seenCompleted[itemKey])
                     continue;
                 _seenCompleted[itemKey] = true;
-                landed.push(String(completed[d].path));
+                var landedPath = String(completed[d].path);
+                landed.push(landedPath);
+                if (String(completed[d].kind || "") !== "copy")
+                    gone.push(landedPath);
             }
             if (landed.length > 0) {
-                forgetFromClipboard(landed);
+                // A copy leaves its source in place, so the source stays
+                // selected and stays on the clipboard for another paste.
+                if (gone.length > 0)
+                    forgetFromClipboard(gone);
                 var hereNow = fs.path;
                 var leftNow = [];
                 var dropped = false;
@@ -638,7 +665,7 @@ QtObject {
                     var selPath = String(fs.selected[s2]);
                     var cut2 = selPath.lastIndexOf("/");
                     var parent2 = cut2 > 0 ? selPath.slice(0, cut2) : "/";
-                    if (parent2 === hereNow && landed.indexOf(selPath) !== -1) {
+                    if (parent2 === hereNow && gone.indexOf(selPath) !== -1) {
                         dropped = true;
                         continue;
                     }
@@ -802,7 +829,13 @@ QtObject {
     function applyFinishedJob(job) {
         var paths = job.paths || [];
         var count = paths.length;
-        forgetFromClipboard(paths);
+        var kind = String(job.kind || "");
+        var failed = Number(job.failed) || 0;
+        var finishedId = String(job.id || "");
+        // A copy keeps its sources, so they stay selected and on the
+        // clipboard; moved and deleted paths leave both.
+        if (kind !== "copy")
+            forgetFromClipboard(paths);
         var here = fs.path;
         var touched = false;
         for (var i = 0; i < paths.length; i++) {
@@ -812,7 +845,7 @@ QtObject {
             if (parent === here)
                 touched = true;
         }
-        if (touched) {
+        if (touched && kind !== "copy") {
             var left = [];
             for (var s = 0; s < fs.selected.length; s++) {
                 if (paths.indexOf(fs.selected[s]) === -1)
@@ -820,9 +853,6 @@ QtObject {
             }
             fs.selected = left;
         }
-        var failed = Number(job.failed) || 0;
-        var kind = String(job.kind || "");
-        var finishedId = String(job.id || "");
         if (failed === 0 && (kind === "copy" || kind === "move" || kind === "delete")) {
             if (backgroundFinished && backgroundFinishedId.length > 0
                     && backgroundFinishedId !== finishedId)

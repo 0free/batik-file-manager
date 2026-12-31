@@ -130,6 +130,9 @@ Item {
                     } else if (dialogs.type === "delete" || dialogs.type === "confirm"
                                || dialogs.type === "overwrite"
                                || dialogs.type === "details"
+                               || dialogs.type === "about"
+                               || dialogs.type === "defaults"
+                               || dialogs.type === "compress-overwrite"
                                || dialogs.type === "password"
                                || dialogs.type === "sudo") {
                         // These dialogs have no text field to take the
@@ -817,7 +820,8 @@ Item {
                         id: trashLabel
                         anchors.centerIn: parent
                         text: I18n.t("dialog.trash")
-                        color: Theme.danger
+                        color: trashMouse.containsMouse
+                            ? Theme.readableTextOn(Theme.danger) : Theme.danger
                         font.pixelSize: Theme.fontSize
                     }
 
@@ -1161,7 +1165,8 @@ Item {
     }
 
     function accept() {
-        var value = type === "move" || type === "copy" || type === "extract-to" ? pathInput.text : nameInput.text;
+        var value = type === "move" || type === "copy" || type === "extract-to"
+            ? pathInput.text.trim() : nameInput.text;
         var ok = true;
         switch (type) {
         case "rename":
@@ -1190,7 +1195,7 @@ Item {
             break;
         case "move":
             if (value.length > 0) {
-                Fs.moveEntries(transferPaths, value);
+                Fs.moveEntries(transferPaths, pathInput.normalized(value));
             } else {
                 // Without a place nothing is moved, the dialog stays.
                 nameError = I18n.t("dialog.badName");
@@ -1199,7 +1204,7 @@ Item {
             break;
         case "copy":
             if (value.length > 0) {
-                Fs.copyEntries(transferPaths, value);
+                Fs.copyEntries(transferPaths, pathInput.normalized(value));
             } else {
                 nameError = I18n.t("dialog.badName");
                 ok = false;
@@ -1247,7 +1252,7 @@ Item {
             break;
         case "extract-to":
             if (value.length > 0) {
-                Archive.extractTo(extractSource, value, "main");
+                Archive.extractTo(extractSource, pathInput.normalized(value), "main");
             } else {
                 // Without a place nothing is unpacked, the dialog stays.
                 ok = false;
@@ -1629,7 +1634,8 @@ Item {
             nameError = I18n.t("dialog.badName");
             return false;
         }
-        var loc = compressLocation.length > 0 ? compressLocation : Fs.path;
+        var locText = compressLocation.trim();
+        var loc = locText.length > 0 ? compressPathInput.normalized(locText) : Fs.path;
         var targetPath = Fs.joinPath(loc, name);
         // Strip any known archive extension before adding the new one.
         var known = archiveEndings();

@@ -25,6 +25,7 @@ Item {
     opacity: Fs.selectedCount > 0 ? 1 : 0
     scale: Fs.selectedCount > 0 ? 1 : 0.96
     visible: opacity > 0
+    enabled: Fs.selectedCount > 0
 
     Behavior on opacity {
         NumberAnimation {

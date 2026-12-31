@@ -11,6 +11,7 @@ makedepends=('cargo' 'rust')
 optdepends=(
     'ffmpeg: video thumbnails and video playback'
     'ffprobe: video and audio information'
+    'ffmpegthumbnailer: faster video thumbnails'
     'p7zip: 7z archives'
     'unzip: extract zip archives'
     'zip: create zip archives'
@@ -82,8 +83,9 @@ package() {
     # to make Batik the file dialog of the user's session.
     install -Dm755 portal/target/release/batik-filechooser \
         "$pkgdir/usr/lib/batik/portal/batik-filechooser"
+    install -Dm755 portal/install.sh \
+        "$pkgdir/usr/lib/batik/portal/install.sh"
     install -m644 portal/ChooserWindow.qml portal/batik.portal \
-        portal/install.sh \
         portal/org.freedesktop.impl.portal.desktop.batik.service.template \
         "$pkgdir/usr/lib/batik/portal/"
 }

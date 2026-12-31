@@ -67,23 +67,25 @@ Item {
     }
 
     property bool _ready: false
+    property int reloadGeneration: 0
 
     // Load the texts of the language that is used, English is the fallback
     // for the keys a language does not have.
     function reloadTranslations() {
-        loadLanguage(language);
+        var generation = ++reloadGeneration;
+        loadLanguage(language, generation);
         if (language !== "en")
-            loadFallback("en");
+            loadFallback("en", generation);
         else
             fallbackTranslations = {};
     }
 
-    function loadLanguage(code) {
-        loadFile(code, true);
+    function loadLanguage(code, generation) {
+        loadFile(code, true, generation);
     }
 
-    function loadFallback(code) {
-        loadFile(code, false);
+    function loadFallback(code, generation) {
+        loadFile(code, false, generation);
     }
 
     // The file of a language is read. The component is ready right away for
@@ -91,17 +93,19 @@ Item {
     // it has been loaded. The address carries a changing tail: Qt keeps a
     // component that was read from an address, and without it the strings
     // of a file that the editor has just written would stay the old ones.
-    function loadFile(code, primary) {
+    function loadFile(code, primary, generation) {
         var component = Qt.createComponent(Qt.resolvedUrl("lang/" + code + ".qml")
             + "?reads=" + Date.now());
         if (component.status === Component.Ready) {
-            applyFile(component, primary);
+            if (generation === reloadGeneration)
+                applyFile(component, primary);
             component.destroy();
             return;
         }
         component.statusChanged.connect(function () {
             if (component.status === Component.Ready) {
-                applyFile(component, primary);
+                if (generation === reloadGeneration)
+                    applyFile(component, primary);
                 component.destroy();
             } else if (component.status === Component.Error) {
                 // Do not keep a broken component alive forever.

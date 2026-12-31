@@ -52,7 +52,12 @@ if [ "$HELPER_BIN" = "$DEFAULT_HELPER" ]; then
     fi
 
     if [ "$NEEDS_BUILD" -eq 1 ]; then
-        if [ ! -f "$APP_DIR/helper/Cargo.toml" ] || ! command -v cargo >/dev/null 2>&1; then
+        if [ ! -f "$APP_DIR/helper/Cargo.toml" ]; then
+            echo "batik: helper sources are missing and no helper binary is installed" >&2
+            echo "batik: restore helper/ or provide BATIK_HELPER=/path/to/batik-helper" >&2
+            exit 1
+        fi
+        if ! command -v cargo >/dev/null 2>&1; then
             echo "batik: helper binary is missing and cargo is unavailable" >&2
             echo "batik: install Rust or provide BATIK_HELPER=/path/to/batik-helper" >&2
             exit 1
@@ -64,13 +69,13 @@ if [ "$HELPER_BIN" = "$DEFAULT_HELPER" ]; then
         TMP_BIN=$BUILD_LOG
         trap "rm -f \"\$BUILD_LOG\" \"\$TMP_BIN\"" 0 HUP INT TERM
         if command -v flock >/dev/null 2>&1; then
-            if ! (cd "$APP_DIR/helper" && flock "$APP_DIR/helper/.build.lock" cargo build --release) >"$BUILD_LOG" 2>&1; then
+            if ! (cd "$APP_DIR/helper" && flock "$APP_DIR/helper/.build.lock" cargo build --release --locked) >"$BUILD_LOG" 2>&1; then
                 echo "batik: helper build failed:" >&2
                 cat "$BUILD_LOG" >&2
                 exit 1
             fi
         else
-            if ! (cd "$APP_DIR/helper" && cargo build --release) >"$BUILD_LOG" 2>&1; then
+            if ! (cd "$APP_DIR/helper" && cargo build --release --locked) >"$BUILD_LOG" 2>&1; then
                 echo "batik: helper build failed:" >&2
                 cat "$BUILD_LOG" >&2
                 exit 1
