@@ -1,7 +1,7 @@
 pkgbase = batik
 	pkgdesc = Batik file manager with photo, video and archive viewers and an xdg-desktop-portal file chooser
 	pkgver = 1.0
-	pkgrel = 9
+	pkgrel = 10
 	url = https://github.com/0free/batik-file-manager
 	arch = x86_64
 	license = GPL-3.0-or-later
