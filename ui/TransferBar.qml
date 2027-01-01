@@ -26,6 +26,19 @@ Item {
     readonly property real opItemTotal: localWork ? Fs.progressItemTotal : Fs.backgroundItemTotal
     readonly property real opSpeed: localWork ? Fs.progressSpeed : Fs.backgroundSpeed
     readonly property string workKind: localWork ? Fs.progressKind : Fs.backgroundKind
+    readonly property string displayKind: localWork ? String(Fs.progressKind || "")
+        : String(Fs.backgroundKind || Fs.backgroundFinishedKind || "")
+    readonly property string statusLabel: localWork ? "Working"
+        : Fs.backgroundPaused ? "Paused"
+        : (Fs.backgroundFinished && !Fs.backgroundRunning) ? "Finished"
+        : Fs.backgroundRunning ? "Running"
+        : Fs.backgroundActive ? "Waiting" : ""
+    readonly property color statusColor: localWork ? Theme.accent
+        : Fs.backgroundPaused ? Theme.warning
+        : (Fs.backgroundFinished && !Fs.backgroundRunning) ? Theme.success
+        : Fs.backgroundRunning ? Theme.accent
+        : Theme.textDim
+    readonly property string phaseText: phaseLabel(opPhase)
     readonly property string pauseText: Fs.backgroundPaused ? "Resume" : "Pause"
     readonly property string stopText: workKind === "copy" ? "Stop copying"
         : workKind === "move" ? "Stop moving"
@@ -62,9 +75,9 @@ Item {
     // The waiting job that is being dragged and the box it is over.
     property int queueDragFrom: -1
     property int queueDragTarget: -1
-    readonly property int queueBoxHeight: 34
-    readonly property int queueBoxSpacing: Math.max(4, Theme.spacingSmall)
-    readonly property int queueMaxVisible: 5
+    readonly property int queueBoxHeight: 44
+    readonly property int queueBoxSpacing: Math.max(6, Theme.spacingSmall)
+    readonly property int queueMaxVisible: 4
     readonly property real queueListHeight: {
         var count = Fs.operationQueue.length;
         if (count <= 0)
@@ -88,6 +101,31 @@ Item {
         var scrolled = y + (queueList ? queueList.contentY : 0);
         var index = Math.floor((scrolled + queueBoxHeight / 2) / pitch);
         return Math.max(0, Math.min(count - 1, index));
+    }
+
+    // The icon that stands for a kind of work.
+    function operationIcon(kind) {
+        if (kind === "move")
+            return "move";
+        if (kind === "delete" || kind === "trash")
+            return "trash";
+        if (kind === "compress")
+            return "compress";
+        if (kind === "extract")
+            return "extract";
+        return "copy";
+    }
+
+    function phaseLabel(phase) {
+        if (phase === "copy")
+            return I18n.t("progress.phaseCopy");
+        if (phase === "compress")
+            return I18n.t("progress.phaseCompress");
+        if (phase === "extract")
+            return I18n.t("progress.phaseExtract");
+        if (phase.length > 0)
+            return I18n.t("progress.phaseRemove");
+        return "";
     }
 
     // The name of a kind of work, as the file manager calls it.
@@ -272,23 +310,45 @@ Item {
     // The words that belong to the work. They are only in the way when the
     // mouse asks for them.
     Rectangle {
+        id: popupShadow
+        anchors.fill: popup
+        anchors.margins: -5
+        radius: popup.radius + 5
+        color: Qt.rgba(0, 0, 0, Theme.dark ? 0.34 : 0.14)
+        visible: popup.visible
+        z: 10
+    }
+
+    Rectangle {
         id: popup
         readonly property int padding: Math.max(16, Theme.spacing * 2)
-        readonly property int sectionSpacing: Math.max(8, Theme.spacing)
+        readonly property int sectionSpacing: Math.max(10, Theme.spacing)
+        readonly property color statusTint: Qt.rgba(bar.statusColor.r,
+            bar.statusColor.g, bar.statusColor.b, Theme.dark ? 0.18 : 0.11)
         visible: bar.popupShown
-        width: 360
+        width: 380
         height: popupLayout.implicitHeight + padding * 2
         anchors.right: parent.right
         anchors.bottom: parent.top
         anchors.bottomMargin: Math.max(6, Theme.spacingSmall)
-        radius: Theme.radiusSmall
+        radius: Theme.radiusLarge
         color: Theme.bgAlt
         border.width: 1
-        border.color: Theme.borderSoft
+        border.color: Theme.border
         z: 11
 
         HoverHandler {
             id: popupHover
+        }
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, parent.width - 32)
+            height: 2
+            radius: 1
+            color: bar.statusColor
+            opacity: 0.85
         }
 
         ColumnLayout {
@@ -298,33 +358,97 @@ Item {
             spacing: popup.sectionSpacing
             layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-            ColumnLayout {
+            // Title, state and the two controls of the work in hand.
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: Math.max(3, Theme.spacingSmall)
+                spacing: Math.max(10, Theme.spacing)
+                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-                RowLayout {
+                Rectangle {
+                    Layout.alignment: Qt.AlignTop
+                    implicitWidth: 38
+                    implicitHeight: 38
+                    radius: Theme.radiusSmall
+                    color: popup.statusTint
+
+                    Icon {
+                        anchors.centerIn: parent
+                        width: 18
+                        height: 18
+                        iconSize: width
+                        source: Icons.file(bar.operationIcon(bar.displayKind))
+                    }
+                }
+
+                ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: Theme.spacingSmall
-                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+                    spacing: 4
 
                     Text {
                         Layout.fillWidth: true
                         text: bar.operation
                         color: Theme.text
-                        font.pixelSize: Theme.fontSizeSmall
+                        font.pixelSize: Theme.fontSize + 1
                         font.bold: true
                         horizontalAlignment: I18n.alignment
                         elide: Text.ElideRight
                     }
+
+                    RowLayout {
+                        spacing: 6
+                        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                        Rectangle {
+                            visible: bar.statusLabel.length > 0
+                            implicitWidth: statusText.implicitWidth + 12
+                            implicitHeight: 18
+                            radius: height / 2
+                            color: popup.statusTint
+
+                            Text {
+                                id: statusText
+                                anchors.centerIn: parent
+                                text: bar.statusLabel
+                                color: bar.statusColor
+                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                font.bold: true
+                            }
+                        }
+
+                        Rectangle {
+                            visible: !bar.localWork && Fs.backgroundFinished
+                                && bar.statusLabel !== "Finished"
+                            implicitWidth: extraFinishedText.implicitWidth + 12
+                            implicitHeight: 18
+                            radius: height / 2
+                            color: Qt.rgba(Theme.success.r, Theme.success.g,
+                                Theme.success.b, Theme.dark ? 0.18 : 0.11)
+
+                            Text {
+                                id: extraFinishedText
+                                anchors.centerIn: parent
+                                text: "Finished"
+                                color: Theme.success
+                                font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                font.bold: true
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 6
+                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
                     Rectangle {
                         id: stopButton
                         visible: bar.localWork || Fs.backgroundRunning
                             || (!Fs.backgroundFinished && Fs.backgroundActive)
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        radius: Theme.radiusSmall
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        radius: width / 2
                         color: stopMouse.containsMouse && (bar.localWork || !Fs.backgroundActionBusy)
                             ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
                         opacity: bar.localWork || !Fs.backgroundActionBusy ? 1 : 0.45
@@ -335,8 +459,8 @@ Item {
 
                         Icon {
                             anchors.centerIn: parent
-                            width: 12
-                            height: 12
+                            width: 13
+                            height: 13
                             iconSize: width
                             source: Icons.white("close")
                         }
@@ -359,9 +483,9 @@ Item {
                         visible: !bar.localWork && Fs.backgroundActive
                             && (Fs.backgroundRunning || !Fs.backgroundFinished)
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        radius: Theme.radiusSmall
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        radius: width / 2
                         color: {
                             var base = Fs.backgroundPaused ? Theme.success : Theme.accent;
                             return pauseMouse.containsMouse && !Fs.backgroundActionBusy
@@ -379,8 +503,8 @@ Item {
 
                         Icon {
                             anchors.centerIn: parent
-                            width: 12
-                            height: 12
+                            width: 13
+                            height: 13
                             iconSize: width
                             source: Icons.white(Fs.backgroundPaused ? "play" : "pause")
                         }
@@ -401,113 +525,283 @@ Item {
                         }
                     }
                 }
+            }
 
-                Text {
+            // The place in the whole work, as a bar that is easy to read at
+            // a glance, with a moving part while the total is not known.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 5
+                visible: bar.opTotal > 0 || bar.opActive || bar.opItemTotal > 0
+
+                RowLayout {
                     Layout.fillWidth: true
-                    visible: !bar.localWork && Fs.backgroundFinished
-                    text: "Finished"
-                    color: Theme.success
-                    font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
-                    horizontalAlignment: I18n.alignment
+                    spacing: 8
+                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: bar.opTotal > 0
+                            ? I18n.t("progress.current", bar.opCurrent, bar.opTotal)
+                            : "Working…"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        visible: bar.ratio > 0
+                        text: I18n.t("progress.percent",
+                            Math.round(Math.max(0, Math.min(1, bar.ratio)) * 100))
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.family: Theme.monoFamily
+                    }
                 }
 
-                Text {
+                Rectangle {
+                    id: progressTrack
                     Layout.fillWidth: true
-                    visible: !bar.localWork && Fs.backgroundPaused
-                    text: "Paused"
-                    color: Theme.warning
-                    font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
-                    horizontalAlignment: I18n.alignment
-                }
+                    implicitHeight: 8
+                    radius: Theme.radiusSmall
+                    color: Theme.surfaceAlt
+                    clip: true
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opTotal > 0
-                    text: I18n.t("progress.current", bar.opCurrent, bar.opTotal)
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
-                }
+                    Rectangle {
+                        id: progressFill
+                        visible: bar.ratio > 0
+                        width: Math.max(6, Math.round(progressTrack.width
+                            * Math.max(0, Math.min(1, bar.ratio))))
+                        height: parent.height
+                        radius: Theme.radiusSmall
+                        color: bar.ratio >= 1 ? Theme.success
+                            : (!bar.localWork && Fs.backgroundPaused ? Theme.warning : Theme.accent)
 
-                // Where the item comes from, where it goes and what it is
-                // called: three lines, so that a long folder does not hide
-                // the name of the item itself.
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opSourceDir.length > 0
-                    text: I18n.t("progress.sourceDir") + ": " + bar.opSourceDir
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
-                    elide: Text.ElideMiddle
-                }
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: 140
+                                easing.type: Easing.OutCubic
+                            }
+                        }
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opDestination.length > 0
-                    text: I18n.t("progress.destDir") + ": " + bar.opDestination
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
-                    elide: Text.ElideMiddle
-                }
+                        Behavior on color {
+                            ColorAnimation { duration: 160 }
+                        }
+                    }
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opItemName.length > 0
-                    text: I18n.t("progress.item") + ": " + bar.opItemName
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
-                    elide: Text.ElideRight
-                }
+                    Rectangle {
+                        id: progressPulse
+                        visible: bar.opActive && bar.ratio <= 0
+                        height: parent.height
+                        width: Math.max(36, Math.round(progressTrack.width * 0.26))
+                        radius: Theme.radiusSmall
+                        color: !bar.localWork && Fs.backgroundPaused
+                            ? Theme.warning : Theme.accent
+                        opacity: 0.8
+                        property real travel: 0
+                        x: -width + (progressTrack.width + width) * travel
 
-                Text {
-                    Layout.fillWidth: true
+                        NumberAnimation on travel {
+                            from: 0
+                            to: 1
+                            duration: 1150
+                            loops: Animation.Infinite
+                            running: progressPulse.visible
+                        }
+                    }
+                }
+            }
+
+            // Small facts about the item in hand, as chips.
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                visible: bar.opItemTotal > 0 || bar.opSpeed >= 1 || bar.phaseText.length > 0
+
+                Rectangle {
                     visible: bar.opItemTotal > 0
-                    text: I18n.t("progress.current",
-                        Format.size(bar.opItemDone), Format.size(bar.opItemTotal))
-                    color: Theme.success
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
+                    width: sizeChipText.implicitWidth + 16
+                    height: 22
+                    radius: Theme.radiusSmall
+                    color: Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.borderSoft
+
+                    Text {
+                        id: sizeChipText
+                        anchors.centerIn: parent
+                        text: Format.size(bar.opItemDone) + " / " + Format.size(bar.opItemTotal)
+                        color: Theme.text
+                        font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                        font.family: Theme.monoFamily
+                    }
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opPhase.length > 0
-                    text: bar.opPhase === "copy" ? I18n.t("progress.phaseCopy")
-                        : bar.opPhase === "compress" ? I18n.t("progress.phaseCompress")
-                        : bar.opPhase === "extract" ? I18n.t("progress.phaseExtract")
-                        : I18n.t("progress.phaseRemove")
-                    color: Theme.success
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
+                Rectangle {
+                    visible: bar.opSpeed >= 1
+                    width: speedChipText.implicitWidth + 16
+                    height: 22
+                    radius: Theme.radiusSmall
+                    color: Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.borderSoft
+
+                    Text {
+                        id: speedChipText
+                        anchors.centerIn: parent
+                        text: I18n.t("progress.rate", Format.size(bar.opSpeed))
+                        color: Theme.success
+                        font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                        font.family: Theme.monoFamily
+                    }
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: bar.opItemTotal > 0
-                    text: (bar.opSpeed >= 1
-                        ? I18n.t("progress.rate", Format.size(bar.opSpeed)) + "  " : "")
-                        + I18n.t("progress.percent", bar.percent)
-                    color: Theme.warning
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
-                }
+                Rectangle {
+                    visible: bar.phaseText.length > 0
+                    width: phaseChipText.implicitWidth + 16
+                    height: 22
+                    radius: Theme.radiusSmall
+                    color: Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.borderSoft
 
-                // The work that waits behind the one in hand: every job
-                // stands in a box of its own, can be cancelled on its own
-                // and can be dragged to another place in the line.
-                Text {
+                    Text {
+                        id: phaseChipText
+                        anchors.centerIn: parent
+                        text: bar.phaseText
+                        color: Theme.textDim
+                        font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                    }
+                }
+            }
+
+            // Where the item comes from, where it goes and what it is
+            // called, in a recessed card so long paths do not mix with the
+            // controls around them.
+            Rectangle {
+                Layout.fillWidth: true
+                visible: bar.opItemName.length > 0 || bar.opSourceDir.length > 0
+                    || bar.opDestination.length > 0
+                implicitHeight: detailsColumn.implicitHeight + 18
+                radius: Theme.radiusSmall
+                color: Theme.surface
+                border.width: 1
+                border.color: Theme.borderSoft
+
+                ColumnLayout {
+                    id: detailsColumn
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    spacing: 5
+                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: bar.opItemName.length > 0
+                        spacing: 8
+                        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                        Text {
+                            text: I18n.t("progress.item") + ":"
+                            color: Theme.textFaint
+                            font.pixelSize: Theme.fontSizeSmall
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: bar.opItemName
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.bold: true
+                            horizontalAlignment: I18n.alignment
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: bar.opSourceDir.length > 0
+                        spacing: 8
+                        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                        Text {
+                            text: I18n.t("progress.sourceDir") + ":"
+                            color: Theme.textFaint
+                            font.pixelSize: Theme.fontSizeSmall
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: bar.opSourceDir
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.family: Theme.monoFamily
+                            horizontalAlignment: I18n.alignment
+                            elide: Text.ElideMiddle
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: bar.opDestination.length > 0
+                        spacing: 8
+                        layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                        Text {
+                            text: I18n.t("progress.destDir") + ":"
+                            color: Theme.textFaint
+                            font.pixelSize: Theme.fontSizeSmall
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: bar.opDestination
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.family: Theme.monoFamily
+                            horizontalAlignment: I18n.alignment
+                            elide: Text.ElideMiddle
+                        }
+                    }
+                }
+            }
+
+            // The work that waits behind the one in hand: every job
+            // stands in a card of its own, can be cancelled on its own,
+            // can be performed beside the active work and can be dragged
+            // to another place in the line.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Math.max(6, Theme.spacingSmall)
+                visible: Fs.operationQueue.length > 0
+                Layout.topMargin: visible ? 2 : 0
+
+                RowLayout {
                     Layout.fillWidth: true
-                    visible: Fs.operationQueue.length > 0
-                    Layout.topMargin: Fs.operationQueue.length > 0 ? Theme.spacingSmall : 0
-                    text: I18n.t("progress.queue", Fs.operationQueue.length)
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall
-                    horizontalAlignment: I18n.alignment
+                    spacing: 8
+                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                    Rectangle {
+                        implicitWidth: 3
+                        implicitHeight: 14
+                        radius: 1
+                        color: Theme.accent
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("progress.queue", Fs.operationQueue.length)
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
+                        horizontalAlignment: I18n.alignment
+                        elide: Text.ElideRight
+                    }
                 }
 
                 ListView {
@@ -530,7 +824,8 @@ Item {
                         height: bar.queueBoxHeight
                         radius: Theme.radiusSmall
                         color: bar.queueDragFrom === waitingBox.index
-                            ? Theme.surfaceHover : Theme.surface
+                            ? Theme.surfaceHover
+                            : (waitingDrag.containsMouse ? Theme.surfaceHover : Theme.surface)
                         border.width: 1
                         border.color: bar.queueDragFrom === waitingBox.index
                                 || bar.queueDragTarget === waitingBox.index
@@ -582,33 +877,65 @@ Item {
                             anchors.fill: parent
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
-                            anchors.topMargin: 5
-                            anchors.bottomMargin: 5
-                            spacing: 6
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 8
                             layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
                             Text {
                                 text: "≡"
-                                color: Theme.textDim
+                                color: Theme.textFaint
                                 font.pixelSize: Theme.fontSizeSmall
                             }
 
-                            Text {
-                                id: waitingLabel
+                            Rectangle {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                radius: Theme.radiusSmall
+                                color: Theme.accentSoft
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    width: 14
+                                    height: 14
+                                    iconSize: width
+                                    source: Icons.file(bar.operationIcon(waitingBox.modelData.kind))
+                                }
+                            }
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: bar.queueLine(waitingBox.modelData)
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSizeSmall
-                                horizontalAlignment: I18n.alignment
-                                elide: Text.ElideRight
+                                spacing: 1
+
+                                Text {
+                                    id: waitingLabel
+                                    Layout.fillWidth: true
+                                    text: bar.operationLabel(waitingBox.modelData.kind)
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.bold: true
+                                    horizontalAlignment: I18n.alignment
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("progress.items",
+                                        waitingBox.modelData.count !== undefined
+                                            ? waitingBox.modelData.count : 0)
+                                    color: Theme.textDim
+                                    font.pixelSize: Math.max(9, Theme.fontSizeSmall - 1)
+                                    horizontalAlignment: I18n.alignment
+                                    elide: Text.ElideRight
+                                }
                             }
 
                             Rectangle {
                                 id: waitingPerform
                                 Layout.alignment: Qt.AlignVCenter
-                                implicitWidth: 24
-                                implicitHeight: 24
-                                radius: Theme.radiusSmall
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                radius: width / 2
                                 color: waitingPerformMouse.containsMouse && !Fs.backgroundActionBusy
                                     ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
                                 opacity: Fs.backgroundActionBusy ? 0.45 : 1
@@ -619,8 +946,8 @@ Item {
 
                                 Icon {
                                     anchors.centerIn: parent
-                                    width: 12
-                                    height: 12
+                                    width: 13
+                                    height: 13
                                     iconSize: width
                                     source: Icons.white("play")
                                 }
@@ -641,8 +968,8 @@ Item {
                             Rectangle {
                                 id: waitingCancel
                                 Layout.alignment: Qt.AlignVCenter
-                                implicitWidth: 24
-                                implicitHeight: 24
+                                implicitWidth: 26
+                                implicitHeight: 26
                                 radius: width / 2
                                 color: waitingCancelMouse.containsMouse && !Fs.backgroundActionBusy
                                     ? Qt.lighter(Theme.crimson, 1.15) : Theme.crimson
@@ -679,6 +1006,7 @@ Item {
 
             Rectangle {
                 Layout.fillWidth: true
+                visible: !bar.localWork && Fs.backgroundFinished
                 implicitHeight: 1
                 color: Theme.borderSoft
             }
@@ -689,6 +1017,7 @@ Item {
             RowLayout {
                 id: actionRow
                 Layout.fillWidth: true
+                visible: !bar.localWork && Fs.backgroundFinished
                 spacing: Theme.spacingSmall
                 layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
@@ -700,8 +1029,8 @@ Item {
                     id: undoButton
                     visible: !bar.localWork && Fs.backgroundFinished && Fs.backgroundUndoAvailable
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.ceil(undoText.implicitWidth + 6)
-                    implicitHeight: Math.ceil(undoText.implicitHeight + 6)
+                    implicitWidth: Math.max(76, Math.ceil(undoText.implicitWidth + 24))
+                    implicitHeight: 30
                     radius: Theme.radiusSmall
                     color: undoMouse.containsMouse && !Fs.backgroundActionBusy
                         ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
@@ -716,6 +1045,7 @@ Item {
                         text: "Undo"
                         color: Theme.accentText
                         font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
                     }
 
                     MouseArea {
@@ -734,8 +1064,8 @@ Item {
                     id: finishButton
                     visible: !bar.localWork && Fs.backgroundFinished
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.ceil(finishText.implicitWidth + 6)
-                    implicitHeight: Math.ceil(finishText.implicitHeight + 6)
+                    implicitWidth: Math.max(76, Math.ceil(finishText.implicitWidth + 24))
+                    implicitHeight: 30
                     radius: Theme.radiusSmall
                     color: finishMouse.containsMouse && !Fs.backgroundActionBusy
                         ? Qt.lighter(Theme.success, 1.12) : Theme.success
@@ -750,6 +1080,7 @@ Item {
                         text: "Finish"
                         color: Theme.readableTextOn(Theme.success)
                         font.pixelSize: Theme.fontSizeSmall
+                        font.bold: true
                     }
 
                     MouseArea {
