@@ -87,7 +87,7 @@ Item {
                 });
             }
             suggestions = matches.slice(0, 8);
-        });
+        }, true);
     }
 
     function chooseSuggestion(item) {

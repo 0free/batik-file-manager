@@ -60,7 +60,7 @@ Item {
             // Loading an ancestor of the current folder can introduce the
             // path into the tree; select the current folder again in that case.
             rebuild(isInPath(path));
-        });
+        }, true);
     }
 
     // Is a folder of the tree open? The folders of the path to the folder

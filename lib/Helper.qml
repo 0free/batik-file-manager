@@ -422,6 +422,7 @@ QtObject {
     property var searchQueue: []
     property bool searchBusy: false
     property bool searchStopping: false
+    property bool searchQuiet: false
     property var searchCallback: null
     property var _searchOut: []
     property var _searchErr: []
@@ -674,11 +675,15 @@ QtObject {
     // A search that walks a whole tree. It does not wait for the other
     // commands either, and a search that is not wanted any more is stopped
     // so that the newest one begins at once.
-    function execSearch(args, callback) {
+    function execSearch(args, callback, quiet) {
         // Only the newest search is wanted. The ones that still wait are
         // given up, otherwise a longer search would walk the tree after the
         // one that replaced it and hold up the answer that counts.
-        searchQueue = [{ "args": args, "cb": callback ? callback : null }];
+        searchQueue = [{
+            "args": args,
+            "cb": callback ? callback : null,
+            "quiet": quiet === true
+        }];
         if (searchBusy) {
             stopSearchProcess();
             return;
@@ -941,6 +946,7 @@ QtObject {
             return;
         if (searchQueue.length === 0) {
             searchCallback = null;
+            searchQuiet = false;
             searchWatchdog.stop();
             return;
         }
@@ -949,6 +955,7 @@ QtObject {
         // this new search look stopped.
         searchStopping = false;
         var job = searchQueue.shift();
+        searchQuiet = job.quiet === true;
         searchCallback = job.cb;
         _searchOut = [];
         _searchErr = [];
@@ -1236,7 +1243,7 @@ QtObject {
         // here and then clobbered by the pump below.
         try {
             if (!stopped) {
-                if (parsed.ok === false && parsed.error)
+                if (parsed.ok === false && parsed.error && !searchQuiet)
                     failed(parsed.error);
                 if (cb)
                     cb(parsed);
@@ -1245,6 +1252,7 @@ QtObject {
             console.warn("search callback threw:", e);
         } finally {
             searchBusy = false;
+            searchQuiet = false;
             pumpSearch();
         }
     }

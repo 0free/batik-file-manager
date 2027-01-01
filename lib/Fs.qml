@@ -1039,7 +1039,7 @@ QtObject {
             }
             selected = existing;
             applyFilter();
-        });
+        }, true);
     }
 
     // The longest piece of a pattern that is plain text. The helper looks for
@@ -1275,11 +1275,11 @@ QtObject {
             applyFilter();
         };
         if (useRecursive)
-            Helper.execSearch(args, answer);
+            Helper.execSearch(args, answer, true);
         else {
             // A search that is still walking the tree is of no use now.
             Helper.stopSearch();
-            Helper.exec(args, answer);
+            Helper.exec(args, answer, true);
         }
     }
 
@@ -1305,6 +1305,20 @@ QtObject {
     property bool _placesLoading: false
     property bool _placesQueued: false
 
+    // Whether a folder lies on a mount, at the mount folder itself or in
+    // one of the folders below it.
+    function pathUnderMount(target, mountPoint) {
+        var folder = String(target || "");
+        var mount = String(mountPoint || "");
+        if (folder.length === 0 || mount.length === 0)
+            return false;
+        while (mount.length > 1 && mount.charAt(mount.length - 1) === "/")
+            mount = mount.substring(0, mount.length - 1);
+        if (mount === "/")
+            return folder.charAt(0) === "/";
+        return folder === mount || folder.indexOf(mount + "/") === 0;
+    }
+
     // Places, mounts and devices are read together, one round at a
     // time: the five-second poll and the refreshes ask together, so a
     // second ask while one runs is taken up when it ends instead of
@@ -1316,6 +1330,7 @@ QtObject {
         }
         _placesLoading = true;
         _placesQueued = false;
+        var previousMounts = mounts || [];
         var done = 0;
         function settled() {
             done += 1;
@@ -1329,17 +1344,44 @@ QtObject {
             if (res && res.ok)
                 places = res.places || [];
             settled();
-        });
+        }, true);
         Helper.exec(["mounts"], function (res) {
-            if (res && res.ok)
-                mounts = res.mounts || [];
+            if (res && res.ok) {
+                var nextMounts = res.mounts || [];
+                var shownPath = path;
+                var lostMount = false;
+                // Leave a folder whose drive went away, whether it was
+                // unmounted here or by another program.
+                if (shownPath.length > 0) {
+                    for (var i = 0; i < previousMounts.length && !lostMount; i++) {
+                        var oldPath = String(previousMounts[i].path || "");
+                        if (oldPath.length === 0 || oldPath === "/")
+                            continue;
+                        var present = false;
+                        for (var j = 0; j < nextMounts.length; j++) {
+                            if (String(nextMounts[j].path || "") === oldPath) {
+                                present = true;
+                                break;
+                            }
+                        }
+                        if (!present && pathUnderMount(shownPath, oldPath))
+                            lostMount = true;
+                    }
+                }
+                mounts = nextMounts;
+                if (lostMount && path === shownPath) {
+                    var home = homeDir();
+                    if (home.length > 0)
+                        navigate(home, false);
+                }
+            }
             settled();
-        });
+        }, true);
         Helper.exec(["devices"], function (res) {
             if (res && res.ok)
                 devices = res.devices || [];
             settled();
-        });
+        }, true);
     }
 
     // Mount a device. The disk manager of the desktop does the work, so
@@ -1352,7 +1394,7 @@ QtObject {
             }
             notice(I18n.t("op.mounted", res.path ? res.path : String(device)));
             loadPlaces();
-        });
+        }, true);
     }
 
     // Unmount a device, so that it can be taken out of the machine.
@@ -1364,7 +1406,7 @@ QtObject {
             }
             notice(I18n.t("op.unmounted", String(device)));
             loadPlaces();
-        });
+        }, true);
     }
 
     // Take a device out: it is unmounted and the power is cut, so that it
@@ -1377,7 +1419,7 @@ QtObject {
             }
             notice(I18n.t("op.ejected", String(disk)));
             loadPlaces();
-        });
+        }, true);
     }
 
     function loadDiskSpace(target) {
@@ -1391,7 +1433,7 @@ QtObject {
                 return;
             if (res && res.ok)
                 diskSpace = { "total": Number(res.total) || 0, "free": Number(res.free) || 0 };
-        });
+        }, true);
     }
 
     // ---------------------------------------------------------- navigation
@@ -2412,7 +2454,7 @@ QtObject {
                 error(I18n.t("op.folderMissing", shown));
             else
                 make();
-        });
+        }, true);
     }
 
     function createFile(name) {
