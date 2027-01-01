@@ -173,12 +173,14 @@ QtObject {
     // copy that runs for a long time and an unpacking do not share one
     // picture and mix their counts.
     property bool backgroundActive: false
+    property bool backgroundRunning: false
     property int backgroundCurrent: 0
     property int backgroundTotal: 0
     property string backgroundOperation: ""
     property string backgroundKind: ""
     // The last finished copy, move or delete waits for Undo or Finish.
     property bool backgroundFinished: false
+    property bool backgroundFinishedDuringWork: false
     property string backgroundFinishedId: ""
     property string backgroundFinishedKind: ""
     property int backgroundFinishedCount: 0
@@ -263,6 +265,7 @@ QtObject {
             fs.backgroundPaused = false;
             fs.operationQueue = [];
             fs.backgroundActive = false;
+            fs.backgroundRunning = false;
             fs.resetBackgroundItem();
             fs.startQueueWatch();
         });
@@ -270,7 +273,7 @@ QtObject {
 
     function pauseBackgroundOperation() {
         if (backgroundActionBusy || backgroundPaused || !backgroundActive
-                || backgroundFinished)
+                || (backgroundFinished && !backgroundRunning))
             return;
         backgroundActionBusy = true;
         Helper.exec(["queue-pause"], function (res) {
@@ -360,6 +363,7 @@ QtObject {
 
     function clearFinishedBackground() {
         backgroundFinished = false;
+        backgroundFinishedDuringWork = false;
         backgroundFinishedId = "";
         backgroundFinishedKind = "";
         backgroundFinishedCount = 0;
@@ -373,8 +377,10 @@ QtObject {
         if (backgroundActionBusy)
             return;
         if (!backgroundFinished || backgroundFinishedId.length === 0) {
-            backgroundActive = false;
-            resetBackgroundItem();
+            if (!backgroundRunning) {
+                backgroundActive = false;
+                resetBackgroundItem();
+            }
             return;
         }
         backgroundActionBusy = true;
@@ -386,6 +392,10 @@ QtObject {
                 return;
             }
             fs.clearFinishedBackground();
+            if (fs.backgroundRunning) {
+                fs.startQueueWatch();
+                return;
+            }
             fs.backgroundActive = false;
             fs.resetBackgroundItem();
         }, false);
@@ -405,8 +415,12 @@ QtObject {
                 return;
             }
             fs.clearFinishedBackground();
-            fs.backgroundActive = false;
-            fs.resetBackgroundItem();
+            if (!fs.backgroundRunning) {
+                fs.backgroundActive = false;
+                fs.resetBackgroundItem();
+            } else {
+                fs.startQueueWatch();
+            }
             fs.notice(kind === "copy" ? "Copy undone"
                 : kind === "move" ? "Move undone" : "Delete undone");
             fs.refresh();
@@ -535,6 +549,7 @@ QtObject {
         backgroundKind = "";
         backgroundPaused = false;
         clearFinishedBackground();
+        backgroundRunning = false;
         backgroundActionBusy = false;
         _backgroundBase = 0;
         _backgroundLastAt = 0;
@@ -618,7 +633,7 @@ QtObject {
                 if (_seenFinished[id])
                     continue;
                 _seenFinished[id] = true;
-                fs.applyFinishedJob(job);
+                fs.applyFinishedJob(job, status.running === true);
             }
         }
         // Items that finished while their job goes on: show them at once.
@@ -678,10 +693,13 @@ QtObject {
             }
         }
         var hasActiveWork = status.running || waiting.length > 0;
+        backgroundRunning = status.running === true;
         backgroundPaused = status.paused === true && hasActiveWork;
-        if (hasActiveWork && backgroundFinished) {
-            // A new operation takes the place of the finished one. Its
-            // leftovers are no longer needed for Undo.
+        if (hasActiveWork && backgroundFinished && !backgroundFinishedDuringWork) {
+            // A new operation takes the place of an older finished one that
+            // was waiting while no other work was active. Its leftovers are
+            // no longer needed for Undo. A job that finished beside active
+            // work keeps its Finish and Undo buttons.
             var previousFinished = backgroundFinishedId;
             clearFinishedBackground();
             if (previousFinished.length > 0)
@@ -826,7 +844,7 @@ QtObject {
 
     // A job of the helper is done. The files are told to the user and the
     // folder is read anew, also when this window was closed while it ran.
-    function applyFinishedJob(job) {
+    function applyFinishedJob(job, duringActive) {
         var paths = job.paths || [];
         var count = paths.length;
         var kind = String(job.kind || "");
@@ -859,6 +877,7 @@ QtObject {
                 Helper.exec(["queue-finish", backgroundFinishedId], null, true);
             clearFinishedBackground();
             backgroundFinished = true;
+            backgroundFinishedDuringWork = duringActive === true;
             backgroundFinishedId = finishedId;
             backgroundFinishedKind = kind;
             backgroundFinishedCount = count;

@@ -319,7 +319,8 @@ Item {
 
                     Rectangle {
                         id: stopButton
-                        visible: bar.localWork || !Fs.backgroundFinished
+                        visible: bar.localWork || Fs.backgroundRunning
+                            || (!Fs.backgroundFinished && Fs.backgroundActive)
                         Layout.alignment: Qt.AlignVCenter
                         implicitWidth: 24
                         implicitHeight: 24
@@ -356,7 +357,7 @@ Item {
                     Rectangle {
                         id: pauseButton
                         visible: !bar.localWork && Fs.backgroundActive
-                            && !Fs.backgroundFinished
+                            && (Fs.backgroundRunning || !Fs.backgroundFinished)
                         Layout.alignment: Qt.AlignVCenter
                         implicitWidth: 24
                         implicitHeight: 24
@@ -413,8 +414,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    visible: !bar.localWork && !Fs.backgroundFinished
-                        && Fs.backgroundPaused
+                    visible: !bar.localWork && Fs.backgroundPaused
                     text: "Paused"
                     color: Theme.warning
                     font.pixelSize: Theme.fontSizeSmall
